@@ -19,7 +19,11 @@ for var in "${required_vars[@]}"; do
 done
 
 echo "Code Container starting. Session: ${SESSION_ID}"
-echo "  OPENAI_BASE_URL: ${OPENAI_BASE_URL}"
+if [ "${DEBUG:-}" = "true" ]; then
+  echo "  OPENAI_BASE_URL: ${OPENAI_BASE_URL}"
+else
+  echo "  OPENAI_BASE_URL: [configured]"
+fi
 
 # Wait for task file (written by Worker to R2_WORKSPACE mount)
 echo "Waiting for task file at /root/workspace/.task/prompt.md ..."
