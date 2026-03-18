@@ -40,6 +40,8 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 			console.warn("Telegram webhook: invalid or missing secret token");
 			return c.json({ ok: false, error: "Invalid webhook secret" }, 401);
 		}
+	} else {
+		console.warn("SECURITY: TELEGRAM_WEBHOOK_SECRET not configured");
 	}
 
 	const body = await c.req.json().catch(() => null);

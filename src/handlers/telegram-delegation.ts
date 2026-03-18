@@ -95,8 +95,12 @@ export async function handleTelegramDelegation(
 				if (Array.isArray(parsed)) {
 					context = parsed as ConversationEntry[];
 				}
-			} catch {
+			} catch (parseErr) {
 				// Malformed context — start fresh
+				const parseErrMsg = parseErr instanceof Error ? parseErr.message : String(parseErr);
+				console.error(
+					`[telegram-delegation] Malformed session context for ${sessionId}: ${parseErrMsg}`,
+				);
 				context = [];
 			}
 			// Invariant #4: enforce memory size cap before injecting into container
@@ -129,12 +133,47 @@ export async function handleTelegramDelegation(
 		if (containerBinding?.spawn) {
 			// Fire-and-forget: we don't await the agent completion here.
 			// The container writes results to R2; delivery is handled separately (TODO: push/poll).
-			containerBinding.spawn({ env: containerEnv }).catch((err: unknown) => {
+			containerBinding.spawn({ env: containerEnv }).catch(async (err: unknown) => {
 				const msg = err instanceof Error ? err.message : "Unknown container error";
 				console.error(`[telegram-delegation] Container spawn failed: ${msg}`);
+				// Invariant #2: audit the spawn failure
+				await auditLogger
+					.log({
+						request_id: requestId,
+						action: "telegram_delegation_spawn_failed",
+						actor: `telegram:${request.chatId}`,
+						details: JSON.stringify({ sessionId, error: filterCredentials(msg) }),
+					})
+					.catch((logErr: unknown) => {
+						console.error(
+							`[telegram-delegation] Audit log failed after spawn error: ${logErr instanceof Error ? logErr.message : logErr}`,
+						);
+					});
+				// Notify user via Telegram
+				try {
+					await sendTelegramMessage(
+						env,
+						"Sorry, I failed to start the agent. Please try again.",
+						request.chatId,
+					);
+				} catch {
+					console.error("[telegram-delegation] CRITICAL: Failed to notify user of spawn failure");
+				}
 			});
 		} else {
-			console.warn("[telegram-delegation] No container binding found — running without container");
+			console.error("[telegram-delegation] No container binding found — cannot process request");
+			// Invariant #2: audit missing binding
+			await auditLogger.log({
+				request_id: requestId,
+				action: "telegram_delegation_no_container",
+				actor: `telegram:${request.chatId}`,
+				details: JSON.stringify({ sessionId }),
+			});
+			await sendTelegramMessage(
+				env,
+				"Sorry, the agent runtime is not available. Please contact the administrator.",
+				request.chatId,
+			);
 		}
 
 		// 4. Send immediate acknowledgment to Telegram

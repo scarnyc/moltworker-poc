@@ -73,7 +73,8 @@ export async function handleAguiEvents(c: Context<{ Bindings: Env }>): Promise<R
 
 				// Poll R2 for sequenced agent events.
 				// Agent loop writes: sessions/{runId}/events/000001.json, 000002.json, …
-				let seqNum = 0;
+				// Events are 1-indexed — start at 1 to match the file naming convention.
+				let seqNum = 1;
 				const start = Date.now();
 
 				while (Date.now() - start < MAX_POLL_DURATION_MS) {

@@ -36,6 +36,7 @@ export type Env = {
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
 	AI_GATEWAY_URL: string;
+	WORKER_URL: string;
 };
 
 export interface JwtClaims {

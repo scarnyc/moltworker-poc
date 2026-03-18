@@ -50,14 +50,11 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		const skillPrompt = await skillObj.text();
 
 		// 3. Derive worker base URL (used for OPENAI_BASE_URL / MCP_SERVER_URL)
-		const workerBaseUrl =
-			env.ENVIRONMENT === "production"
-				? "https://moltworker.your-domain.workers.dev"
-				: "http://localhost:8787";
+		const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
 
 		// 4. Spawn Productivity Container with secure env (no long-lived secrets)
 		const sessionId = `briefing-${new Date().toISOString().slice(0, 10)}`;
-		const sandboxToken = crypto.randomUUID();
+		const sandboxToken = env.SANDBOX_AUTH_TOKEN;
 
 		const containerEnv: ContainerEnv = {
 			CONTAINERS: env.CONTAINERS,
@@ -104,10 +101,14 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		});
 
 		// Notify operator of failure without leaking credentials
-		await sendTelegramMessage.handler(
-			{ text: `Scheduled briefing failed: ${safeMessage}`, parseMode: "Markdown" },
-			env,
-		);
+		try {
+			await sendTelegramMessage.handler(
+				{ text: `Scheduled briefing failed: ${safeMessage}`, parseMode: "Markdown" },
+				env,
+			);
+		} catch {
+			console.error("[scheduled] CRITICAL: Failed to send error notification to Telegram");
+		}
 	}
 }
 
@@ -125,37 +126,56 @@ async function pollForResult(
 	const pollIntervalMs = 5_000; // 5 seconds
 	const start = Date.now();
 
-	while (Date.now() - start < maxWaitMs) {
-		const result = await env.R2_SESSIONS.get(`sessions/${sessionId}/response.md`);
-		if (result) {
-			const rawBriefing = await result.text();
-			const briefing = filterCredentials(rawBriefing); // Invariant #1
+	try {
+		while (Date.now() - start < maxWaitMs) {
+			const result = await env.R2_SESSIONS.get(`sessions/${sessionId}/response.md`);
+			if (result) {
+				const rawBriefing = await result.text();
+				const briefing = filterCredentials(rawBriefing); // Invariant #1
 
-			await sendTelegramMessage.handler({ text: briefing, parseMode: "Markdown" }, env);
+				await sendTelegramMessage.handler({ text: briefing, parseMode: "Markdown" }, env);
 
-			await logger.log({
-				request_id: requestId,
-				action: "scheduled_briefing_complete",
-				actor: "cron",
-				details: JSON.stringify({ sessionId, length: briefing.length }),
-			});
-			return;
+				await logger.log({
+					request_id: requestId,
+					action: "scheduled_briefing_complete",
+					actor: "cron",
+					details: JSON.stringify({ sessionId, length: briefing.length }),
+				});
+				return;
+			}
+			await new Promise((r) => setTimeout(r, pollIntervalMs));
 		}
-		await new Promise((r) => setTimeout(r, pollIntervalMs));
+
+		await sendTelegramMessage.handler(
+			{
+				text: "Scheduled briefing timed out after 5 minutes.",
+				parseMode: "Markdown",
+			},
+			env,
+		);
+
+		await logger.log({
+			request_id: requestId,
+			action: "scheduled_briefing_timeout",
+			actor: "cron",
+			details: JSON.stringify({ sessionId, waitedMs: Date.now() - start }),
+		});
+	} catch (error) {
+		const rawMessage = error instanceof Error ? error.message : "Unknown poll error";
+		const safeMessage = filterCredentials(rawMessage);
+		await logger.log({
+			request_id: requestId,
+			action: "scheduled_briefing_poll_error",
+			actor: "cron",
+			details: JSON.stringify({ sessionId, error: safeMessage }),
+		});
+		try {
+			await sendTelegramMessage.handler(
+				{ text: `Scheduled briefing poll failed: ${safeMessage}`, parseMode: "Markdown" },
+				env,
+			);
+		} catch {
+			console.error("[scheduled] CRITICAL: Failed to send poll error notification to Telegram");
+		}
 	}
-
-	await sendTelegramMessage.handler(
-		{
-			text: "Scheduled briefing timed out after 5 minutes.",
-			parseMode: "Markdown",
-		},
-		env,
-	);
-
-	await logger.log({
-		request_id: requestId,
-		action: "scheduled_briefing_timeout",
-		actor: "cron",
-		details: JSON.stringify({ sessionId, waitedMs: Date.now() - start }),
-	});
 }

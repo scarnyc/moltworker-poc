@@ -70,6 +70,9 @@ export interface CodeContainerEnv {
 
 	/** Deployment environment. */
 	ENVIRONMENT: string;
+
+	/** Worker's public URL — used as LLM proxy base and MCP server base. */
+	WORKER_URL: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,12 +114,9 @@ export async function spawnCodeContainer(
 		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
 	}
 
-	const workerBaseUrl =
-		env.ENVIRONMENT === "production"
-			? "https://moltworker.your-domain.workers.dev"
-			: "http://localhost:8787";
+	const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
 
-	const sandboxToken = crypto.randomUUID();
+	const sandboxToken = env.SANDBOX_AUTH_TOKEN;
 	const sessionId = `code-${crypto.randomUUID().slice(0, 8)}`;
 	const config = getCodeContainerConfig(workerBaseUrl, sandboxToken);
 
