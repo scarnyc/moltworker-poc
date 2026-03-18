@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 describe("Audit logging integration", () => {
@@ -11,8 +11,8 @@ describe("Audit logging integration", () => {
 		).first();
 
 		expect(row).toBeTruthy();
-		expect(row!.actor).toBe("worker");
-		const details = JSON.parse(row!.details as string);
+		expect(row?.actor).toBe("worker");
+		const details = JSON.parse(row?.details as string);
 		expect(details.method).toBe("GET");
 		expect(details.path).toBe("/api/health");
 	});
@@ -21,8 +21,6 @@ describe("Audit logging integration", () => {
 		const response = await SELF.fetch("https://worker.test/api/health");
 		const requestId = response.headers.get("X-Request-Id");
 		expect(requestId).toBeTruthy();
-		expect(requestId).toMatch(
-			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-		);
+		expect(requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 	});
 });

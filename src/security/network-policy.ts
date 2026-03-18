@@ -1,5 +1,5 @@
-import type { NetworkPolicyConfig } from "../types";
 import { EgressError } from "../errors";
+import type { NetworkPolicyConfig } from "../types";
 import { validateEgressDestination } from "./ssrf-guard";
 
 export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {

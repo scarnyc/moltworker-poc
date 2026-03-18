@@ -14,15 +14,13 @@ describe("AuditLogger", () => {
 			}),
 		});
 
-		const row = await env.DB.prepare(
-			"SELECT * FROM audit_log WHERE request_id = ?",
-		)
+		const row = await env.DB.prepare("SELECT * FROM audit_log WHERE request_id = ?")
 			.bind("test-req-001")
 			.first();
 
 		expect(row).toBeTruthy();
-		expect(row!.action).toBe("egress_call");
-		expect(row!.actor).toBe("container");
+		expect(row?.action).toBe("egress_call");
+		expect(row?.actor).toBe("container");
 	});
 
 	it("should auto-populate timestamp", async () => {
@@ -34,9 +32,7 @@ describe("AuditLogger", () => {
 			details: "{}",
 		});
 
-		const row = await env.DB.prepare(
-			"SELECT timestamp FROM audit_log WHERE request_id = ?",
-		)
+		const row = await env.DB.prepare("SELECT timestamp FROM audit_log WHERE request_id = ?")
 			.bind("test-req-002")
 			.first<{ timestamp: string }>();
 

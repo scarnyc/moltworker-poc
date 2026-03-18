@@ -39,7 +39,8 @@ describe("Policy Freeze", () => {
 			blockedCategories: [],
 		});
 
-		const policy = getPolicy()!;
+		const policy = getPolicy();
+		expect(policy).toBeTruthy();
 		expect(() => {
 			(policy as Record<string, unknown>).blockedCategories = ["hacked"];
 		}).toThrow();

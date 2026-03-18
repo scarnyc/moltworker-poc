@@ -1,11 +1,8 @@
 import type { MiddlewareHandler } from "hono";
-import type { Env } from "../types";
 import { AuditLogger } from "../services/audit-logger";
+import type { Env } from "../types";
 
-export const auditMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
-	c,
-	next,
-) => {
+export const auditMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
 	const requestId = c.get("requestId");
 	const logger = new AuditLogger(c.env.DB);
 

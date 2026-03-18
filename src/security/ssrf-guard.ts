@@ -1,9 +1,6 @@
 import { EgressError } from "../errors";
 
-const BLOCKED_HOSTS = new Set([
-	"localhost",
-	"metadata.google.internal",
-]);
+const BLOCKED_HOSTS = new Set(["localhost", "metadata.google.internal"]);
 
 function isBlockedIP(hostname: string): boolean {
 	if (hostname === "[::1]" || hostname === "::1") return true;

@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { Env, JwtClaims } from "../types";
 import { AuthenticationError } from "../errors";
+import type { Env, JwtClaims } from "../types";
 
 declare module "hono" {
 	interface ContextVariableMap {
@@ -30,9 +30,11 @@ export const jwtValidationMiddleware: MiddlewareHandler<{
 			throw new AuthenticationError("Malformed JWT: expected 3 parts");
 		}
 
-		const payload = JSON.parse(
-			atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")),
-		) as JwtClaims;
+		const payloadB64 = parts[1];
+		if (!payloadB64) {
+			throw new AuthenticationError("Malformed JWT: missing payload");
+		}
+		const payload = JSON.parse(atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/"))) as JwtClaims;
 
 		const now = Math.floor(Date.now() / 1000);
 		if (payload.exp && payload.exp < now) {

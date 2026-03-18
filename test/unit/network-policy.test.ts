@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	DEFAULT_NETWORK_POLICY,
-	validateNetworkPolicy,
-} from "../../src/security/network-policy";
+import { DEFAULT_NETWORK_POLICY, validateNetworkPolicy } from "../../src/security/network-policy";
 
 describe("Network Policy", () => {
 	it("should allow atlassian.net domains", () => {
@@ -25,10 +22,7 @@ describe("Network Policy", () => {
 
 	it("should allow api.granola.ai", () => {
 		expect(() =>
-			validateNetworkPolicy(
-				new URL("https://api.granola.ai/v1/meetings"),
-				DEFAULT_NETWORK_POLICY,
-			),
+			validateNetworkPolicy(new URL("https://api.granola.ai/v1/meetings"), DEFAULT_NETWORK_POLICY),
 		).not.toThrow();
 	});
 
@@ -53,9 +47,7 @@ describe("Network Policy", () => {
 	it("should allow gateway.ai.cloudflare.com", () => {
 		expect(() =>
 			validateNetworkPolicy(
-				new URL(
-					"https://gateway.ai.cloudflare.com/v1/account/gateway/openai/chat/completions",
-				),
+				new URL("https://gateway.ai.cloudflare.com/v1/account/gateway/openai/chat/completions"),
 				DEFAULT_NETWORK_POLICY,
 			),
 		).not.toThrow();
@@ -63,19 +55,13 @@ describe("Network Policy", () => {
 
 	it("should block unlisted domains", () => {
 		expect(() =>
-			validateNetworkPolicy(
-				new URL("https://evil.com/steal-data"),
-				DEFAULT_NETWORK_POLICY,
-			),
+			validateNetworkPolicy(new URL("https://evil.com/steal-data"), DEFAULT_NETWORK_POLICY),
 		).toThrow("not in allowed domains");
 	});
 
 	it("should block unlisted subdomains of non-wildcarded domains", () => {
 		expect(() =>
-			validateNetworkPolicy(
-				new URL("https://evil.telegram.org/something"),
-				DEFAULT_NETWORK_POLICY,
-			),
+			validateNetworkPolicy(new URL("https://evil.telegram.org/something"), DEFAULT_NETWORK_POLICY),
 		).toThrow("not in allowed domains");
 	});
 

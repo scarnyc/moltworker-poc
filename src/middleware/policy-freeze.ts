@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { Env, PolicyConfig } from "../types";
 import { DEFAULT_NETWORK_POLICY } from "../security/network-policy";
+import type { Env, PolicyConfig } from "../types";
 
 export function createPolicyFreezeMiddleware() {
 	let frozen = false;
