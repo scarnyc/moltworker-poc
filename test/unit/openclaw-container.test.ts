@@ -25,11 +25,10 @@ function makeEnv(overrides: Partial<OpenClawContainerEnv> = {}): OpenClawContain
 		R2_SKILLS: {} as R2Bucket,
 		R2_SESSIONS: {} as R2Bucket,
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
-		OPENAI_API_KEY: "sk-test-key",
 		AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/account/gateway",
-		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF",
 		TELEGRAM_CHAT_ID: "12345",
 		ENVIRONMENT: "development",
+		WORKER_URL: "http://localhost:8787",
 		...overrides,
 	};
 }
@@ -164,7 +163,7 @@ describe("OpenClawContainer", () => {
 			expect(containerEnv.OPENAI_API_KEY).toBe("placeholder");
 		});
 
-		it("never exposes long-lived secrets to container", async () => {
+		it("never exposes long-lived secrets to container — type excludes Worker-only secrets", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
@@ -189,6 +188,21 @@ describe("OpenClawContainer", () => {
 			const envString = JSON.stringify(containerEnv);
 			expect(envString).not.toContain("sk-");
 			expect(envString).not.toContain("ATATT");
+		});
+
+		it("uses WORKER_URL from env for base URL construction", async () => {
+			const env = makeEnv({ WORKER_URL: "https://moltworker.example.workers.dev" });
+			await createOpenClawContainer(env, {
+				sessionId: "sess-001",
+				googleReadOnlyToken: "ya29.token",
+			});
+
+			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
+			const containerEnv = createCall.env as Record<string, string>;
+			expect(containerEnv.OPENAI_BASE_URL).toBe(
+				"https://moltworker.example.workers.dev/api/sandbox/llm",
+			);
+			expect(containerEnv.MCP_SERVER_URL).toBe("https://moltworker.example.workers.dev/api/mcp");
 		});
 	});
 });

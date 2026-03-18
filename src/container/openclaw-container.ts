@@ -20,13 +20,17 @@
 
 /** Minimal interface for a running container instance. */
 export interface ContainerInstance {
-	id: string;
-	status: string;
+	readonly id: string;
+	readonly status: "running" | "stopped" | "error" | (string & {});
 	exec: (cmd: string[]) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
 	destroy: () => Promise<void>;
 }
 
-/** Subset of bindings needed by the container spawner. */
+/**
+ * Bindings the container spawner needs — only fields it is allowed to use.
+ * Worker-only secrets (OPENAI_API_KEY, TELEGRAM_BOT_TOKEN, etc.) are
+ * deliberately excluded so they cannot be accidentally forwarded.
+ */
 export interface OpenClawContainerEnv {
 	/** Cloudflare Containers API binding (typed as unknown until SDK types land). */
 	CONTAINERS: unknown;
@@ -40,23 +44,17 @@ export interface OpenClawContainerEnv {
 	/** Shared secret the container uses to authenticate requests to the Worker. */
 	SANDBOX_AUTH_TOKEN: string;
 
-	/**
-	 * Long-lived OpenAI API key — stays in the Worker, never forwarded to the container.
-	 * Declared here so TypeScript knows the env shape; never passed into container.env.
-	 */
-	OPENAI_API_KEY: string;
-
 	/** AI Gateway base URL — used to build the Worker-side proxy URL. */
 	AI_GATEWAY_URL: string;
-
-	/** Telegram bot token — long-lived secret, Worker-only, never in container. */
-	TELEGRAM_BOT_TOKEN: string;
 
 	/** Telegram chat ID for notifications. */
 	TELEGRAM_CHAT_ID: string;
 
-	/** Deployment environment: "production" | "development". */
-	ENVIRONMENT: string;
+	/** Deployment environment. */
+	ENVIRONMENT: "production" | "development";
+
+	/** Public URL of the deployed Worker. */
+	WORKER_URL: string;
 }
 
 /** Parameters for spawning a single container session. */
@@ -102,8 +100,7 @@ export async function createOpenClawContainer(
 	env: OpenClawContainerEnv,
 	params: ContainerSpawnParams,
 ): Promise<ContainerInstance> {
-	const workerBaseUrl =
-		(env as unknown as { WORKER_URL?: string }).WORKER_URL || "http://localhost:8787";
+	const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
 
 	if (!env.CONTAINERS) {
 		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
