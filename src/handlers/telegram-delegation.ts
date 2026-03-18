@@ -20,10 +20,7 @@
  */
 
 import { AuditLogger } from "../services/audit-logger";
-import {
-	containsCredential,
-	filterCredentials,
-} from "../security/credential-filter";
+import { containsCredential, filterCredentials } from "../security/credential-filter";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -127,7 +124,8 @@ export async function handleTelegramDelegation(
 		};
 
 		// Spawn using PRODUCTIVITY_CONTAINER binding if available (test mock or CF SDK)
-		const containerBinding = env.PRODUCTIVITY_CONTAINER ?? (env.CONTAINERS as typeof env.PRODUCTIVITY_CONTAINER);
+		const containerBinding =
+			env.PRODUCTIVITY_CONTAINER ?? (env.CONTAINERS as typeof env.PRODUCTIVITY_CONTAINER);
 		if (containerBinding?.spawn) {
 			// Fire-and-forget: we don't await the agent completion here.
 			// The container writes results to R2; delivery is handled separately (TODO: push/poll).

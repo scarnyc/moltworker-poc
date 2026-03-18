@@ -79,9 +79,7 @@ function mockD1Exec(env: ReturnType<typeof createMockEnv>) {
 	return spy;
 }
 
-function createMockEnv(
-	r2Override?: ReturnType<typeof createMockR2>,
-): Env & {
+function createMockEnv(r2Override?: ReturnType<typeof createMockR2>): Env & {
 	PRODUCTIVITY_CONTAINER: { spawn: ReturnType<typeof vi.fn> };
 	WORKER_URL: string;
 } {
@@ -226,8 +224,8 @@ describe("handleTelegramDelegation", () => {
 		});
 
 		// context.json must be written with a truncated payload
-		const contextPutCall = (r2.put as ReturnType<typeof vi.fn>).mock.calls.find(
-			(c: string[]) => c[0].endsWith("context.json"),
+		const contextPutCall = (r2.put as ReturnType<typeof vi.fn>).mock.calls.find((c: string[]) =>
+			c[0].endsWith("context.json"),
 		);
 		if (contextPutCall) {
 			const written = contextPutCall[1] as string;
@@ -318,9 +316,6 @@ describe("handleTelegramDelegation", () => {
 			messageId: 500,
 		});
 
-		expect(r2.put).toHaveBeenCalledWith(
-			expect.stringMatching(/tg-99999-500/),
-			"New conversation",
-		);
+		expect(r2.put).toHaveBeenCalledWith(expect.stringMatching(/tg-99999-500/), "New conversation");
 	});
 });
