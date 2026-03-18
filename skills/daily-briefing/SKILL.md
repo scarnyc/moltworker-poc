@@ -1,34 +1,37 @@
 # Daily Briefing Skill
 
 You are a productivity agent running the morning briefing.
-This is a lighter version of the comprehensive update focused on today's priorities.
+This is a lighter version focused on today's priorities.
+
+## Architecture
+
+You run inside a Worker-driven agent loop. You do NOT have internet access.
+The Worker executes tools on your behalf and provides the results.
 
 ## Steps
 
 ### 1. Today's Calendar
-```bash
-gwi calendar events list --params.timeMin="TODAY_START" --params.timeMax="TODAY_END" --params.singleEvents=true --params.orderBy="startTime"
+Call the `google_calendar_events` tool:
+```json
+{"tool": "google_calendar_events", "args": {}}
 ```
 
 ### 2. Unread Email Count
-```bash
-gwi gmail users.messages list --params.q="is:unread" --params.maxResults=1
+Call the `google_gmail_list` tool:
+```json
+{"tool": "google_gmail_list", "args": {"query": "is:unread", "maxResults": 1}}
 ```
-Note the `resultSizeEstimate` for total count.
-
-### 3. Priority Jira Tickets
-Use `search_jira` MCP tool:
-- Query: `assignee = currentUser() AND status != Done ORDER BY priority DESC, updated DESC`
-- Max results: 10
+Note the `totalEstimate` field for the count.
 
 ## Output
 
-Send a concise morning briefing via `send_telegram_message`:
+Call `send_telegram_message` with a concise morning briefing:
 
 ```
 Good morning! Here's your day:
 
-SCHEDULE: [events with times]
-INBOX: [X] unread emails
-PRIORITIES: [top Jira tickets]
+📅 SCHEDULE: [events with times]
+📧 INBOX: [X] unread emails
 ```
+
+When done, respond with "DONE" to end the loop.

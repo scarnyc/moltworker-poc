@@ -1,11 +1,9 @@
-// Architecture note (Wave 1, 2026-03-17):
-// Worker = security boundary (Hono). NOT the agent runtime.
-// Agent loop: OpenClaw in OpenClaw Container, calling GPT 4.5
-//   via Worker LLM proxy -> AI Gateway.
-// Worker provides: MCP server (HITL-gated API tools), LLM proxy,
-//   OAuth refresh, Telegram webhook for confirmations.
-// Two containers: OpenClaw (agent + GWS CLI) and Code (Claude Code CLI).
-// Container SDK integration in Wave 2.
+// Architecture: Equip Pattern on Cloudflare
+// Worker = agent loop orchestrator + security boundary (Hono).
+// Worker drives Model ↔ Container loop (like OpenAI Responses API).
+// Container is OFFLINE (enableInternet: false), runs shell commands only.
+// All API calls (Google, Brave, Granola, Telegram) happen in the Worker.
+// Container gets 2 env vars: SESSION_ID + OPENCLAW_HOME. No credentials.
 
 export type Env = {
 	// Cloudflare bindings

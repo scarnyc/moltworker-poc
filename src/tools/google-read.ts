@@ -1,0 +1,225 @@
+/**
+ * Google Read Tools — Worker-side read-only Google API access.
+ *
+ * These tools run in the Worker (not the container). The Worker holds
+ * the Google OAuth credentials and calls the APIs directly, so the
+ * container never sees credentials.
+ *
+ * Tools: google_gmail_list, google_calendar_events, google_drive_list
+ * (Google Keep API is restricted — omitted until access is granted)
+ */
+
+import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
+import { refreshReadOnlyToken } from "../services/google-oauth";
+import type { Env } from "../types";
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+type GoogleReadEnv = Pick<
+	Env,
+	"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_REFRESH_TOKEN_READONLY"
+>;
+
+async function getReadToken(env: GoogleReadEnv): Promise<string> {
+	const result = await refreshReadOnlyToken({
+		clientId: env.GOOGLE_CLIENT_ID,
+		clientSecret: env.GOOGLE_CLIENT_SECRET,
+		refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
+	});
+	return result.accessToken;
+}
+
+async function googleGet(url: string, token: string): Promise<unknown> {
+	// Invariant #8: SSRF guard even for hardcoded Google API URLs (defense-in-depth)
+	validateEgressDestination(new URL(url));
+
+	const res = await fetch(url, {
+		headers: { Authorization: `Bearer ${token}` },
+	});
+	if (!res.ok) {
+		throw new Error(`Google API error: ${res.status} ${res.statusText}`);
+	}
+	return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// gmail_list — list recent/unread Gmail messages
+// ---------------------------------------------------------------------------
+
+export const GmailListSchema = z.object({
+	query: z.string().default("is:unread newer_than:1d"),
+	maxResults: z.number().min(1).max(50).default(20),
+});
+
+async function gmailListHandler(
+	args: z.infer<typeof GmailListSchema>,
+	env: GoogleReadEnv,
+): Promise<{ content: string }> {
+	const input = GmailListSchema.parse(args);
+	const token = await getReadToken(env);
+
+	const params = new URLSearchParams({
+		q: input.query,
+		maxResults: String(input.maxResults),
+	});
+	const listUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`;
+	const listData = (await googleGet(listUrl, token)) as {
+		messages?: Array<{ id: string; threadId: string }>;
+		resultSizeEstimate?: number;
+	};
+
+	if (!listData.messages || listData.messages.length === 0) {
+		return {
+			content: JSON.stringify({ messages: [], totalEstimate: listData.resultSizeEstimate ?? 0 }),
+		};
+	}
+
+	// Fetch metadata for each message (subject, from, date)
+	const summaries = await Promise.all(
+		listData.messages.slice(0, input.maxResults).map(async (msg) => {
+			const detailUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`;
+			const detail = (await googleGet(detailUrl, token)) as {
+				id: string;
+				snippet: string;
+				payload?: { headers?: Array<{ name: string; value: string }> };
+			};
+			const headers = detail.payload?.headers ?? [];
+			return {
+				id: detail.id,
+				subject: headers.find((h) => h.name === "Subject")?.value ?? "(no subject)",
+				from: headers.find((h) => h.name === "From")?.value ?? "",
+				date: headers.find((h) => h.name === "Date")?.value ?? "",
+				snippet: detail.snippet,
+			};
+		}),
+	);
+
+	return {
+		content: JSON.stringify({
+			messages: summaries,
+			totalEstimate: listData.resultSizeEstimate ?? summaries.length,
+		}),
+	};
+}
+
+export const gmailListTool = {
+	name: "google_gmail_list",
+	description: "List recent Gmail messages with metadata (read-only)",
+	inputSchema: GmailListSchema,
+	requiresHitl: false as const,
+	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	handler: gmailListHandler,
+};
+
+// ---------------------------------------------------------------------------
+// calendar_events — list today's calendar events
+// ---------------------------------------------------------------------------
+
+export const CalendarEventsSchema = z.object({
+	timeMin: z.string().optional(),
+	timeMax: z.string().optional(),
+	maxResults: z.number().min(1).max(50).default(20),
+});
+
+async function calendarEventsHandler(
+	args: z.infer<typeof CalendarEventsSchema>,
+	env: GoogleReadEnv,
+): Promise<{ content: string }> {
+	const input = CalendarEventsSchema.parse(args);
+	const token = await getReadToken(env);
+
+	// Default to today if no time range specified
+	const now = new Date();
+	const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+	const tomorrowStart = new Date(
+		now.getFullYear(),
+		now.getMonth(),
+		now.getDate() + 1,
+	).toISOString();
+
+	const params = new URLSearchParams({
+		timeMin: input.timeMin ?? todayStart,
+		timeMax: input.timeMax ?? tomorrowStart,
+		singleEvents: "true",
+		orderBy: "startTime",
+		maxResults: String(input.maxResults),
+	});
+
+	const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`;
+	const data = (await googleGet(url, token)) as {
+		items?: Array<{
+			summary: string;
+			start: { dateTime?: string; date?: string };
+			end: { dateTime?: string; date?: string };
+			location?: string;
+			description?: string;
+		}>;
+	};
+
+	const events = (data.items ?? []).map((e) => ({
+		summary: e.summary,
+		start: e.start.dateTime ?? e.start.date ?? "",
+		end: e.end.dateTime ?? e.end.date ?? "",
+		location: e.location,
+	}));
+
+	return { content: JSON.stringify({ events }) };
+}
+
+export const calendarEventsTool = {
+	name: "google_calendar_events",
+	description: "List calendar events for a time range (defaults to today, read-only)",
+	inputSchema: CalendarEventsSchema,
+	requiresHitl: false as const,
+	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	handler: calendarEventsHandler,
+};
+
+// ---------------------------------------------------------------------------
+// drive_list — list recent Drive files
+// ---------------------------------------------------------------------------
+
+export const DriveListSchema = z.object({
+	query: z.string().default("trashed = false"),
+	maxResults: z.number().min(1).max(50).default(20),
+});
+
+async function driveListHandler(
+	args: z.infer<typeof DriveListSchema>,
+	env: GoogleReadEnv,
+): Promise<{ content: string }> {
+	const input = DriveListSchema.parse(args);
+	const token = await getReadToken(env);
+
+	const params = new URLSearchParams({
+		q: input.query,
+		pageSize: String(input.maxResults),
+		fields: "files(id,name,mimeType,modifiedTime,webViewLink)",
+		orderBy: "modifiedTime desc",
+	});
+
+	const url = `https://www.googleapis.com/drive/v3/files?${params}`;
+	const data = (await googleGet(url, token)) as {
+		files?: Array<{
+			id: string;
+			name: string;
+			mimeType: string;
+			modifiedTime: string;
+			webViewLink: string;
+		}>;
+	};
+
+	return { content: JSON.stringify({ files: data.files ?? [] }) };
+}
+
+export const driveListTool = {
+	name: "google_drive_list",
+	description: "List recent Google Drive files (read-only)",
+	inputSchema: DriveListSchema,
+	requiresHitl: false as const,
+	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	handler: driveListHandler,
+};

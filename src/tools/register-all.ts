@@ -5,6 +5,7 @@ import { braveSearchTool } from "./brave-search";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { deleteTaskTool } from "./delete-task";
+import { calendarEventsTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import { getGranolaMeetingTool, listGranolaMeetingsTool } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
@@ -50,6 +51,11 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Brave Search (1 tool)
 	asToolDef(braveSearchTool, "brave"),
+
+	// Google Read (3 tools — Worker-side, credential injection)
+	asToolDef(gmailListTool, "google"),
+	asToolDef(calendarEventsTool, "google"),
+	asToolDef(driveListTool, "google"),
 
 	// Google Write (2 tools)
 	asToolDef(sendEmailTool, "google"),
