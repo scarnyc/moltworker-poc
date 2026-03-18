@@ -1,0 +1,45 @@
+{
+	"permissions": {
+		"allow": [
+			"Bash(wrangler dev:*)",
+			"Bash(wrangler deploy:*)",
+			"Bash(wrangler d1:*)",
+			"Bash(wrangler kv:*)",
+			"Bash(wrangler r2:*)",
+			"Bash(wrangler secret:*)",
+			"Bash(pnpm test:*)",
+			"Bash(pnpm test)",
+			"Bash(pnpm vitest:*)",
+			"Bash(pnpm lint:*)",
+			"Bash(pnpm typecheck:*)",
+			"Bash(pnpm format:check)",
+			"Bash(pnpm biome:*)",
+			"Bash(pnpm --filter:*)",
+			"Bash(npx @biomejs/biome:*)"
+		]
+	},
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "Edit|Write",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "file=$(echo \"$TOOL_INPUT\" | jq -r '.file_path // empty'); case \"$file\" in *.dev.vars|*.env|*.env.*) echo 'BLOCK: Cannot edit secret files (.dev.vars, .env). Use wrangler secret put or .dev.vars.example instead.' >&2; exit 2;; esac"
+					}
+				]
+			}
+		],
+		"PostToolUse": [
+			{
+				"matcher": "Edit|Write",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "file=$(echo \"$TOOL_INPUT\" | jq -r '.file_path // empty'); case \"$file\" in *.ts|*.tsx) npx @biomejs/biome format --write \"$file\" 2>/dev/null || true;; esac"
+					}
+				]
+			}
+		]
+	}
+}
