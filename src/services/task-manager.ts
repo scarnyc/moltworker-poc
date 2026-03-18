@@ -16,17 +16,22 @@ export async function createTask(db: D1Database, input: CreateTaskInput): Promis
 		.map((b) => b.toString(16).padStart(2, "0"))
 		.join("");
 
-	const result = await db
-		.prepare(
-			`INSERT INTO tasks (id, section, text, priority, metadata)
+	try {
+		const result = await db
+			.prepare(
+				`INSERT INTO tasks (id, section, text, priority, metadata)
        VALUES (?, ?, ?, ?, ?)
        RETURNING *`,
-		)
-		.bind(id, input.section, input.text, input.priority, JSON.stringify(input.metadata))
-		.first<Task>();
+			)
+			.bind(id, input.section, input.text, input.priority, JSON.stringify(input.metadata))
+			.first<Task>();
 
-	if (!result) throw new Error("Failed to create task");
-	return result;
+		if (!result) throw new Error("Failed to create task");
+		return result;
+	} catch (err) {
+		console.error("[task-manager] D1 error:", err instanceof Error ? err.message : err);
+		throw new Error("Task operation failed");
+	}
 }
 
 export async function listTasks(db: D1Database, section?: string): Promise<Task[]> {
@@ -57,31 +62,41 @@ export async function updateTask(db: D1Database, input: UpdateTaskInput): Promis
 	const newSection = input.section ?? existing.section;
 	const doneAt = newSection === "done" ? (existing.done_at ?? new Date().toISOString()) : null;
 
-	const result = await db
-		.prepare(
-			`UPDATE tasks
+	try {
+		const result = await db
+			.prepare(
+				`UPDATE tasks
        SET text = ?, section = ?, priority = ?, metadata = ?,
            updated_at = datetime('now'), done_at = ?
        WHERE id = ?
        RETURNING *`,
-		)
-		.bind(
-			input.text ?? existing.text,
-			newSection,
-			input.priority ?? existing.priority,
-			input.metadata ? JSON.stringify(input.metadata) : existing.metadata,
-			doneAt,
-			input.id,
-		)
-		.first<Task>();
+			)
+			.bind(
+				input.text ?? existing.text,
+				newSection,
+				input.priority ?? existing.priority,
+				input.metadata ? JSON.stringify(input.metadata) : existing.metadata,
+				doneAt,
+				input.id,
+			)
+			.first<Task>();
 
-	if (!result) throw new Error("Failed to update task");
-	return result;
+		if (!result) throw new Error("Failed to update task");
+		return result;
+	} catch (err) {
+		console.error("[task-manager] D1 error:", err instanceof Error ? err.message : err);
+		throw new Error("Task operation failed");
+	}
 }
 
 export async function deleteTask(db: D1Database, id: string): Promise<void> {
 	const existing = await getTask(db, id);
 	if (!existing) throw new Error("Task not found");
 
-	await db.prepare("DELETE FROM tasks WHERE id = ?").bind(id).run();
+	try {
+		await db.prepare("DELETE FROM tasks WHERE id = ?").bind(id).run();
+	} catch (err) {
+		console.error("[task-manager] D1 error:", err instanceof Error ? err.message : err);
+		throw new Error("Task operation failed");
+	}
 }

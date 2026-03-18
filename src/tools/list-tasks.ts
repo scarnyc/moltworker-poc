@@ -7,6 +7,7 @@ export const listTasksTool = {
 	description: "List tasks, optionally filtered by section (active, waiting_on, someday, done)",
 	inputSchema: ListTasksSchema,
 	requiresHitl: false as const,
+	credentialKey: undefined,
 
 	async handler(args: unknown, env: Pick<Env, "DB">): Promise<{ content: string }> {
 		const parsed = ListTasksSchema.parse(args);

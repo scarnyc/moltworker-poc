@@ -7,6 +7,7 @@ export const deleteTaskTool = {
 	description: "Delete a task by ID. Requires HITL confirmation.",
 	inputSchema: DeleteTaskSchema,
 	requiresHitl: true as const,
+	credentialKey: undefined,
 
 	async handler(args: unknown, env: Pick<Env, "DB">): Promise<{ content: string }> {
 		const parsed = DeleteTaskSchema.parse(args);

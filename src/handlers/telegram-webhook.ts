@@ -94,21 +94,34 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	const status = action === "approve" ? "approved" : "denied";
 
 	// Update D1 — only transition from pending to prevent double-resolution
-	await c.env.DB.prepare(
+	const result = await c.env.DB.prepare(
 		"UPDATE pending_confirmations SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'",
 	)
 		.bind(status, new Date().toISOString(), confirmationId)
 		.run();
 
+	if (result.meta.changes === 0) {
+		console.warn(
+			`[telegram-webhook] Confirmation ${confirmationId} not found or already resolved`,
+		);
+	}
+
 	// Answer callback query (removes loading spinner in Telegram)
-	await fetch(`https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			callback_query_id: callback_query.id,
-			text: status === "approved" ? "Action approved" : "Action denied",
-		}),
-	});
+	const ackRes = await fetch(
+		`https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				callback_query_id: callback_query.id,
+				text: status === "approved" ? "Action approved" : "Action denied",
+			}),
+		},
+	);
+
+	if (!ackRes.ok) {
+		console.error(`[telegram-webhook] answerCallbackQuery failed: ${ackRes.status}`);
+	}
 
 	return c.json({ ok: true, status });
 }

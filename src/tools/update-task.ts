@@ -7,6 +7,7 @@ export const updateTaskTool = {
 	description: "Update an existing task. Requires HITL confirmation.",
 	inputSchema: UpdateTaskSchema,
 	requiresHitl: true as const,
+	credentialKey: undefined,
 
 	async handler(args: unknown, env: Pick<Env, "DB">): Promise<{ content: string }> {
 		const parsed = UpdateTaskSchema.parse(args);
