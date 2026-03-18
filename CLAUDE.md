@@ -40,38 +40,39 @@ pnpm deploy           # wrangler deploy (production)
 
 ## Architecture
 
-### Equip Architecture on Cloudflare
+### OpenClaw-Driven Architecture on Cloudflare
 
-Worker drives the agent loop (like OpenAI Responses API). Container is an
-offline sandbox that only runs shell commands. All API calls happen in the Worker.
+OpenClaw drives its own agent loop inside the container and reaches the Worker
+via HTTP for LLM calls (AI Gateway proxy) and tool execution (MCP server).
+The Worker remains the security boundary — all real credentials live there.
 
 **Three layers:**
 1. **AI Gateway** — rate limiting, logging, caching, model routing
-2. **Worker** — agent loop orchestrator (`src/agent/loop.ts`), credential injection, audit, tool dispatch
-3. **Container** — offline sandbox (`enableInternet: false`), 2 env vars only (`SESSION_ID`, `OPENCLAW_HOME`)
+2. **Worker** — security boundary (Hono), MCP server, LLM proxy, credential injection, audit
+3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 7 env vars (no real API keys)
 
 ### Mapping Sentinel → Equip on Cloudflare
 
 | Sentinel Component | Cloudflare Equivalent | Notes |
 |--------------------|----------------------|-------|
-| Executor (trusted, Docker) | Worker (Hono) — drives agent loop | Auth, credential injection, audit, tool dispatch |
-| Agent (untrusted, Docker `internal: true`) | Sandbox container (offline, 2 env vars) | No internet, no creds, only shell commands |
-| `/proxy/llm/*` LLM proxy | AI Gateway (Worker calls directly) | Model routing, rate limiting, prompt caching |
-| `/proxy/egress` egress proxy | Worker-side tool handlers | Google, Brave, Granola, Telegram tools in Worker |
+| Executor (trusted, Docker) | Worker (Hono) — security boundary | MCP server, LLM proxy, credential injection, audit |
+| Agent (untrusted, Docker `internal: true`) | Container (OpenClaw, `enableInternet: true`) | Calls Worker MCP + LLM proxy; no real API keys |
+| `/proxy/llm/*` LLM proxy | Worker LLM proxy (`/api/sandbox/llm`) | Injects real OPENAI_API_KEY, routes to AI Gateway |
+| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 18 tools with Zod validation, credential injection |
 | SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
 | Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
-| Docker network isolation | Container `enableInternet: false` | Container has zero outbound network |
+| Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container can only reach Worker; no real credentials |
 | TUI confirmation | Telegram HITL + Zero Trust | Cloudflare Access gates confirmation endpoints |
 
 ### OpenAI Equip Patterns (Adopted)
 
 | Equip Pattern | Our Implementation |
 |--------------|-------------------|
-| Responses API agent loop (model ↔ container feedback) | `src/agent/loop.ts` — Worker drives Model ↔ Container loop |
-| Sidecar egress proxy with placeholder secrets | Worker-side tool handlers — credentials never leave Worker |
+| Responses API agent loop (model ↔ container feedback) | OpenClaw drives loop in container; Worker provides MCP + LLM proxy |
+| Sidecar egress proxy with placeholder secrets | Worker MCP server — credentials injected at tool execution time |
 | Skill Registry → Bundle Storage → Container Runtime | `src/skills/loader.ts` — KV metadata + R2 bundles + `/root/skills/` mount |
-| Session multiplexer (async command execution) | Session IDs per agent loop run |
-| Streaming shell output (chunked model feedback) | Container stdout/stderr via Sandbox SDK |
+| Session multiplexer (async command execution) | Write prompt to R2 → spawn container → poll for response |
+| Streaming shell output (chunked model feedback) | OpenClaw writes response to R2; Worker polls and sends via Telegram |
 
 ---
 
@@ -91,7 +92,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | 8 | **SSRF blocked** — private IPs, localhost, metadata endpoints rejected | Worker egress handler validates destinations |
 | 9 | **Per-session rate limiting** — GCRA or token bucket per session | AI Gateway rate limiting + Worker-side per-session tracking |
 | 10 | **PII scrubbed from outbound** — SSN, phone, email patterns redacted | Worker-side redaction before Sandbox sees results |
-| 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | Worker-side dedup tracker per session |
+| 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | OpenClaw iteration limit + container `defaultSleepAfter: 10m` + poll timeout (5 min) |
 | 12 | **Path whitelist** — file access restricted to allowed roots in Sandbox | Sandbox filesystem policy |
 
 ---

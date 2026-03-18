@@ -24,9 +24,16 @@ function makeEnv(overrides: Partial<OpenClawContainerEnv> = {}): OpenClawContain
 		CONTAINERS: mockContainersBinding as unknown as OpenClawContainerEnv["CONTAINERS"],
 		R2_SKILLS: {} as R2Bucket,
 		R2_SESSIONS: {} as R2Bucket,
+		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
+		WORKER_URL: "https://moltworker.example.com",
 		...overrides,
 	};
 }
+
+const DEFAULT_PARAMS = {
+	sessionId: "sess-001",
+	googleReadOnlyToken: "ya29.test-short-lived-token",
+};
 
 describe("OpenClawContainer", () => {
 	beforeEach(() => {
@@ -34,11 +41,9 @@ describe("OpenClawContainer", () => {
 	});
 
 	describe("createOpenClawContainer", () => {
-		it("creates container with correct image and only 2 env vars (SESSION_ID + OPENCLAW_HOME)", async () => {
+		it("creates container with correct image and 7 env vars", async () => {
 			const env = makeEnv();
-			const container = await createOpenClawContainer(env, {
-				sessionId: "sess-001",
-			});
+			const container = await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -46,6 +51,11 @@ describe("OpenClawContainer", () => {
 					env: {
 						SESSION_ID: "sess-001",
 						OPENCLAW_HOME: "/root/.openclaw",
+						OPENAI_BASE_URL: "https://moltworker.example.com/api/sandbox/llm",
+						MCP_SERVER_URL: "https://moltworker.example.com/api/mcp",
+						SANDBOX_AUTH_TOKEN: "test-sandbox-token",
+						OPENAI_API_KEY: "placeholder",
+						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.test-short-lived-token",
 					},
 				}),
 			);
@@ -53,20 +63,20 @@ describe("OpenClawContainer", () => {
 			expect(container.id).toBe("container-123");
 		});
 
-		it("sets enableInternet to false — container is fully offline", async () => {
+		it("sets enableInternet to true — container reaches Worker MCP + LLM proxy", async () => {
 			const env = makeEnv();
-			await createOpenClawContainer(env, { sessionId: "sess-001" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
-					enableInternet: false,
+					enableInternet: true,
 				}),
 			);
 		});
 
 		it("sets defaultSleepAfter to 10 minutes", async () => {
 			const env = makeEnv();
-			await createOpenClawContainer(env, { sessionId: "sess-001" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -77,7 +87,7 @@ describe("OpenClawContainer", () => {
 
 		it("mounts R2 skills bucket at /root/skills", async () => {
 			const env = makeEnv();
-			await createOpenClawContainer(env, { sessionId: "sess-001" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -93,7 +103,7 @@ describe("OpenClawContainer", () => {
 
 		it("mounts R2 sessions bucket at /root/.sessions", async () => {
 			const env = makeEnv();
-			await createOpenClawContainer(env, { sessionId: "sess-001" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -111,7 +121,7 @@ describe("OpenClawContainer", () => {
 			const env = makeEnv({
 				CONTAINERS: null as unknown as OpenClawContainerEnv["CONTAINERS"],
 			});
-			await expect(createOpenClawContainer(env, { sessionId: "sess-001" })).rejects.toThrow(
+			await expect(createOpenClawContainer(env, DEFAULT_PARAMS)).rejects.toThrow(
 				"CONTAINERS binding not configured",
 			);
 		});
@@ -119,48 +129,72 @@ describe("OpenClawContainer", () => {
 		it("wraps container creation failure with a descriptive error", async () => {
 			mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
 			const env = makeEnv();
-			await expect(createOpenClawContainer(env, { sessionId: "sess-001" })).rejects.toThrow(
+			await expect(createOpenClawContainer(env, DEFAULT_PARAMS)).rejects.toThrow(
 				"Failed to spawn OpenClaw container: quota exceeded",
 			);
 		});
 
-		it("never exposes any credentials to container — only SESSION_ID and OPENCLAW_HOME", async () => {
+		it("builds OPENAI_BASE_URL from WORKER_URL with trailing slash stripped", async () => {
+			const env = makeEnv({ WORKER_URL: "https://moltworker.example.com/" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
+			const containerEnv = createCall.env as Record<string, string>;
+			expect(containerEnv.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
+			expect(containerEnv.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
+		});
+
+		it("OPENAI_API_KEY is always 'placeholder' — never the real key", async () => {
 			const env = makeEnv();
-			await createOpenClawContainer(env, { sessionId: "sess-001" });
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
+			const containerEnv = createCall.env as Record<string, string>;
+			expect(containerEnv.OPENAI_API_KEY).toBe("placeholder");
+		});
+
+		it("container receives exactly 7 env vars — no more, no less", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
+			const containerEnv = createCall.env as Record<string, string>;
+			expect(Object.keys(containerEnv)).toHaveLength(7);
+		});
+
+		it("never exposes Worker-only secrets to the container", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
 			const containerEnv = createCall.env as Record<string, string>;
 
-			// Only 2 env vars allowed
-			expect(Object.keys(containerEnv)).toHaveLength(2);
-			expect(containerEnv).toHaveProperty("SESSION_ID", "sess-001");
-			expect(containerEnv).toHaveProperty("OPENCLAW_HOME", "/root/.openclaw");
-
-			// No credentials of any kind
-			expect(containerEnv).not.toHaveProperty("OPENAI_API_KEY");
-			expect(containerEnv).not.toHaveProperty("OPENAI_BASE_URL");
-			expect(containerEnv).not.toHaveProperty("MCP_SERVER_URL");
-			expect(containerEnv).not.toHaveProperty("SANDBOX_AUTH_TOKEN");
-			expect(containerEnv).not.toHaveProperty("GOOGLE_WORKSPACE_CLI_TOKEN");
+			// Worker-only secrets must NOT appear
 			expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");
 			expect(containerEnv).not.toHaveProperty("GRANOLA_API_KEY");
 			expect(containerEnv).not.toHaveProperty("BRAVE_SEARCH_KEY");
 			expect(containerEnv).not.toHaveProperty("TELEGRAM_BOT_TOKEN");
+			expect(containerEnv).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
+			expect(containerEnv).not.toHaveProperty("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
+			expect(containerEnv).not.toHaveProperty("GOOGLE_REFRESH_TOKEN_READONLY");
 
-			// No credential patterns in env values
+			// No real API key patterns in env values
 			const envString = JSON.stringify(containerEnv);
 			expect(envString).not.toContain("sk-");
 			expect(envString).not.toContain("ATATT");
-			expect(envString).not.toContain("ya29.");
 		});
 
-		it("OpenClawContainerEnv type excludes all Worker secrets structurally", () => {
-			// Type-level test: OpenClawContainerEnv should NOT have any secret fields
+		it("OpenClawContainerEnv type includes SANDBOX_AUTH_TOKEN and WORKER_URL", () => {
 			const env = makeEnv();
 			type EnvKeys = keyof OpenClawContainerEnv;
 
-			// These are the only allowed keys
-			const allowedKeys: EnvKeys[] = ["CONTAINERS", "R2_SKILLS", "R2_SESSIONS"];
+			const allowedKeys: EnvKeys[] = [
+				"CONTAINERS",
+				"R2_SKILLS",
+				"R2_SESSIONS",
+				"SANDBOX_AUTH_TOKEN",
+				"WORKER_URL",
+			];
 			expect(Object.keys(env).sort()).toEqual(allowedKeys.sort());
 		});
 	});

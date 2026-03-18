@@ -1,5 +1,13 @@
 /**
- * Worker-side Agent Loop Orchestrator — Equip Architecture
+ * Worker-side Agent Loop Orchestrator — Alternative Worker-driven mode
+ *
+ * This module is an alternative to OpenClaw-driven execution. The primary
+ * mode is OpenClaw running autonomously in the container (see scheduled.ts).
+ * This Worker-driven loop is kept for:
+ * - Fallback when OpenClaw-driven mode is not suitable
+ * - Simple tasks that don't need full OpenClaw autonomy
+ * - AG-UI events handler or future endpoints
+ * - 103+ tested, working tests
  *
  * The Worker drives the agent loop (like OpenAI's Responses API):
  * 1. Assemble context: skill prompt + prior state + tool descriptions
