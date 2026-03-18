@@ -1,0 +1,84 @@
+// Architecture note (Wave 1, 2026-03-17):
+// Worker = security boundary (Hono). NOT the agent runtime.
+// Agent loop: OpenClaw in Productivity Container, calling GPT 4.5
+//   via Worker LLM proxy -> AI Gateway.
+// Worker provides: MCP server (HITL-gated API tools), LLM proxy,
+//   OAuth refresh, Telegram webhook for confirmations.
+// Two containers: Productivity (OpenClaw + GWS CLI) and Code (Claude Code CLI).
+// Container SDK integration in Wave 2.
+
+export type Env = {
+	// Cloudflare bindings
+	DB: D1Database;
+	KV: KVNamespace;
+	R2: R2Bucket;
+
+	// Workers Secrets (set via `wrangler secret put`)
+	OPENAI_API_KEY: string;
+	ATLASSIAN_API_TOKEN: string;
+	ATLASSIAN_EMAIL: string;
+	GOOGLE_CLIENT_ID: string;
+	GOOGLE_CLIENT_SECRET: string;
+	GOOGLE_FULL_SCOPE_REFRESH_TOKEN: string;
+	GRANOLA_API_KEY: string;
+	TELEGRAM_BOT_TOKEN: string;
+	BRAVE_SEARCH_KEY: string;
+	CODE_DEPLOY_KEY: string;
+
+	// Environment variables (wrangler.toml [vars])
+	ENVIRONMENT: string;
+	TELEGRAM_CHAT_ID: string;
+};
+
+export interface JwtClaims {
+	readonly sub: string;
+	readonly email: string;
+	readonly aud: string | string[];
+	readonly iss: string;
+	readonly iat: number;
+	readonly exp: number;
+}
+
+export interface PolicyConfig {
+	readonly networkPolicy: Readonly<NetworkPolicyConfig>;
+	readonly confirmationPolicy: Readonly<ConfirmationPolicy>;
+	readonly credentialBindings: readonly CredentialBinding[];
+	readonly blockedCategories: readonly string[];
+}
+
+export interface NetworkPolicyConfig {
+	readonly allowedDomains: readonly string[];
+	readonly deniedDomains: readonly string[];
+	readonly deniedPatterns: readonly RegExp[];
+}
+
+export interface ConfirmationPolicy {
+	readonly alwaysConfirm: readonly string[];
+	readonly neverConfirm: readonly string[];
+}
+
+export interface CredentialBinding {
+	readonly service: string;
+	readonly boundDomains: readonly string[];
+	readonly placeholder: string;
+	readonly authType: "bearer" | "basic" | "query_param";
+}
+
+export interface ProductivityContainerConfig {
+	readonly sleepAfter: string;
+	readonly env: {
+		readonly GOOGLE_WORKSPACE_CLI_TOKEN: string;
+	};
+}
+
+export interface CodeContainerConfig {
+	readonly sleepAfter: string;
+	// No credentials at all.
+}
+
+export interface AuditEntry {
+	request_id: string;
+	action: string;
+	actor: string;
+	details: string;
+}
