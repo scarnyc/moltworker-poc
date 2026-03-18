@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import type { Env } from "../types";
+import { handleTelegramDelegation } from "./telegram-delegation";
 
 const CallbackQuerySchema = z.object({
 	callback_query: z.object({
@@ -9,6 +10,15 @@ const CallbackQuerySchema = z.object({
 		from: z.object({
 			id: z.number(),
 		}),
+	}),
+});
+
+const TextMessageSchema = z.object({
+	message: z.object({
+		message_id: z.number(),
+		chat: z.object({ id: z.number() }),
+		text: z.string(),
+		reply_to_message: z.object({ message_id: z.number() }).optional(),
 	}),
 });
 
@@ -36,7 +46,26 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	const parsed = CallbackQuerySchema.safeParse(body);
 
 	if (!parsed.success) {
-		// Not a callback query — might be a regular message (ad-hoc delegation, Wave 3)
+		// Not a callback query — check if it's a text message for ad-hoc delegation
+		const textParsed = TextMessageSchema.safeParse(body);
+		if (textParsed.success) {
+			const msg = textParsed.data.message;
+			const authorizedChatId = Number(c.env.TELEGRAM_CHAT_ID);
+			if (msg.chat.id !== authorizedChatId) {
+				return c.json({ error: "Unauthorized user" }, 403);
+			}
+			// Fire-and-forget delegation; respond 200 immediately to Telegram
+			c.executionCtx.waitUntil(
+				handleTelegramDelegation(c.env, {
+					chatId: String(msg.chat.id),
+					messageText: msg.text,
+					messageId: msg.message_id,
+					replyToMessageId: msg.reply_to_message?.message_id,
+				}),
+			);
+			return c.json({ ok: true });
+		}
+		// Neither callback query nor text message — ignore
 		return c.json({ ok: true });
 	}
 

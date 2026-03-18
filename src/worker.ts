@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
+import { handleAguiEvents } from "./handlers/agui-events";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
@@ -47,6 +48,9 @@ app.get("/api/health", healthHandler);
 // Telegram webhook (no sandbox auth — Telegram calls this directly)
 app.post("/api/telegram/webhook", handleTelegramWebhook);
 
+// AG-UI SSE event stream (sandbox auth — called by frontend/container)
+app.post("/api/agui/events", sandboxAuth(), handleAguiEvents);
+
 // Container-facing routes (Sandbox auth)
 app.use("/api/mcp", sandboxAuth());
 app.use("/api/sandbox/*", sandboxAuth());
@@ -57,7 +61,10 @@ app.post("/api/sandbox/google-auth", handleGoogleAuth);
 
 export default {
 	fetch: app.fetch,
-	scheduled: async (_event: ScheduledEvent, _env: Env, _ctx: ExecutionContext) => {
-		// Wave 3: Scheduled briefing pipeline
+	scheduled: async (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+		// Dynamic import avoids eagerly bundling scheduled.ts (and its telegram.ts dep)
+		// into the worker entry point — required for Vitest module mocks to work correctly.
+		const { handleScheduled } = await import("./handlers/scheduled");
+		await handleScheduled(env, ctx);
 	},
 };

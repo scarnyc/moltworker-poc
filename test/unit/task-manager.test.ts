@@ -1,11 +1,11 @@
-import { describe, it, expect } from "vitest";
 import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
 import {
 	createTask,
-	listTasks,
-	updateTask,
 	deleteTask,
 	getTask,
+	listTasks,
+	updateTask,
 } from "../../src/services/task-manager";
 
 describe("TaskManager", () => {

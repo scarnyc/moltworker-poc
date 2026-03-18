@@ -19,8 +19,8 @@
  *   #5 — credential scan before any R2 context write
  */
 
-import { AuditLogger } from "../services/audit-logger";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
+import { AuditLogger } from "../services/audit-logger";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;

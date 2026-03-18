@@ -323,7 +323,7 @@ describe("handleScheduled", () => {
 		const ctx = makeMockCtx();
 		// Error message containing a fake OpenAI key matching the credential pattern
 		// Pattern: sk-[a-zA-Z0-9]{32,} — use 32 alphanumeric chars after sk-
-		const fakeKey = "sk-" + "a".repeat(32);
+		const fakeKey = `sk-${"a".repeat(32)}`;
 		vi.mocked(createProductivityContainer).mockRejectedValueOnce(
 			new Error(`failed with token ${fakeKey}`),
 		);
