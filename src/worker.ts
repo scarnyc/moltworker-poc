@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import { healthHandler } from "./handlers/health";
 import { auditMiddleware } from "./middleware/audit";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
-import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
 const app = new Hono<{ Bindings: Env }>();

@@ -78,7 +78,7 @@ describe("CredentialFilter", () => {
 		});
 
 		it("should redact GitHub fine-grained PATs", () => {
-			const input = "auth: github_pat_" + "a".repeat(82);
+			const input = `auth: github_pat_${"a".repeat(82)}`;
 			const result = CredentialFilter.filter(input);
 			expect(result).not.toContain("github_pat_");
 			expect(result).toContain("[REDACTED]");

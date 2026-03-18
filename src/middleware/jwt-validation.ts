@@ -44,7 +44,9 @@ export const jwtValidationMiddleware: MiddlewareHandler<{
 
 		const userId = payload.sub || payload.email;
 		if (!userId) {
-			throw new AuthenticationError("JWT missing identity claim: neither 'sub' nor 'email' present");
+			throw new AuthenticationError(
+				"JWT missing identity claim: neither 'sub' nor 'email' present",
+			);
 		}
 		c.set("userId", userId);
 		c.set("jwtClaims", payload);

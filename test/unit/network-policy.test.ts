@@ -91,9 +91,9 @@ describe("Network Policy", () => {
 			deniedDomains: ["evil.example.com"],
 			deniedPatterns: [],
 		};
-		expect(() =>
-			validateNetworkPolicy(new URL("https://evil.example.com/api"), policy),
-		).toThrow("explicitly denied");
+		expect(() => validateNetworkPolicy(new URL("https://evil.example.com/api"), policy)).toThrow(
+			"explicitly denied",
+		);
 	});
 
 	it("should block domains matching denied patterns", () => {
@@ -102,9 +102,9 @@ describe("Network Policy", () => {
 			deniedDomains: [],
 			deniedPatterns: [/^malware\./],
 		};
-		expect(() =>
-			validateNetworkPolicy(new URL("https://malware.example.com/api"), policy),
-		).toThrow("denied pattern");
+		expect(() => validateNetworkPolicy(new URL("https://malware.example.com/api"), policy)).toThrow(
+			"denied pattern",
+		);
 	});
 
 	it("should prioritize denied over allowed", () => {
@@ -113,8 +113,8 @@ describe("Network Policy", () => {
 			deniedDomains: ["example.com"],
 			deniedPatterns: [],
 		};
-		expect(() =>
-			validateNetworkPolicy(new URL("https://example.com/api"), policy),
-		).toThrow("explicitly denied");
+		expect(() => validateNetworkPolicy(new URL("https://example.com/api"), policy)).toThrow(
+			"explicitly denied",
+		);
 	});
 });
