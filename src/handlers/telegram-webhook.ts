@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import type { Env } from "../types";
+import { handleTelegramDelegation } from "./telegram-delegation";
 
 const CallbackQuerySchema = z.object({
 	callback_query: z.object({
@@ -9,6 +10,15 @@ const CallbackQuerySchema = z.object({
 		from: z.object({
 			id: z.number(),
 		}),
+	}),
+});
+
+const TextMessageSchema = z.object({
+	message: z.object({
+		message_id: z.number(),
+		chat: z.object({ id: z.number() }),
+		text: z.string(),
+		reply_to_message: z.object({ message_id: z.number() }).optional(),
 	}),
 });
 
@@ -30,13 +40,34 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 			console.warn("Telegram webhook: invalid or missing secret token");
 			return c.json({ ok: false, error: "Invalid webhook secret" }, 401);
 		}
+	} else {
+		console.warn("SECURITY: TELEGRAM_WEBHOOK_SECRET not configured");
 	}
 
 	const body = await c.req.json().catch(() => null);
 	const parsed = CallbackQuerySchema.safeParse(body);
 
 	if (!parsed.success) {
-		// Not a callback query — might be a regular message (ad-hoc delegation, Wave 3)
+		// Not a callback query — check if it's a text message for ad-hoc delegation
+		const textParsed = TextMessageSchema.safeParse(body);
+		if (textParsed.success) {
+			const msg = textParsed.data.message;
+			const authorizedChatId = Number(c.env.TELEGRAM_CHAT_ID);
+			if (msg.chat.id !== authorizedChatId) {
+				return c.json({ error: "Unauthorized user" }, 403);
+			}
+			// Fire-and-forget delegation; respond 200 immediately to Telegram
+			c.executionCtx.waitUntil(
+				handleTelegramDelegation(c.env, {
+					chatId: String(msg.chat.id),
+					messageText: msg.text,
+					messageId: msg.message_id,
+					replyToMessageId: msg.reply_to_message?.message_id,
+				}),
+			);
+			return c.json({ ok: true });
+		}
+		// Neither callback query nor text message — ignore
 		return c.json({ ok: true });
 	}
 
@@ -63,21 +94,32 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	const status = action === "approve" ? "approved" : "denied";
 
 	// Update D1 — only transition from pending to prevent double-resolution
-	await c.env.DB.prepare(
+	const result = await c.env.DB.prepare(
 		"UPDATE pending_confirmations SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'",
 	)
 		.bind(status, new Date().toISOString(), confirmationId)
 		.run();
 
+	if (result.meta.changes === 0) {
+		console.warn(`[telegram-webhook] Confirmation ${confirmationId} not found or already resolved`);
+	}
+
 	// Answer callback query (removes loading spinner in Telegram)
-	await fetch(`https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			callback_query_id: callback_query.id,
-			text: status === "approved" ? "Action approved" : "Action denied",
-		}),
-	});
+	const ackRes = await fetch(
+		`https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				callback_query_id: callback_query.id,
+				text: status === "approved" ? "Action approved" : "Action denied",
+			}),
+		},
+	);
+
+	if (!ackRes.ok) {
+		console.error(`[telegram-webhook] answerCallbackQuery failed: ${ackRes.status}`);
+	}
 
 	return c.json({ ok: true, status });
 }

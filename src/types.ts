@@ -14,6 +14,7 @@ export type Env = {
 	R2: R2Bucket;
 	R2_SKILLS: R2Bucket;
 	R2_SESSIONS: R2Bucket;
+	R2_WORKSPACE: R2Bucket; // Code Container task workspace
 	CONTAINERS: unknown; // Cloudflare Containers binding — typed as unknown until SDK available
 
 	// Workers Secrets (set via `wrangler secret put`)
@@ -35,6 +36,7 @@ export type Env = {
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
 	AI_GATEWAY_URL: string;
+	WORKER_URL: string;
 };
 
 export interface JwtClaims {

@@ -2,10 +2,15 @@ import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
 import { braveSearchTool } from "./brave-search";
+import { createTaskTool } from "./create-task";
+import { delegateCodeTaskTool } from "./delegate-code-task";
+import { deleteTaskTool } from "./delete-task";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import { getGranolaMeetingTool, listGranolaMeetingsTool } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
+import { listTasksTool } from "./list-tasks";
 import { sendTelegramMessageTool } from "./telegram";
+import { updateTaskTool } from "./update-task";
 
 /**
  * Adapts a strongly-typed tool handler to the generic ToolDefinition handler signature.
@@ -52,6 +57,15 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),
+
+	// Code Container (1 tool)
+	asToolDef(delegateCodeTaskTool, "code-container"),
+
+	// Task Manager (4 tools)
+	asToolDef(listTasksTool, "tasks"),
+	asToolDef(createTaskTool, "tasks"),
+	asToolDef(updateTaskTool, "tasks"),
+	asToolDef(deleteTaskTool, "tasks"),
 ];
 
 export function registerAllTools(): void {
