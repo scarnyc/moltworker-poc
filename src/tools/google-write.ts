@@ -1,0 +1,122 @@
+import { z } from "zod";
+import { refreshFullScopeToken } from "../services/google-oauth";
+import type { Env } from "../types";
+
+export const SendEmailSchema = z.object({
+	to: z.string().email("Invalid email address"),
+	subject: z.string().min(1, "Subject is required"),
+	body: z.string().min(1, "Body is required"),
+});
+
+export const CreateCalendarEventSchema = z.object({
+	summary: z.string().min(1, "Summary is required"),
+	startTime: z.string().datetime({ message: "Start time must be ISO 8601" }),
+	endTime: z.string().datetime({ message: "End time must be ISO 8601" }),
+	description: z.string().optional(),
+	attendees: z.array(z.string().email()).optional(),
+});
+
+type GoogleWriteEnv = Pick<
+	Env,
+	"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_FULL_SCOPE_REFRESH_TOKEN"
+>;
+
+async function getWriteToken(env: GoogleWriteEnv): Promise<string> {
+	const result = await refreshFullScopeToken({
+		clientId: env.GOOGLE_CLIENT_ID,
+		clientSecret: env.GOOGLE_CLIENT_SECRET,
+		refreshToken: env.GOOGLE_FULL_SCOPE_REFRESH_TOKEN,
+	});
+	return result.accessToken;
+}
+
+async function sendEmailHandler(
+	args: z.infer<typeof SendEmailSchema>,
+	env: GoogleWriteEnv,
+): Promise<{ content: string }> {
+	const input = SendEmailSchema.parse(args);
+	const token = await getWriteToken(env);
+
+	// Build RFC 2822 message and base64url encode
+	const rawMessage = [
+		`To: ${input.to}`,
+		`Subject: ${input.subject}`,
+		"Content-Type: text/plain; charset=utf-8",
+		"",
+		input.body,
+	].join("\r\n");
+
+	const encoded = btoa(rawMessage).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+	const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ raw: encoded }),
+	});
+
+	if (!res.ok) {
+		throw new Error(`Gmail send failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+async function createCalendarEventHandler(
+	args: z.infer<typeof CreateCalendarEventSchema>,
+	env: GoogleWriteEnv,
+): Promise<{ content: string }> {
+	const input = CreateCalendarEventSchema.parse(args);
+	const token = await getWriteToken(env);
+
+	const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			summary: input.summary,
+			description: input.description,
+			start: { dateTime: input.startTime },
+			end: { dateTime: input.endTime },
+			attendees: input.attendees?.map((email) => ({ email })),
+		}),
+	});
+
+	if (!res.ok) {
+		throw new Error(`Calendar create failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+export const sendEmail = {
+	requiresHitl: true as const,
+	handler: sendEmailHandler,
+};
+
+export const createCalendarEvent = {
+	requiresHitl: true as const,
+	handler: createCalendarEventHandler,
+};
+
+export const sendEmailTool = {
+	name: "send_email",
+	description: "Send an email via Gmail (requires approval)",
+	inputSchema: SendEmailSchema,
+	requiresHitl: true as const,
+	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
+	handler: sendEmailHandler,
+};
+
+export const createCalendarEventTool = {
+	name: "create_calendar_event",
+	description: "Create a Google Calendar event (requires approval)",
+	inputSchema: CreateCalendarEventSchema,
+	requiresHitl: true as const,
+	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
+	handler: createCalendarEventHandler,
+};

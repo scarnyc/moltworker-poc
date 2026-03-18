@@ -18,6 +18,7 @@ export type Env = {
 	OPENAI_API_KEY: string;
 	ATLASSIAN_API_TOKEN: string;
 	ATLASSIAN_EMAIL: string;
+	ATLASSIAN_DOMAIN: string;
 	GOOGLE_CLIENT_ID: string;
 	GOOGLE_CLIENT_SECRET: string;
 	GOOGLE_FULL_SCOPE_REFRESH_TOKEN: string;

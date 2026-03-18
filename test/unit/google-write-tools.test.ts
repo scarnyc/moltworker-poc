@@ -1,0 +1,232 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCalendarEvent, sendEmail } from "../../src/tools/google-write";
+
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+const mockEnv = {
+	GOOGLE_CLIENT_ID: "client-id",
+	GOOGLE_CLIENT_SECRET: "client-secret",
+	GOOGLE_FULL_SCOPE_REFRESH_TOKEN: "refresh-token-full",
+};
+
+function mockTokenRefresh(): void {
+	mockFetch.mockResolvedValueOnce({
+		ok: true,
+		json: async () => ({
+			access_token: "ya29.write-token",
+			expires_in: 3600,
+			token_type: "Bearer",
+		}),
+	});
+}
+
+describe("Google Write Tools", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	describe("sendEmail", () => {
+		it("is marked as requiring HITL", () => {
+			expect(sendEmail.requiresHitl).toBe(true);
+		});
+
+		it("refreshes full-scope token then sends email", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "msg-123", threadId: "thread-456" }),
+			});
+
+			await sendEmail.handler(
+				{ to: "boss@company.com", subject: "Report", body: "Here it is." },
+				mockEnv,
+			);
+
+			// First call: token refresh
+			expect(mockFetch.mock.calls[0]?.[0]).toBe("https://oauth2.googleapis.com/token");
+
+			// Second call: Gmail send
+			expect(mockFetch.mock.calls[1]?.[0]).toContain("gmail.googleapis.com");
+			expect(mockFetch.mock.calls[1]?.[1]).toHaveProperty("method", "POST");
+		});
+
+		it("injects Bearer token into Gmail request", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "msg-456" }),
+			});
+
+			await sendEmail.handler({ to: "test@example.com", subject: "Hello", body: "World" }, mockEnv);
+
+			const gmailHeaders = mockFetch.mock.calls[1]?.[1]?.headers as Record<string, string>;
+			expect(gmailHeaders.Authorization).toBe("Bearer ya29.write-token");
+		});
+
+		it("validates email address format", async () => {
+			await expect(
+				sendEmail.handler({ to: "not-an-email", subject: "Test", body: "Test" }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("validates subject is non-empty", async () => {
+			await expect(
+				sendEmail.handler({ to: "user@example.com", subject: "", body: "Body" }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("validates body is non-empty", async () => {
+			await expect(
+				sendEmail.handler({ to: "user@example.com", subject: "Subj", body: "" }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("returns content field on success", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "msg-789", threadId: "t-999" }),
+			});
+
+			const result = await sendEmail.handler(
+				{ to: "user@example.com", subject: "Hello", body: "World" },
+				mockEnv,
+			);
+			expect(result).toHaveProperty("content");
+			const parsed = JSON.parse(result.content);
+			expect(parsed).toHaveProperty("id");
+		});
+
+		it("throws on Gmail API error", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 403,
+				statusText: "Forbidden",
+			});
+
+			await expect(
+				sendEmail.handler({ to: "user@example.com", subject: "Hello", body: "World" }, mockEnv),
+			).rejects.toThrow("Gmail send failed: 403 Forbidden");
+		});
+	});
+
+	describe("createCalendarEvent", () => {
+		it("is marked as requiring HITL", () => {
+			expect(createCalendarEvent.requiresHitl).toBe(true);
+		});
+
+		it("creates calendar event with correct payload", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-123", htmlLink: "https://..." }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					summary: "Meeting",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+					description: "Team sync",
+				},
+				mockEnv,
+			);
+
+			// Second call (after token refresh): Calendar API
+			expect(mockFetch.mock.calls[1]?.[0]).toContain("googleapis.com/calendar");
+			expect(mockFetch.mock.calls[1]?.[1]).toHaveProperty("method", "POST");
+		});
+
+		it("sends correct event body to Calendar API", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-456" }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					summary: "Team Sync",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+					attendees: ["alice@example.com", "bob@example.com"],
+				},
+				mockEnv,
+			);
+
+			const body = JSON.parse(mockFetch.mock.calls[1]?.[1]?.body as string);
+			expect(body.summary).toBe("Team Sync");
+			expect(body.start.dateTime).toBe("2026-03-18T10:00:00Z");
+			expect(body.end.dateTime).toBe("2026-03-18T11:00:00Z");
+			expect(body.attendees).toEqual([
+				{ email: "alice@example.com" },
+				{ email: "bob@example.com" },
+			]);
+		});
+
+		it("validates startTime must be ISO 8601", async () => {
+			await expect(
+				createCalendarEvent.handler(
+					{ summary: "Meeting", startTime: "not-a-date", endTime: "2026-03-18T11:00:00Z" },
+					mockEnv,
+				),
+			).rejects.toThrow();
+		});
+
+		it("validates attendee email addresses", async () => {
+			await expect(
+				createCalendarEvent.handler(
+					{
+						summary: "Meeting",
+						startTime: "2026-03-18T10:00:00Z",
+						endTime: "2026-03-18T11:00:00Z",
+						attendees: ["not-an-email"],
+					},
+					mockEnv,
+				),
+			).rejects.toThrow();
+		});
+
+		it("returns content field on success", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-789", htmlLink: "https://..." }),
+			});
+
+			const result = await createCalendarEvent.handler(
+				{
+					summary: "Stand-up",
+					startTime: "2026-03-18T09:00:00Z",
+					endTime: "2026-03-18T09:15:00Z",
+				},
+				mockEnv,
+			);
+			expect(result).toHaveProperty("content");
+			const parsed = JSON.parse(result.content);
+			expect(parsed).toHaveProperty("id");
+		});
+
+		it("throws on Calendar API error", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 400,
+				statusText: "Bad Request",
+			});
+
+			await expect(
+				createCalendarEvent.handler(
+					{
+						summary: "Meeting",
+						startTime: "2026-03-18T10:00:00Z",
+						endTime: "2026-03-18T11:00:00Z",
+					},
+					mockEnv,
+				),
+			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+		});
+	});
+});
