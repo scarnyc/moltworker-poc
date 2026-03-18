@@ -1,0 +1,44 @@
+import type { NetworkPolicyConfig } from "../types";
+import { EgressError } from "../errors";
+import { validateEgressDestination } from "./ssrf-guard";
+
+export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
+	allowedDomains: [
+		"atlassian.net",
+		"googleapis.com",
+		"api.granola.ai",
+		"api.search.brave.com",
+		"api.telegram.org",
+		"gateway.ai.cloudflare.com",
+	],
+	deniedDomains: [],
+	deniedPatterns: [],
+};
+
+function isDomainAllowed(hostname: string, allowedDomains: readonly string[]): boolean {
+	return allowedDomains.some((domain) => {
+		return hostname === domain || hostname.endsWith(`.${domain}`);
+	});
+}
+
+export function validateNetworkPolicy(url: URL, policy: NetworkPolicyConfig): void {
+	// SSRF guard first — blocks private IPs, metadata, non-HTTPS
+	validateEgressDestination(url);
+
+	const hostname = url.hostname.toLowerCase();
+
+	// Check denied domains
+	if (policy.deniedDomains.some((d) => hostname === d || hostname.endsWith(`.${d}`))) {
+		throw new EgressError(`Domain explicitly denied: ${hostname}`);
+	}
+
+	// Check denied patterns
+	if (policy.deniedPatterns.some((p) => p.test(hostname))) {
+		throw new EgressError(`Domain matches denied pattern: ${hostname}`);
+	}
+
+	// Check allowed domains
+	if (!isDomainAllowed(hostname, policy.allowedDomains)) {
+		throw new EgressError(`Domain ${hostname} not in allowed domains`);
+	}
+}

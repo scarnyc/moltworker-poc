@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import {
+	DEFAULT_NETWORK_POLICY,
+	validateNetworkPolicy,
+} from "../../src/security/network-policy";
+
+describe("Network Policy", () => {
+	it("should allow atlassian.net domains", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://mycompany.atlassian.net/rest/api/3/search"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should allow googleapis.com domains", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://www.googleapis.com/calendar/v3/events"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should allow api.granola.ai", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://api.granola.ai/v1/meetings"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should allow api.search.brave.com", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://api.search.brave.com/res/v1/web/search"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should allow api.telegram.org", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://api.telegram.org/bot123/sendMessage"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should allow gateway.ai.cloudflare.com", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL(
+					"https://gateway.ai.cloudflare.com/v1/account/gateway/openai/chat/completions",
+				),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).not.toThrow();
+	});
+
+	it("should block unlisted domains", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://evil.com/steal-data"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).toThrow("not in allowed domains");
+	});
+
+	it("should block unlisted subdomains of non-wildcarded domains", () => {
+		expect(() =>
+			validateNetworkPolicy(
+				new URL("https://evil.telegram.org/something"),
+				DEFAULT_NETWORK_POLICY,
+			),
+		).toThrow("not in allowed domains");
+	});
+
+	it("should still apply SSRF guard on allowed domains", () => {
+		expect(() =>
+			validateNetworkPolicy(new URL("https://127.0.0.1/api"), DEFAULT_NETWORK_POLICY),
+		).toThrow();
+	});
+
+	it("should support custom policy with different allowed domains", () => {
+		const customPolicy = {
+			allowedDomains: ["custom.example.com"],
+			deniedDomains: [],
+			deniedPatterns: [],
+		};
+		expect(() =>
+			validateNetworkPolicy(new URL("https://custom.example.com/api"), customPolicy),
+		).not.toThrow();
+		expect(() =>
+			validateNetworkPolicy(new URL("https://api.telegram.org/bot/send"), customPolicy),
+		).toThrow("not in allowed domains");
+	});
+});
