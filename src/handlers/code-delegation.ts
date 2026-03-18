@@ -70,172 +70,173 @@ export async function handleCodeDelegation(
 	const audit = new AuditLogger(env.DB);
 
 	try {
-	await audit.log({
-		request_id: requestId,
-		action: "code_delegation_requested",
-		actor: "agent",
-		details: JSON.stringify({
-			task: request.task.slice(0, 200),
-			repo: request.repo,
-		}),
-	});
-
-	// HITL #1: Approve the coding task
-	const confirmation1 = await _confirmFn(env as unknown as Record<string, unknown>, {
-		toolName: "delegate_code_task",
-		args: {
-			repo: request.repo,
-			task: request.task.slice(0, 500),
-		},
-		requestId,
-		sessionId: requestId,
-	});
-
-	if (confirmation1.status === "denied") {
 		await audit.log({
 			request_id: requestId,
-			action: "code_delegation_denied",
-			actor: "user",
-			details: "{}",
+			action: "code_delegation_requested",
+			actor: "agent",
+			details: JSON.stringify({
+				task: request.task.slice(0, 200),
+				repo: request.repo,
+			}),
 		});
-		return { status: "denied", pushed: false };
-	}
 
-	// For pending confirmations we return early — caller will retry
-	if (confirmation1.status === "pending") {
-		return {
-			status: "running",
-			pushed: false,
-			sessionId: confirmation1.confirmationId,
-		};
-	}
+		// HITL #1: Approve the coding task
+		const confirmation1 = await _confirmFn(env as unknown as Record<string, unknown>, {
+			toolName: "delegate_code_task",
+			args: {
+				repo: request.repo,
+				task: request.task.slice(0, 500),
+			},
+			requestId,
+			sessionId: requestId,
+		});
 
-	// Spawn Code Container
-	const containerEnv: CodeContainerEnv = {
-		CONTAINERS: (env as unknown as { CONTAINERS: unknown }).CONTAINERS,
-		R2_WORKSPACE: (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE,
-		SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
-		OPENAI_API_KEY: env.OPENAI_API_KEY,
-		ENVIRONMENT: env.ENVIRONMENT,
-	};
-	const { sessionId } = await _spawnFn(containerEnv, request.task, request.repo);
-
-	await audit.log({
-		request_id: requestId,
-		action: "code_delegation_started",
-		actor: "system",
-		details: JSON.stringify({ sessionId }),
-	});
-
-	// Poll for completion
-	const r2Workspace = (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE;
-	const start = Date.now();
-	let completed = false;
-
-	while (Date.now() - start < MAX_WAIT_MS) {
-		const statusObj = await r2Workspace.get(`${sessionId}/.task/status`);
-		if (statusObj) {
-			const statusText = await statusObj.text();
-			if (statusText.trim() === "done") {
-				completed = true;
-				break;
-			}
+		if (confirmation1.status === "denied") {
+			await audit.log({
+				request_id: requestId,
+				action: "code_delegation_denied",
+				actor: "user",
+				details: "{}",
+			});
+			return { status: "denied", pushed: false };
 		}
-		await sleep(POLL_INTERVAL_MS);
-	}
 
-	if (!completed) {
+		// For pending confirmations we return early — caller will retry
+		if (confirmation1.status === "pending") {
+			return {
+				status: "running",
+				pushed: false,
+				sessionId: confirmation1.confirmationId,
+			};
+		}
+
+		// Spawn Code Container
+		const containerEnv: CodeContainerEnv = {
+			CONTAINERS: (env as unknown as { CONTAINERS: unknown }).CONTAINERS,
+			R2_WORKSPACE: (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE,
+			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+			OPENAI_API_KEY: env.OPENAI_API_KEY,
+			ENVIRONMENT: env.ENVIRONMENT,
+			WORKER_URL: env.WORKER_URL,
+		};
+		const { sessionId } = await _spawnFn(containerEnv, request.task, request.repo);
+
 		await audit.log({
 			request_id: requestId,
-			action: "code_delegation_timeout",
+			action: "code_delegation_started",
 			actor: "system",
 			details: JSON.stringify({ sessionId }),
 		});
-		return { status: "timeout", pushed: false, sessionId };
-	}
 
-	// Read result and apply credential filter (Invariant #1)
-	const resultObj = await r2Workspace.get(`${sessionId}/.task/result.md`);
-	if (resultObj) {
-		// Filter credentials from result before any logging/display
-		const filteredResult = filterCredentials(await resultObj.text());
+		// Poll for completion
+		const r2Workspace = (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE;
+		const start = Date.now();
+		let completed = false;
+
+		while (Date.now() - start < MAX_WAIT_MS) {
+			const statusObj = await r2Workspace.get(`${sessionId}/.task/status`);
+			if (statusObj) {
+				const statusText = await statusObj.text();
+				if (statusText.trim() === "done") {
+					completed = true;
+					break;
+				}
+			}
+			await sleep(POLL_INTERVAL_MS);
+		}
+
+		if (!completed) {
+			await audit.log({
+				request_id: requestId,
+				action: "code_delegation_timeout",
+				actor: "system",
+				details: JSON.stringify({ sessionId }),
+			});
+			return { status: "timeout", pushed: false, sessionId };
+		}
+
+		// Read result and apply credential filter (Invariant #1)
+		const resultObj = await r2Workspace.get(`${sessionId}/.task/result.md`);
+		if (resultObj) {
+			// Filter credentials from result before any logging/display
+			const filteredResult = filterCredentials(await resultObj.text());
+			await audit.log({
+				request_id: requestId,
+				action: "code_delegation_result",
+				actor: "system",
+				details: JSON.stringify({ sessionId, resultPreview: filteredResult.slice(0, 200) }),
+			});
+		}
+
+		// Compute diff summary
+		const diff = await computeDiffSummary(r2Workspace, sessionId);
+
+		if (!diff.hasChanges) {
+			await audit.log({
+				request_id: requestId,
+				action: "code_delegation_completed",
+				actor: "system",
+				details: JSON.stringify({ sessionId, pushed: false, reason: "no_changes" }),
+			});
+			return { status: "completed", pushed: false, sessionId };
+		}
+
+		// HITL #2: Approve git push
+		const pushMessage = buildPushMessage(request.repo, diff);
+
+		const confirmation2 = await _confirmFn(env as unknown as Record<string, unknown>, {
+			toolName: "code_push",
+			args: {
+				repo: request.repo,
+				fileCount: diff.fileCount,
+				files: diff.files.join(", "),
+				insertions: diff.insertions,
+				deletions: diff.deletions,
+			},
+			requestId: `${requestId}-push`,
+			sessionId,
+		});
+
+		if (confirmation2.status === "denied") {
+			await audit.log({
+				request_id: requestId,
+				action: "code_push_denied",
+				actor: "user",
+				details: JSON.stringify({ sessionId }),
+			});
+			return {
+				status: "push_denied",
+				pushed: false,
+				sessionId,
+				diff: pushMessage,
+			};
+		}
+
+		if (confirmation2.status === "pending") {
+			return {
+				status: "running",
+				pushed: false,
+				sessionId,
+				diff: pushMessage,
+			};
+		}
+
+		// Execute git push from Worker with CODE_DEPLOY_KEY (never in container)
+		await executeGitPush(env, sessionId, request.repo, r2Workspace);
+
 		await audit.log({
 			request_id: requestId,
-			action: "code_delegation_result",
+			action: "code_push_completed",
 			actor: "system",
-			details: JSON.stringify({ sessionId, resultPreview: filteredResult.slice(0, 200) }),
+			details: JSON.stringify({ sessionId, repo: request.repo }),
 		});
-	}
 
-	// Compute diff summary
-	const diff = await computeDiffSummary(r2Workspace, sessionId);
-
-	if (!diff.hasChanges) {
-		await audit.log({
-			request_id: requestId,
-			action: "code_delegation_completed",
-			actor: "system",
-			details: JSON.stringify({ sessionId, pushed: false, reason: "no_changes" }),
-		});
-		return { status: "completed", pushed: false, sessionId };
-	}
-
-	// HITL #2: Approve git push
-	const pushMessage = buildPushMessage(request.repo, diff);
-
-	const confirmation2 = await _confirmFn(env as unknown as Record<string, unknown>, {
-		toolName: "code_push",
-		args: {
-			repo: request.repo,
-			fileCount: diff.fileCount,
-			files: diff.files.join(", "),
-			insertions: diff.insertions,
-			deletions: diff.deletions,
-		},
-		requestId: `${requestId}-push`,
-		sessionId,
-	});
-
-	if (confirmation2.status === "denied") {
-		await audit.log({
-			request_id: requestId,
-			action: "code_push_denied",
-			actor: "user",
-			details: JSON.stringify({ sessionId }),
-		});
 		return {
-			status: "push_denied",
-			pushed: false,
+			status: "completed",
+			pushed: true,
 			sessionId,
 			diff: pushMessage,
 		};
-	}
-
-	if (confirmation2.status === "pending") {
-		return {
-			status: "running",
-			pushed: false,
-			sessionId,
-			diff: pushMessage,
-		};
-	}
-
-	// Execute git push from Worker with CODE_DEPLOY_KEY (never in container)
-	await executeGitPush(env, sessionId, request.repo, r2Workspace);
-
-	await audit.log({
-		request_id: requestId,
-		action: "code_push_completed",
-		actor: "system",
-		details: JSON.stringify({ sessionId, repo: request.repo }),
-	});
-
-	return {
-		status: "completed",
-		pushed: true,
-		sessionId,
-		diff: pushMessage,
-	};
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : "Unknown error";
 		console.error(`[code-delegation] Error: ${filterCredentials(msg)}`);
@@ -293,7 +294,9 @@ async function executeGitPush(
 	// References: https://docs.github.com/en/rest/git
 	void env;
 	void repo;
-	throw new Error("Git push via GitHub API not yet implemented — requires Git Data API integration");
+	throw new Error(
+		"Git push via GitHub API not yet implemented — requires Git Data API integration",
+	);
 }
 
 function sleep(ms: number): Promise<void> {
