@@ -101,9 +101,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 		.run();
 
 	if (result.meta.changes === 0) {
-		console.warn(
-			`[telegram-webhook] Confirmation ${confirmationId} not found or already resolved`,
-		);
+		console.warn(`[telegram-webhook] Confirmation ${confirmationId} not found or already resolved`);
 	}
 
 	// Answer callback query (removes loading spinner in Telegram)
