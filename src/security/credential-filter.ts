@@ -3,15 +3,35 @@ import { CREDENTIAL_PATTERN_FACTORIES } from "./credential-patterns";
 const REDACTED = "[REDACTED]";
 
 export function filterCredentials(text: string): string {
-	let result = text;
-	for (const factory of CREDENTIAL_PATTERN_FACTORIES) {
-		result = result.replace(factory.create(), REDACTED);
+	try {
+		let result = text;
+		for (const factory of CREDENTIAL_PATTERN_FACTORIES) {
+			try {
+				result = result.replace(factory.create(), REDACTED);
+			} catch (err) {
+				console.error(`Credential pattern "${factory.name}" failed:`, err);
+				// Continue with remaining patterns
+			}
+		}
+		return result;
+	} catch (err) {
+		console.error("SECURITY: Credential filter failed, blocking entire text:", err);
+		return "[CREDENTIAL FILTER ERROR — TEXT BLOCKED]";
 	}
-	return result;
 }
 
 export function containsCredential(text: string): boolean {
-	return CREDENTIAL_PATTERN_FACTORIES.some((factory) => factory.create().test(text));
+	try {
+		return CREDENTIAL_PATTERN_FACTORIES.some((factory) => {
+			try {
+				return factory.create().test(text);
+			} catch {
+				return true; // Fail closed — assume credential present
+			}
+		});
+	} catch {
+		return true; // Fail closed
+	}
 }
 
 /**

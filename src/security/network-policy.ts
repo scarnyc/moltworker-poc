@@ -33,7 +33,12 @@ export function validateNetworkPolicy(url: URL, policy: NetworkPolicyConfig): vo
 	}
 
 	// Check denied patterns
-	if (policy.deniedPatterns.some((p) => p.test(hostname))) {
+	if (
+		policy.deniedPatterns.some((p) => {
+			p.lastIndex = 0;
+			return p.test(hostname);
+		})
+	) {
 		throw new EgressError(`Domain matches denied pattern: ${hostname}`);
 	}
 

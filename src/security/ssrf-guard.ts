@@ -1,12 +1,23 @@
 import { EgressError } from "../errors";
 
-const BLOCKED_HOSTS = new Set(["localhost", "metadata.google.internal"]);
+const BLOCKED_HOSTS = new Set([
+	"localhost",
+	"metadata.google.internal",
+	"metadata.google.internal.", // trailing dot
+	"169.254.170.2", // AWS ECS task metadata
+]);
 
 function isBlockedIP(hostname: string): boolean {
 	if (hostname === "[::1]" || hostname === "::1") return true;
 
+	// Block all IPv6 — allowlist in network-policy if needed
+	if (hostname.includes(":")) return true;
+
 	const parts = hostname.replace(/^\[|\]$/g, "").split(".");
-	if (parts.length !== 4) return false;
+	if (parts.length !== 4) {
+		// Could be decimal/hex encoded IP — fail closed
+		return /^\d+$/.test(hostname);
+	}
 
 	const octets = parts.map(Number);
 	if (octets.some((o) => Number.isNaN(o) || o < 0 || o > 255)) return false;
