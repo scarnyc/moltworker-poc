@@ -66,9 +66,6 @@ export interface ContainerSpawnParams {
 
 	/** Short-lived (1 h) Google read-only OAuth access token. */
 	googleReadOnlyToken: string;
-
-	/** Optional R2 path to a specific skill to load. */
-	skillPath?: string;
 }
 
 // Internal shape of the Containers binding — not yet exported by the CF SDK.
@@ -149,6 +146,6 @@ export async function createOpenClawContainer(
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Unknown container error";
 		console.error(`Container spawn failed: ${message}`);
-		throw new Error(`Failed to spawn OpenClaw container: ${message}`);
+		throw new Error(`Failed to spawn OpenClaw container: ${message}`, { cause: err });
 	}
 }
