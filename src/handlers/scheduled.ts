@@ -34,6 +34,8 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		details: JSON.stringify({ trigger: "30 11 * * *" }),
 	});
 
+	let container: Awaited<ReturnType<typeof createOpenClawContainer>> | undefined;
+
 	try {
 		// 1. Refresh Google read-only token (short-lived, safe for container injection)
 		const { accessToken: googleToken } = await refreshReadOnlyToken({
@@ -67,27 +69,41 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 
 		// createOpenClawContainer builds OPENAI_BASE_URL and MCP_SERVER_URL
 		// internally; we pass googleToken + sessionId.
-		const container = await createOpenClawContainer(containerEnv, {
+		container = await createOpenClawContainer(containerEnv, {
 			sessionId,
 			googleReadOnlyToken: googleToken,
 		});
 
-		// 5. Write skill prompt to R2 session path, then invoke OpenClaw via container.exec.
+		// 4. Write skill prompt to R2 session path, then invoke OpenClaw via container.exec.
 		//    The entrypoint.sh detects /root/.sessions/current/prompt.md and runs
 		//    OpenClaw in non-interactive mode with --print flag.
 		//    Note: container.exec uses array form (no shell) — safe from injection.
 		await env.R2_SESSIONS.put("current/prompt.md", skillPrompt);
 
-		await container.exec([
+		const execResult = await container.exec([
 			"openclaw",
 			"--print",
 			"--prompt-file",
 			"/root/.sessions/current/prompt.md",
 		]);
 
-		// 6. Poll R2 for briefing result; notify Telegram when ready
+		if (execResult.exitCode !== 0) {
+			const stderr = filterCredentials(execResult.stderr || execResult.stdout);
+			throw new Error(`OpenClaw exec failed (exit ${execResult.exitCode}): ${stderr}`);
+		}
+
+		// 5. Poll R2 for briefing result; notify Telegram when ready
 		ctx.waitUntil(pollForResult(env, logger, sessionId, requestId));
 	} catch (error) {
+		// Clean up container on failure to prevent resource leaks
+		if (container) {
+			try {
+				await container.destroy();
+			} catch {
+				console.error("[scheduled] Failed to destroy container after error");
+			}
+		}
+
 		const rawMessage = error instanceof Error ? error.message : "Unknown error";
 		const safeMessage = filterCredentials(rawMessage);
 
@@ -104,8 +120,11 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 				{ text: `Scheduled briefing failed: ${safeMessage}`, parseMode: "Markdown" },
 				env,
 			);
-		} catch {
-			console.error("[scheduled] CRITICAL: Failed to send error notification to Telegram");
+		} catch (telegramErr) {
+			const detail = telegramErr instanceof Error ? telegramErr.message : String(telegramErr);
+			console.error(
+				`[scheduled] CRITICAL: Failed to send error notification to Telegram: ${filterCredentials(detail)}`,
+			);
 		}
 	}
 }
@@ -172,8 +191,11 @@ async function pollForResult(
 				{ text: `Scheduled briefing poll failed: ${safeMessage}`, parseMode: "Markdown" },
 				env,
 			);
-		} catch {
-			console.error("[scheduled] CRITICAL: Failed to send poll error notification to Telegram");
+		} catch (telegramErr) {
+			const detail = telegramErr instanceof Error ? telegramErr.message : String(telegramErr);
+			console.error(
+				`[scheduled] CRITICAL: Failed to send poll error notification to Telegram: ${filterCredentials(detail)}`,
+			);
 		}
 	}
 }
