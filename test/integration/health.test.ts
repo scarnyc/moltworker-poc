@@ -26,33 +26,34 @@ describe("GET /api/health", () => {
 	});
 });
 
-describe("Wave 2 route stubs", () => {
-	it("POST /api/mcp should return 501", async () => {
+describe("Wave 2 routes — auth enforcement", () => {
+	it("POST /api/mcp without auth should return 401", async () => {
 		const response = await SELF.fetch("https://worker.test/api/mcp", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		expect(response.status).toBe(401);
 		const body = (await response.json()) as { error: string };
-		expect(body.error).toContain("Not Implemented");
+		expect(body.error).toContain("Authorization");
 	});
 
-	it("POST /api/sandbox/llm should return 501", async () => {
+	it("POST /api/sandbox/llm without auth should return 401", async () => {
 		const response = await SELF.fetch("https://worker.test/api/sandbox/llm", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		expect(response.status).toBe(401);
 	});
 
-	it("POST /api/telegram/webhook should return 501", async () => {
+	it("POST /api/telegram/webhook accepts requests (no sandbox auth required)", async () => {
 		const response = await SELF.fetch("https://worker.test/api/telegram/webhook", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		// Telegram webhook is open (no sandbox auth) — should not be 401
+		expect(response.status).not.toBe(401);
 	});
 });

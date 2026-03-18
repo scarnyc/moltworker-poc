@@ -2,27 +2,17 @@ import type { Context } from "hono";
 import type { Env } from "../types";
 
 /**
- * Extended env type for the LLM proxy handler.
- * SANDBOX_AUTH_TOKEN and AI_GATEWAY_URL are added here as they are
- * specific to the proxy route and not yet in the shared Env type.
- */
-type LlmProxyEnv = Env & {
-	SANDBOX_AUTH_TOKEN: string;
-	AI_GATEWAY_URL: string;
-};
-
-/**
  * POST /api/sandbox/llm/* — LLM Proxy to AI Gateway
  *
  * OpenClaw's OPENAI_BASE_URL points here. This handler:
- * 1. Validates SANDBOX_AUTH_TOKEN
+ * 1. Validates SANDBOX_AUTH_TOKEN (also enforced by sandboxAuth middleware)
  * 2. Strips sandbox auth, injects OPENAI_API_KEY
  * 3. Forwards to AI Gateway (which routes to GPT 4.5)
  * 4. Returns response to container
  *
  * Security: Container never sees OPENAI_API_KEY. Worker injects at proxy time.
  */
-export async function handleLlmProxy(c: Context<{ Bindings: LlmProxyEnv }>): Promise<Response> {
+export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// 1. Validate SANDBOX_AUTH_TOKEN
 	const authHeader = c.req.header("Authorization");
 	const token = authHeader?.replace("Bearer ", "");

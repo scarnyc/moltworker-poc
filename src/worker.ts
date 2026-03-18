@@ -1,12 +1,21 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
+import type { Env } from "./types";
+
+import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
+import { handleLlmProxy } from "./handlers/llm-proxy";
+import { handleMcpRequest } from "./handlers/mcp-server";
+import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
-import type { Env } from "./types";
+import { sandboxAuth } from "./security/sandbox-auth";
+import { registerAllTools } from "./tools/register-all";
+
+// Register all MCP tools before route handling
+registerAllTools();
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -28,27 +37,27 @@ app.onError((err, c) => {
 // Global middleware
 app.use("*", requestIdMiddleware);
 
-// API middleware stack
-app.use("/api/*", jwtValidationMiddleware);
-app.use("/api/*", auditMiddleware);
+// Human-facing routes (Zero Trust JWT)
+app.use("/api/health", jwtValidationMiddleware);
+app.use("/api/health", auditMiddleware);
 const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
-app.use("/api/*", policyFreezeMiddleware);
-
-// Routes
+app.use("/api/health", policyFreezeMiddleware);
 app.get("/api/health", healthHandler);
 
-// Wave 2 route stubs -- return 501 Not Implemented
-const notImplemented = (c: Context) =>
-	c.json({ error: "Not Implemented -- available in Wave 2" }, 501);
+// Telegram webhook (no sandbox auth — Telegram calls this directly)
+app.post("/api/telegram/webhook", handleTelegramWebhook);
 
-app.post("/api/mcp", notImplemented);
-app.post("/api/sandbox/llm", notImplemented);
-app.post("/api/sandbox/google-auth", notImplemented);
-app.post("/api/telegram/webhook", notImplemented);
+// Container-facing routes (Sandbox auth)
+app.use("/api/mcp", sandboxAuth());
+app.use("/api/sandbox/*", sandboxAuth());
+
+app.post("/api/mcp", auditMiddleware, handleMcpRequest);
+app.post("/api/sandbox/llm/*", handleLlmProxy);
+app.post("/api/sandbox/google-auth", handleGoogleAuth);
 
 export default {
 	fetch: app.fetch,
 	scheduled: async (_event: ScheduledEvent, _env: Env, _ctx: ExecutionContext) => {
-		// Scheduled tasks -- implemented in Wave 3
+		// Wave 3: Scheduled briefing pipeline
 	},
 };

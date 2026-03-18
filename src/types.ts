@@ -12,6 +12,9 @@ export type Env = {
 	DB: D1Database;
 	KV: KVNamespace;
 	R2: R2Bucket;
+	R2_SKILLS: R2Bucket;
+	R2_SESSIONS: R2Bucket;
+	CONTAINERS: unknown; // Cloudflare Containers binding — typed as unknown until SDK available
 
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;
@@ -22,6 +25,7 @@ export type Env = {
 	GOOGLE_CLIENT_ID: string;
 	GOOGLE_CLIENT_SECRET: string;
 	GOOGLE_FULL_SCOPE_REFRESH_TOKEN: string;
+	GOOGLE_REFRESH_TOKEN_READONLY: string;
 	GRANOLA_API_KEY: string;
 	TELEGRAM_BOT_TOKEN: string;
 	BRAVE_SEARCH_KEY: string;
@@ -30,6 +34,7 @@ export type Env = {
 	// Environment variables (wrangler.toml [vars])
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
+	AI_GATEWAY_URL: string;
 };
 
 export interface JwtClaims {
