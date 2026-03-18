@@ -7,7 +7,10 @@ export function createPolicyFreezeMiddleware() {
 	let policyConfig: Readonly<PolicyConfig> | null = null;
 
 	function freeze(config: PolicyConfig): void {
-		if (frozen) return;
+		if (frozen) {
+			console.warn("POLICY: Attempted to re-freeze policy after initial freeze — ignoring");
+			return;
+		}
 		policyConfig = Object.freeze({
 			networkPolicy: Object.freeze(config.networkPolicy),
 			confirmationPolicy: Object.freeze(config.confirmationPolicy),

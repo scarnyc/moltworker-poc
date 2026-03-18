@@ -3,7 +3,7 @@ import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 export const auditMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-	const requestId = c.get("requestId");
+	const requestId = c.get("requestId") ?? "unknown";
 	const logger = new AuditLogger(c.env.DB);
 
 	await logger.log({

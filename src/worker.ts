@@ -5,9 +5,25 @@ import { auditMiddleware } from "./middleware/audit";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
+import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
 const app = new Hono<{ Bindings: Env }>();
+
+// Global error handler
+app.onError((err, c) => {
+	const requestId = c.get("requestId") ?? "unknown";
+	console.error(`[${requestId}] ${err.constructor.name}: ${err.message}`);
+
+	if (err instanceof AuthenticationError) {
+		return c.json({ error: "Authentication failed", request_id: requestId }, 401);
+	}
+	if (err instanceof EgressError || err instanceof PolicyViolationError) {
+		return c.json({ error: err.message, request_id: requestId }, 403);
+	}
+
+	return c.json({ error: "Internal server error", request_id: requestId }, 500);
+});
 
 // Global middleware
 app.use("*", requestIdMiddleware);
