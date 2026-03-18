@@ -154,7 +154,7 @@ const DONE_PATTERN = /\bDONE\b/i;
  *
  * @param env - Worker environment with all secrets and bindings
  * @param skill - Loaded skill context (metadata + prompt + tools)
- * @param container - Spawned offline container for shell commands
+ * @param container - Spawned container for shell commands
  * @param sessionId - Session identifier for audit logging
  * @param config - Optional loop configuration
  */
