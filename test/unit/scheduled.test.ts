@@ -231,7 +231,7 @@ describe("handleScheduled", () => {
 
 		const r2Sessions = env.R2_SESSIONS as unknown as { put: ReturnType<typeof vi.fn> };
 		expect(r2Sessions.put).toHaveBeenCalledWith(
-			expect.stringContaining("prompt.md"),
+			"current/prompt.md",
 			expect.stringContaining("Comprehensive Update Skill"),
 		);
 	});

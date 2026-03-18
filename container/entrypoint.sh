@@ -24,21 +24,14 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Startup info (mask values unless DEBUG=true)
+# Startup info — credentials always masked (Security Invariant #1)
 # ---------------------------------------------------------------------------
 echo "OpenClaw container starting..."
-if [ "${DEBUG:-}" = "true" ]; then
-  echo "  OPENAI_BASE_URL:  ${OPENAI_BASE_URL}"
-  echo "  MCP_SERVER_URL:   ${MCP_SERVER_URL}"
-  echo "  OPENAI_API_KEY:   ${OPENAI_API_KEY}"
-  echo "  SANDBOX_AUTH_TOKEN: ${SANDBOX_AUTH_TOKEN}"
-  echo "  OPENCLAW_HOME:    ${OPENCLAW_HOME:-/root/.openclaw}"
-else
-  echo "  OPENAI_BASE_URL:  ${OPENAI_BASE_URL%%://*}://****"
-  echo "  MCP_SERVER_URL:   ${MCP_SERVER_URL%%://*}://****"
-  echo "  OPENAI_API_KEY:   ${OPENAI_API_KEY:0:4}****"
-  echo "  SANDBOX_AUTH_TOKEN: ****"
-fi
+echo "  OPENAI_BASE_URL:    ${OPENAI_BASE_URL}"
+echo "  MCP_SERVER_URL:     ${MCP_SERVER_URL}"
+echo "  OPENAI_API_KEY:     [set]"
+echo "  SANDBOX_AUTH_TOKEN: [set]"
+echo "  OPENCLAW_HOME:      ${OPENCLAW_HOME:-/root/.openclaw}"
 
 # ---------------------------------------------------------------------------
 # Run mode: prompt file (non-interactive) or gateway server (wait for tasks)

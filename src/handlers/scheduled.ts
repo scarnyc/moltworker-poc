@@ -76,7 +76,7 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		//    The entrypoint.sh detects /root/.sessions/current/prompt.md and runs
 		//    OpenClaw in non-interactive mode with --print flag.
 		//    Note: container.exec uses array form (no shell) — safe from injection.
-		await env.R2_SESSIONS.put(`sessions/${sessionId}/prompt.md`, skillPrompt);
+		await env.R2_SESSIONS.put("current/prompt.md", skillPrompt);
 
 		await container.exec([
 			"openclaw",
@@ -126,7 +126,7 @@ async function pollForResult(
 
 	try {
 		while (Date.now() - start < maxWaitMs) {
-			const result = await env.R2_SESSIONS.get(`sessions/${sessionId}/response.md`);
+			const result = await env.R2_SESSIONS.get("current/response.md");
 			if (result) {
 				const rawBriefing = await result.text();
 				const briefing = filterCredentials(rawBriefing); // Invariant #1
