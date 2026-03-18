@@ -6,8 +6,8 @@ import type { Env } from "../../src/types";
 // Module mocks — must be hoisted before any imports that pull these modules
 // ---------------------------------------------------------------------------
 
-vi.mock("../../src/container/productivity-container", () => ({
-	createProductivityContainer: vi.fn(),
+vi.mock("../../src/container/openclaw-container", () => ({
+	createOpenClawContainer: vi.fn(),
 }));
 
 vi.mock("../../src/services/google-oauth", () => ({
@@ -25,7 +25,7 @@ vi.mock("../../src/tools/telegram", () => ({
 // Import mocked modules so we can inspect / control them in tests
 // ---------------------------------------------------------------------------
 
-import { createProductivityContainer } from "../../src/container/productivity-container";
+import { createOpenClawContainer } from "../../src/container/openclaw-container";
 import { refreshReadOnlyToken } from "../../src/services/google-oauth";
 import { sendTelegramMessage } from "../../src/tools/telegram";
 
@@ -72,7 +72,11 @@ function makeMockEnv(overrides: Partial<Env> = {}): Env {
 		KV: {} as KVNamespace,
 		R2: {} as R2Bucket,
 		R2_SKILLS: { get: defaultSkillsGet } as unknown as R2Bucket,
-		R2_SESSIONS: { get: defaultSessionsGet } as unknown as R2Bucket,
+		R2_SESSIONS: {
+			get: defaultSessionsGet,
+			put: vi.fn().mockResolvedValue(undefined),
+		} as unknown as R2Bucket,
+		R2_WORKSPACE: {} as R2Bucket,
 		CONTAINERS: {},
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		OPENAI_API_KEY: "sk-test-key",
@@ -90,6 +94,7 @@ function makeMockEnv(overrides: Partial<Env> = {}): Env {
 		CODE_DEPLOY_KEY: "test-deploy-key",
 		ENVIRONMENT: "development",
 		AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/account/gateway",
+		WORKER_URL: "",
 		...overrides,
 	} as Env;
 }
@@ -116,7 +121,7 @@ describe("handleScheduled", () => {
 		});
 
 		// Default: container spawns successfully
-		vi.mocked(createProductivityContainer).mockResolvedValue(mockContainer);
+		vi.mocked(createOpenClawContainer).mockResolvedValue(mockContainer);
 
 		// Default: Telegram send succeeds
 		vi.mocked(sendTelegramMessage.handler).mockResolvedValue({ content: '{"ok":true}' });
@@ -183,7 +188,7 @@ describe("handleScheduled", () => {
 		await handleScheduled(env, ctx);
 
 		// Should NOT spawn container
-		expect(createProductivityContainer).not.toHaveBeenCalled();
+		expect(createOpenClawContainer).not.toHaveBeenCalled();
 		// Should send failure notification to Telegram
 		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -197,14 +202,14 @@ describe("handleScheduled", () => {
 	// Container spawn
 	// -------------------------------------------------------------------------
 
-	it("spawns Productivity Container with correct env vars", async () => {
+	it("spawns OpenClaw Container with correct env vars", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
 
 		await handleScheduled(env, ctx);
 
-		expect(createProductivityContainer).toHaveBeenCalledOnce();
-		expect(createProductivityContainer).toHaveBeenCalledWith(
+		expect(createOpenClawContainer).toHaveBeenCalledOnce();
+		expect(createOpenClawContainer).toHaveBeenCalledWith(
 			expect.objectContaining({
 				SANDBOX_AUTH_TOKEN: expect.any(String),
 				ENVIRONMENT: "development",
@@ -218,7 +223,20 @@ describe("handleScheduled", () => {
 		);
 	});
 
-	it("exec'd command includes OPENAI_BASE_URL and MCP_SERVER_URL args", async () => {
+	it("writes skill prompt to R2 before invoking container", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+
+		await handleScheduled(env, ctx);
+
+		const r2Sessions = env.R2_SESSIONS as unknown as { put: ReturnType<typeof vi.fn> };
+		expect(r2Sessions.put).toHaveBeenCalledWith(
+			expect.stringContaining("prompt.md"),
+			expect.stringContaining("Comprehensive Update Skill"),
+		);
+	});
+
+	it("exec'd command invokes openclaw with --print and --prompt-file flags", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
 
@@ -226,11 +244,10 @@ describe("handleScheduled", () => {
 
 		expect(mockContainerExec).toHaveBeenCalledOnce();
 		const execArgs = mockContainerExec.mock.calls[0]?.[0] as string[];
-		const execStr = execArgs.join(" ");
-		expect(execStr).toContain("OPENAI_BASE_URL=");
-		expect(execStr).toContain("/api/sandbox/llm");
-		expect(execStr).toContain("MCP_SERVER_URL=");
-		expect(execStr).toContain("/api/mcp");
+		expect(execArgs).toContain("openclaw");
+		expect(execArgs).toContain("--print");
+		expect(execArgs).toContain("--prompt-file");
+		expect(execArgs).toContain("/root/.sessions/current/prompt.md");
 	});
 
 	it("does not expose OPENAI_API_KEY or other long-lived secrets in container env", async () => {
@@ -239,10 +256,10 @@ describe("handleScheduled", () => {
 
 		await handleScheduled(env, ctx);
 
-		expect(createProductivityContainer).toHaveBeenCalledOnce();
-		const containerEnvArg = vi.mocked(createProductivityContainer).mock.calls[0]?.[0];
-		// ContainerEnv must never forward the actual API key value into container env vars
-		// (createProductivityContainer enforces this internally — verify we pass ContainerEnv correctly)
+		expect(createOpenClawContainer).toHaveBeenCalledOnce();
+		const containerEnvArg = vi.mocked(createOpenClawContainer).mock.calls[0]?.[0];
+		// OpenClawContainerEnv must never forward the actual API key value into container env vars
+		// (createOpenClawContainer enforces this internally — verify we pass OpenClawContainerEnv correctly)
 		expect(containerEnvArg).not.toHaveProperty("ATLASSIAN_API_TOKEN");
 		expect(containerEnvArg).not.toHaveProperty("BRAVE_SEARCH_KEY");
 	});
@@ -270,7 +287,7 @@ describe("handleScheduled", () => {
 	it("handles container spawn failure gracefully — does not throw", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
-		vi.mocked(createProductivityContainer).mockRejectedValueOnce(new Error("spawn failed"));
+		vi.mocked(createOpenClawContainer).mockRejectedValueOnce(new Error("spawn failed"));
 
 		await expect(handleScheduled(env, ctx)).resolves.not.toThrow();
 	});
@@ -278,7 +295,7 @@ describe("handleScheduled", () => {
 	it("sends Telegram failure notification when container spawn fails", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
-		vi.mocked(createProductivityContainer).mockRejectedValueOnce(new Error("quota exceeded"));
+		vi.mocked(createOpenClawContainer).mockRejectedValueOnce(new Error("quota exceeded"));
 
 		await handleScheduled(env, ctx);
 
@@ -293,9 +310,7 @@ describe("handleScheduled", () => {
 	it("audit-logs error action on failure", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
-		vi.mocked(createProductivityContainer).mockRejectedValueOnce(
-			new Error("container unavailable"),
-		);
+		vi.mocked(createOpenClawContainer).mockRejectedValueOnce(new Error("container unavailable"));
 
 		await handleScheduled(env, ctx);
 
@@ -315,7 +330,7 @@ describe("handleScheduled", () => {
 		);
 
 		await expect(handleScheduled(env, ctx)).resolves.not.toThrow();
-		expect(createProductivityContainer).not.toHaveBeenCalled();
+		expect(createOpenClawContainer).not.toHaveBeenCalled();
 	});
 
 	it("strips credential patterns from error messages before Telegram send (Invariant #1)", async () => {
@@ -324,7 +339,7 @@ describe("handleScheduled", () => {
 		// Error message containing a fake OpenAI key matching the credential pattern
 		// Pattern: sk-[a-zA-Z0-9]{32,} — use 32 alphanumeric chars after sk-
 		const fakeKey = `sk-${"a".repeat(32)}`;
-		vi.mocked(createProductivityContainer).mockRejectedValueOnce(
+		vi.mocked(createOpenClawContainer).mockRejectedValueOnce(
 			new Error(`failed with token ${fakeKey}`),
 		);
 

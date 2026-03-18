@@ -1,16 +1,21 @@
 /**
- * ProductivityContainer — spawns a sandboxed OpenClaw container with R2 mounts.
+ * OpenClawContainer — spawns a sandboxed OpenClaw container with R2 mounts.
+ *
+ * General-purpose agent container configurable at spawn time via env vars
+ * and R2 skill mounts. Different agents/skills are injected per session,
+ * not baked into the image.
  *
  * Security properties (Security Invariant #1 — no credentials in agent-visible output):
  * - Only short-lived, read-only Google token injected
- * - No long-lived API keys (OPENAI_API_KEY, ATLASSIAN_API_TOKEN, GRANOLA_API_KEY, etc.)
+ * - OPENAI_API_KEY set to "placeholder" — real key injected by Worker LLM proxy
+ * - No long-lived API keys (ATLASSIAN_API_TOKEN, GRANOLA_API_KEY, etc.)
  * - OPENAI_BASE_URL points to Worker LLM proxy, not directly to OpenAI
  * - MCP_SERVER_URL points to Worker MCP server (the security boundary)
  * - R2 mounts for skills and session state (skills at /root/skills, sessions at /root/.sessions)
  */
 
 // ---------------------------------------------------------------------------
-// Local types — not touching src/types.ts until Task 9 (Worker Assembly).
+// Local types
 // ---------------------------------------------------------------------------
 
 /** Minimal interface for a running container instance. */
@@ -22,7 +27,7 @@ export interface ContainerInstance {
 }
 
 /** Subset of bindings needed by the container spawner. */
-export interface ContainerEnv {
+export interface OpenClawContainerEnv {
 	/** Cloudflare Containers API binding (typed as unknown until SDK types land). */
 	CONTAINERS: unknown;
 
@@ -61,6 +66,9 @@ export interface ContainerSpawnParams {
 
 	/** Short-lived (1 h) Google read-only OAuth access token. */
 	googleReadOnlyToken: string;
+
+	/** Optional R2 path to a specific skill to load. */
+	skillPath?: string;
 }
 
 // Internal shape of the Containers binding — not yet exported by the CF SDK.
@@ -86,12 +94,15 @@ interface ContainerMount {
 // ---------------------------------------------------------------------------
 
 /**
- * Spawns a Productivity Container (OpenClaw + GWS CLI) configured for secure
- * execution. All inter-process communication routes through the Worker; the
+ * Spawns an OpenClaw Container configured for secure execution.
+ * All inter-process communication routes through the Worker; the
  * container never receives long-lived credentials.
+ *
+ * The container is general-purpose — different skills/agents are
+ * injected via env vars and R2 mounts at spawn time.
  */
-export async function createProductivityContainer(
-	env: ContainerEnv,
+export async function createOpenClawContainer(
+	env: OpenClawContainerEnv,
 	params: ContainerSpawnParams,
 ): Promise<ContainerInstance> {
 	const workerBaseUrl =
@@ -105,11 +116,11 @@ export async function createProductivityContainer(
 
 	try {
 		const container = await binding.create({
-			image: "moltworker-productivity:latest",
+			image: "moltworker-openclaw:latest",
 			enableInternet: false, // Security: container is offline by default. All egress through Worker proxy.
 			defaultSleepAfter: "10m",
 			env: {
-				// LLM routing: OpenClaw -> Worker LLM proxy -> AI Gateway -> GPT 4.5
+				// LLM routing: OpenClaw -> Worker LLM proxy -> AI Gateway -> model
 				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
 
 				// MCP: OpenClaw -> Worker MCP server (security boundary for tool calls)
@@ -117,6 +128,11 @@ export async function createProductivityContainer(
 
 				// Auth: container authenticates to Worker on every request
 				SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+
+				// Placeholder — OpenClaw custom provider requires OPENAI_API_KEY to be set,
+				// but the real key is injected by the Worker LLM proxy. This value never
+				// reaches OpenAI directly (container has no internet).
+				OPENAI_API_KEY: "placeholder",
 
 				// Short-lived read-only Google token (expires in ~1 h)
 				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
@@ -133,6 +149,6 @@ export async function createProductivityContainer(
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Unknown container error";
 		console.error(`Container spawn failed: ${message}`);
-		throw new Error(`Failed to spawn productivity container: ${message}`);
+		throw new Error(`Failed to spawn OpenClaw container: ${message}`);
 	}
 }

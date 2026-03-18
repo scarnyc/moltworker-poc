@@ -1,7 +1,7 @@
 /**
  * Scheduled Briefing Pipeline — Wave 3, Task 1
  *
- * CF Cron trigger -> refresh Google read-only token -> spawn Productivity
+ * CF Cron trigger -> refresh Google read-only token -> spawn OpenClaw
  * Container with comprehensive-update skill -> poll R2 for result ->
  * send briefing to Telegram.
  *
@@ -11,8 +11,8 @@
  *   #9 — rate limiting delegated to AI Gateway; one concurrent session
  */
 
-import type { ContainerEnv } from "../container/productivity-container";
-import { createProductivityContainer } from "../container/productivity-container";
+import type { OpenClawContainerEnv } from "../container/openclaw-container";
+import { createOpenClawContainer } from "../container/openclaw-container";
 import { filterCredentials } from "../security/credential-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
@@ -49,14 +49,11 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		}
 		const skillPrompt = await skillObj.text();
 
-		// 3. Derive worker base URL (used for OPENAI_BASE_URL / MCP_SERVER_URL)
-		const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
-
-		// 4. Spawn Productivity Container with secure env (no long-lived secrets)
+		// 3. Spawn OpenClaw Container with secure env (no long-lived secrets)
 		const sessionId = `briefing-${new Date().toISOString().slice(0, 10)}`;
 		const sandboxToken = env.SANDBOX_AUTH_TOKEN;
 
-		const containerEnv: ContainerEnv = {
+		const containerEnv: OpenClawContainerEnv = {
 			CONTAINERS: env.CONTAINERS,
 			R2_SKILLS: env.R2_SKILLS,
 			R2_SESSIONS: env.R2_SESSIONS,
@@ -68,23 +65,24 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			ENVIRONMENT: env.ENVIRONMENT,
 		};
 
-		// createProductivityContainer builds OPENAI_BASE_URL and MCP_SERVER_URL
-		// internally from ENVIRONMENT; we pass googleToken + sessionId.
-		const container = await createProductivityContainer(containerEnv, {
+		// createOpenClawContainer builds OPENAI_BASE_URL and MCP_SERVER_URL
+		// internally; we pass googleToken + sessionId.
+		const container = await createOpenClawContainer(containerEnv, {
 			sessionId,
 			googleReadOnlyToken: googleToken,
 		});
 
-		// 5. Inject skill prompt into the container via exec (array form — no shell injection)
-		//    Container receives the prompt via env var and runs the openclaw skill.
+		// 5. Write skill prompt to R2 session path, then invoke OpenClaw via container.exec.
+		//    The entrypoint.sh detects /root/.sessions/current/prompt.md and runs
+		//    OpenClaw in non-interactive mode with --print flag.
+		//    Note: container.exec uses array form (no shell) — safe from injection.
+		await env.R2_SESSIONS.put(`sessions/${sessionId}/prompt.md`, skillPrompt);
+
 		await container.exec([
-			"env",
-			`SKILL_PROMPT=${skillPrompt}`,
-			`SANDBOX_AUTH_TOKEN=${sandboxToken}`,
-			`OPENAI_BASE_URL=${workerBaseUrl}/api/sandbox/llm`,
-			`MCP_SERVER_URL=${workerBaseUrl}/api/mcp`,
 			"openclaw",
-			"run",
+			"--print",
+			"--prompt-file",
+			"/root/.sessions/current/prompt.md",
 		]);
 
 		// 6. Poll R2 for briefing result; notify Telegram when ready

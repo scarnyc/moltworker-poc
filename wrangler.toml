@@ -33,7 +33,7 @@ id = "local"
 
 [[containers]]
 binding = "CONTAINERS"
-class_name = "ProductivityContainer"
+class_name = "OpenClawContainer"
 image = "./container/Dockerfile"
 
 [vars]

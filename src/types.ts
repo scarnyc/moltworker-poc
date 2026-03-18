@@ -1,10 +1,10 @@
 // Architecture note (Wave 1, 2026-03-17):
 // Worker = security boundary (Hono). NOT the agent runtime.
-// Agent loop: OpenClaw in Productivity Container, calling GPT 4.5
+// Agent loop: OpenClaw in OpenClaw Container, calling GPT 4.5
 //   via Worker LLM proxy -> AI Gateway.
 // Worker provides: MCP server (HITL-gated API tools), LLM proxy,
 //   OAuth refresh, Telegram webhook for confirmations.
-// Two containers: Productivity (OpenClaw + GWS CLI) and Code (Claude Code CLI).
+// Two containers: OpenClaw (agent + GWS CLI) and Code (Claude Code CLI).
 // Container SDK integration in Wave 2.
 
 export type Env = {
@@ -73,7 +73,7 @@ export interface CredentialBinding {
 	readonly authType: "bearer" | "basic" | "query_param";
 }
 
-export interface ProductivityContainerConfig {
+export interface OpenClawContainerConfig {
 	readonly sleepAfter: string;
 	readonly env: {
 		readonly GOOGLE_WORKSPACE_CLI_TOKEN: string;
