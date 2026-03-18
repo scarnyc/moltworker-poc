@@ -69,6 +69,7 @@ export async function handleCodeDelegation(
 	const requestId = crypto.randomUUID();
 	const audit = new AuditLogger(env.DB);
 
+	try {
 	await audit.log({
 		request_id: requestId,
 		action: "code_delegation_requested",
@@ -157,7 +158,13 @@ export async function handleCodeDelegation(
 	const resultObj = await r2Workspace.get(`${sessionId}/.task/result.md`);
 	if (resultObj) {
 		// Filter credentials from result before any logging/display
-		filterCredentials(await resultObj.text());
+		const filteredResult = filterCredentials(await resultObj.text());
+		await audit.log({
+			request_id: requestId,
+			action: "code_delegation_result",
+			actor: "system",
+			details: JSON.stringify({ sessionId, resultPreview: filteredResult.slice(0, 200) }),
+		});
 	}
 
 	// Compute diff summary
@@ -229,6 +236,11 @@ export async function handleCodeDelegation(
 		sessionId,
 		diff: pushMessage,
 	};
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : "Unknown error";
+		console.error(`[code-delegation] Error: ${filterCredentials(msg)}`);
+		throw error;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -238,12 +250,16 @@ export async function handleCodeDelegation(
 async function computeDiffSummary(r2Workspace: R2Bucket, sessionId: string): Promise<DiffSummary> {
 	const diffObj = await r2Workspace.get(`${sessionId}/.task/diff.json`);
 	if (!diffObj) {
+		console.warn(`[code-delegation] No diff.json found for session ${sessionId}`);
 		return { hasChanges: false, fileCount: 0, files: [], insertions: 0, deletions: 0 };
 	}
 	try {
-		const data = JSON.parse(await diffObj.text()) as DiffSummary;
-		return data;
-	} catch {
+		return JSON.parse(await diffObj.text()) as DiffSummary;
+	} catch (err) {
+		console.error(
+			`[code-delegation] Failed to parse diff.json for ${sessionId}:`,
+			err instanceof Error ? err.message : err,
+		);
 		return { hasChanges: false, fileCount: 0, files: [], insertions: 0, deletions: 0 };
 	}
 }
@@ -269,22 +285,15 @@ async function executeGitPush(
 	// CODE_DEPLOY_KEY never enters the container (Invariant #8).
 	const patchObj = await r2Workspace.get(`${sessionId}/.task/patch.diff`);
 	if (!patchObj) {
-		// No patch file — nothing to push
-		return;
+		throw new Error(`Patch file not found for session ${sessionId}`);
 	}
 
-	// Use GitHub REST API to push the commit (no git binary needed in Worker)
-	const response = await fetch(`https://api.github.com/repos/${repo}/git/refs/heads/main`, {
-		headers: {
-			Authorization: `Bearer ${env.CODE_DEPLOY_KEY}`,
-			Accept: "application/vnd.github.v3+json",
-			"User-Agent": "moltworker/1.0",
-		},
-	});
-
-	if (!response.ok) {
-		throw new Error(`Git push failed: ${response.status} ${response.statusText}`);
-	}
+	// TODO: Implement full GitHub Git Data API flow (create blob, tree, commit, update ref)
+	// For now, throw to prevent silent no-op.
+	// References: https://docs.github.com/en/rest/git
+	void env;
+	void repo;
+	throw new Error("Git push via GitHub API not yet implemented — requires Git Data API integration");
 }
 
 function sleep(ms: number): Promise<void> {
