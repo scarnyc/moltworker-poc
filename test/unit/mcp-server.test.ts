@@ -136,9 +136,6 @@ describe("MCP Server Handler", () => {
 		const app = createTestApp();
 		const credentialText = "sk-abcdefghijklmnopqrstuvwxyz0123456789";
 		echoHandler.mockResolvedValueOnce({ content: credentialText });
-		(filterCredentials as ReturnType<typeof vi.fn>).mockImplementationOnce((text: string) =>
-			text.replace(/sk-[a-zA-Z0-9]+/, "[REDACTED]"),
-		);
 
 		const res = await app.request(
 			mcpRequest("tools/call", { name: "echo", arguments: { message: "cred" } }),
@@ -148,8 +145,9 @@ describe("MCP Server Handler", () => {
 
 		expect(res.status).toBe(200);
 		const body = await res.text();
+		// The real credential filter should redact the sk- key
 		expect(body).not.toMatch(/sk-[a-zA-Z0-9]{20,}/);
-		expect(filterCredentials).toHaveBeenCalled();
+		expect(body).toContain("[REDACTED]");
 	});
 
 	it("writes audit log entry for every tool call (Invariant #2)", async () => {
@@ -202,6 +200,13 @@ describe("MCP Server Handler", () => {
 
 	it("gates sensitive tools behind HITL confirmation (Invariant #3)", async () => {
 		const app = createTestApp();
+
+		// Mock fetch for Telegram sendMessage call from confirmation gate
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
+
 		const res = await app.request(
 			mcpRequest("tools/call", {
 				name: "send_email",
@@ -211,12 +216,13 @@ describe("MCP Server Handler", () => {
 			testEnv,
 		);
 
+		globalThis.fetch = originalFetch;
+
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
-		expect(json.result).toMatchObject({
-			status: "pending_confirmation",
-			confirmation_id: "conf-test-001",
-		});
+		const result = json.result as Record<string, unknown>;
+		expect(result.status).toBe("pending_confirmation");
+		expect(result.confirmation_id).toBeTruthy();
 		// Tool handler must NOT have been called
 		expect(sendEmailHandler).not.toHaveBeenCalled();
 	});
