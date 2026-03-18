@@ -1,0 +1,11 @@
+{
+	"mcpServers": {
+		"moltworker": {
+			"type": "http",
+			"url": "${MCP_SERVER_URL}",
+			"headers": {
+				"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
+			}
+		}
+	}
+}
