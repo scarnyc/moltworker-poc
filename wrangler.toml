@@ -9,7 +9,7 @@ crons = ["30 11 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "moltworker-db"
-database_id = "local"
+database_id = "da95a4d9-e504-4e34-8f65-174fb236fa94"
 
 [[r2_buckets]]
 binding = "R2"
@@ -29,15 +29,22 @@ bucket_name = "moltworker-workspace"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "local"
+id = "dc9af6bee7c84fda826552fe37c75235"
 
 [[containers]]
-binding = "CONTAINERS"
 class_name = "OpenClawContainer"
 image = "./container/Dockerfile"
 
+[[durable_objects.bindings]]
+name = "CONTAINERS"
+class_name = "OpenClawContainer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OpenClawContainer"]
+
 [vars]
-ENVIRONMENT = "development"
-TELEGRAM_CHAT_ID = ""
-AI_GATEWAY_URL = ""
-WORKER_URL = ""
+ENVIRONMENT = "production"
+TELEGRAM_CHAT_ID = "1234567890"
+AI_GATEWAY_URL = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker/openai"
+WORKER_URL = "https://moltworker.moltworkers.workers.dev"

@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
+// Re-export Container DO class — Wrangler requires it from the entrypoint
+export { OpenClawContainer } from "./container/openclaw-do";
+
 import { handleAguiEvents } from "./handlers/agui-events";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
@@ -9,8 +12,6 @@ import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
-import { jwtValidationMiddleware } from "./middleware/jwt-validation";
-import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
 import { registerAllTools } from "./tools/register-all";
@@ -38,11 +39,7 @@ app.onError((err, c) => {
 // Global middleware
 app.use("*", requestIdMiddleware);
 
-// Human-facing routes (Zero Trust JWT)
-app.use("/api/health", jwtValidationMiddleware);
-app.use("/api/health", auditMiddleware);
-const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
-app.use("/api/health", policyFreezeMiddleware);
+// Health check — public (returns only {"status":"ok"}, no sensitive data)
 app.get("/api/health", healthHandler);
 
 // Telegram webhook (no sandbox auth — Telegram calls this directly)

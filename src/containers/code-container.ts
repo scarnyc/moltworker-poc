@@ -13,34 +13,6 @@
  */
 
 // ---------------------------------------------------------------------------
-// Internal types
-// ---------------------------------------------------------------------------
-
-interface ContainersBinding {
-	create: (opts: ContainerCreateOptions) => Promise<ContainerInstance>;
-}
-
-interface ContainerCreateOptions {
-	image: string;
-	env: Record<string, string>;
-	enableInternet: boolean;
-	defaultSleepAfter: string;
-	mounts: ContainerMount[];
-}
-
-interface ContainerMount {
-	bucket: R2Bucket;
-	path: string;
-}
-
-export interface ContainerInstance {
-	id: string;
-	status: string;
-	exec: (cmd: string[]) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
-	destroy: () => Promise<void>;
-}
-
-// ---------------------------------------------------------------------------
 // Config shape (exported for tests)
 // ---------------------------------------------------------------------------
 
@@ -56,8 +28,8 @@ export interface CodeContainerConfig {
 
 /** Minimal Env subset needed by the Code Container spawner. */
 export interface CodeContainerEnv {
-	/** Cloudflare Containers API binding. */
-	CONTAINERS: unknown;
+	/** Cloudflare Containers DO binding. */
+	CONTAINERS: DurableObjectNamespace;
 
 	/** R2 bucket for workspace (task input/output). Mounted at /root/workspace. */
 	R2_WORKSPACE: R2Bucket;
@@ -99,10 +71,10 @@ export function getCodeContainerConfig(
 }
 
 /**
- * Spawns a Code Container for a given coding task.
+ * Spawns a Code Container for a given coding task via the DO binding.
  *
  * 1. Writes prompt.md and repo.json to R2_WORKSPACE under the session prefix.
- * 2. Spawns the container (enableInternet=true, no service creds).
+ * 2. Gets a DO stub and starts the container (enableInternet=true, no service creds).
  * 3. Returns containerId and sessionId for polling.
  */
 export async function spawnCodeContainer(
@@ -129,20 +101,22 @@ export async function spawnCodeContainer(
 		JSON.stringify({ repo, cloneUrl: `https://github.com/${repo}.git` }),
 	);
 
-	const binding = env.CONTAINERS as unknown as ContainersBinding;
-
 	try {
-		const container = await binding.create({
-			image: "moltworker-code:latest",
-			...config,
+		// Get a new unique DO stub for this code container session
+		const id = env.CONTAINERS.newUniqueId();
+		const stub = env.CONTAINERS.get(id) as unknown as {
+			start: (opts: { env: Record<string, string>; enableInternet: boolean }) => Promise<void>;
+		};
+
+		await stub.start({
 			env: {
 				...config.env,
 				SESSION_ID: sessionId,
 			},
-			mounts: [{ bucket: env.R2_WORKSPACE, path: "/root/workspace" }],
+			enableInternet: config.enableInternet,
 		});
 
-		return { containerId: container.id, sessionId };
+		return { containerId: id.toString(), sessionId };
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Unknown container error";
 		console.error(`Code Container spawn failed: ${message}`);

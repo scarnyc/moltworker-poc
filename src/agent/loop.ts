@@ -455,8 +455,8 @@ async function runShellInContainer(
 	});
 
 	try {
-		// container.exec uses Cloudflare Container SDK (array form, no shell injection)
-		const result = await container.exec(cmd.command);
+		// container.runCommand uses Cloudflare Container SDK (array form, no shell injection)
+		const result = await container.runCommand(cmd.command);
 
 		if (result.exitCode !== 0) {
 			const output = sanitize(result.stderr || result.stdout);

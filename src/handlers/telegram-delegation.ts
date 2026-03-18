@@ -46,9 +46,9 @@ export interface DelegationEnv {
 	SANDBOX_AUTH_TOKEN: string;
 	ENVIRONMENT?: string;
 	WORKER_URL?: string;
-	// Container binding — typed broadly; real SDK types not yet available
+	// Container binding — DO namespace for OpenClawContainer
 	PRODUCTIVITY_CONTAINER?: { spawn: (opts: ContainerSpawnOptions) => Promise<unknown> };
-	CONTAINERS?: unknown;
+	CONTAINERS?: DurableObjectNamespace;
 	// Google OAuth — used to get a short-lived read-only token for the container
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;

@@ -13,7 +13,7 @@ export type Env = {
 	R2_SKILLS: R2Bucket;
 	R2_SESSIONS: R2Bucket;
 	R2_WORKSPACE: R2Bucket; // Code Container task workspace
-	CONTAINERS: unknown; // Cloudflare Containers binding — typed as unknown until SDK available
+	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
 
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;

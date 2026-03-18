@@ -74,7 +74,7 @@ function makeContainer(overrides: Partial<ContainerInstance> = {}): ContainerIns
 	return {
 		id: "test-container-1",
 		status: "running",
-		exec: vi.fn().mockResolvedValue({ stdout: "ok", stderr: "", exitCode: 0 }),
+		runCommand: vi.fn().mockResolvedValue({ stdout: "ok", stderr: "", exitCode: 0 }),
 		destroy: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
@@ -241,7 +241,7 @@ describe("Agent Loop Orchestrator", () => {
 
 			await runAgentLoop(makeEnv(), makeSkill(), container, "s-shell");
 
-			expect(container.exec).toHaveBeenCalledWith(["bash", "-c", "ls -la /root/skills"]);
+			expect(container.runCommand).toHaveBeenCalledWith(["bash", "-c", "ls -la /root/skills"]);
 		});
 
 		it("parses shell commands from sh code blocks", async () => {
@@ -253,7 +253,7 @@ describe("Agent Loop Orchestrator", () => {
 
 			await runAgentLoop(makeEnv(), makeSkill(), container, "s-sh");
 
-			expect(container.exec).toHaveBeenCalledWith(["bash", "-c", "echo hello"]);
+			expect(container.runCommand).toHaveBeenCalledWith(["bash", "-c", "echo hello"]);
 		});
 
 		it("detects DONE signal and returns completed status", async () => {
@@ -364,7 +364,7 @@ describe("Agent Loop Orchestrator", () => {
 	// ------------------------------------------------------------------
 
 	describe("shell execution", () => {
-		it("executes shell commands via container.exec in array form", async () => {
+		it("executes shell commands via container.runCommand in array form", async () => {
 			const container = makeContainer();
 
 			mockFetch
@@ -373,7 +373,7 @@ describe("Agent Loop Orchestrator", () => {
 
 			await runAgentLoop(makeEnv(), makeSkill(), container, "s-exec");
 
-			expect(container.exec).toHaveBeenCalledWith(["bash", "-c", "cat /root/skills/prompt.md"]);
+			expect(container.runCommand).toHaveBeenCalledWith(["bash", "-c", "cat /root/skills/prompt.md"]);
 		});
 
 		it("handles non-zero exit code from container", async () => {
@@ -443,7 +443,7 @@ describe("Agent Loop Orchestrator", () => {
 
 		it("filters credentials from shell output", async () => {
 			const container = makeContainer({
-				exec: vi.fn().mockResolvedValue({
+				runCommand: vi.fn().mockResolvedValue({
 					stdout: `Found key: ${LEAKED_KEY}`,
 					stderr: "",
 					exitCode: 0,
@@ -671,7 +671,7 @@ describe("Agent Loop Orchestrator", () => {
 			expect(result.status).toBe("completed");
 			expect(result.iterations).toBe(3);
 			expect(mockFetch).toHaveBeenCalledTimes(3);
-			expect(container.exec).toHaveBeenCalledTimes(1);
+			expect(container.runCommand).toHaveBeenCalledTimes(1);
 		});
 	});
 
