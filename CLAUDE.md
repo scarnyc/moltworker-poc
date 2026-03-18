@@ -6,7 +6,7 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 2. **Cloudflare moltworker** — Entrypoint Worker + Sandbox container + AI Gateway + R2 persistence + Zero Trust Access. Source: [blog](https://blog.cloudflare.com/moltworker-self-hosted-ai-agent/) | [repo](https://github.com/cloudflare/moltworker)
 3. **OpenAI Equip** — Responses API agent loop, container isolation, sidecar egress proxy with placeholder secrets, skill registry/bundle/runtime pattern. Source: `openai_blog/` screenshots
 
-## Status: Equip Architecture (Wave 5 In Progress)
+## Status: OpenClaw-Driven Architecture (Wave 5 In Progress)
 
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
@@ -14,7 +14,7 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 | 2 | #2 | 174 | Merged |
 | 3 | #3 | 285 | Merged |
 | 4 | #4 | 286 | Merged |
-| 5 | — | 286+ | In progress — Equip architecture (Worker-driven agent loop) |
+| 5 | — | 286+ | In progress — restore OpenClaw-driven agent loop |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -51,7 +51,7 @@ The Worker remains the security boundary — all real credentials live there.
 2. **Worker** — security boundary (Hono), MCP server, LLM proxy, credential injection, audit
 3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 7 env vars (no real API keys)
 
-### Mapping Sentinel → Equip on Cloudflare
+### Mapping Sentinel → Cloudflare
 
 | Sentinel Component | Cloudflare Equivalent | Notes |
 |--------------------|----------------------|-------|
@@ -61,7 +61,7 @@ The Worker remains the security boundary — all real credentials live there.
 | `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 18 tools with Zod validation, credential injection |
 | SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
 | Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
-| Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container can only reach Worker; no real credentials |
+| Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container has internet but no real credentials — OPENAI_API_KEY is 'placeholder' |
 | TUI confirmation | Telegram HITL + Zero Trust | Cloudflare Access gates confirmation endpoints |
 
 ### OpenAI Equip Patterns (Adopted)
@@ -82,7 +82,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 
 | # | Invariant | CF Mechanism |
 |---|-----------|-------------|
-| 1 | **No credentials in agent-visible output** — credential patterns stripped before results reach Sandbox | Entrypoint Worker filters responses before returning to Sandbox |
+| 1 | **No credentials in agent-visible output** — credential patterns stripped before results reach Sandbox | Worker MCP server filters tool results before returning to container |
 | 2 | **All tool calls audited** — every action logged with session/agent ID before execution | R2 append-only log or D1 audit table |
 | 3 | **Blocked tool categories enforced** — dangerous operations denied unless allowlisted | Worker-side policy classifier (port of `packages/policy/`) |
 | 4 | **Memory size caps** — agent memory capped per-entry and per-session | Worker-enforced limits on R2/KV writes |
@@ -92,7 +92,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | 8 | **SSRF blocked** — private IPs, localhost, metadata endpoints rejected | Worker egress handler validates destinations |
 | 9 | **Per-session rate limiting** — GCRA or token bucket per session | AI Gateway rate limiting + Worker-side per-session tracking |
 | 10 | **PII scrubbed from outbound** — SSN, phone, email patterns redacted | Worker-side redaction before Sandbox sees results |
-| 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | OpenClaw iteration limit + container `defaultSleepAfter: 10m` + poll timeout (5 min) |
+| 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | Container `defaultSleepAfter: 10m` + poll timeout (5 min) bound total execution time |
 | 12 | **Path whitelist** — file access restricted to allowed roots in Sandbox | Sandbox filesystem policy |
 
 ---
@@ -159,7 +159,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 ### Security
 - Credential patterns: single source of truth (port from Sentinel's `credential-patterns.ts`)
 - Placeholder token pattern: `MOLTWORKER_PLACEHOLDER_<SERVICE>_<KEY>` (analogous to Sentinel's `SENTINEL_PLACEHOLDER_*`)
-- All egress from Sandbox through Worker proxy — no direct internet
+- Tool egress goes through Worker MCP server — container has internet but no real API keys
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally

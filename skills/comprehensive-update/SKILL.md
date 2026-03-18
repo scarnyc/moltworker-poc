@@ -5,8 +5,9 @@ Gather data from all sources and produce a structured briefing.
 
 ## Architecture
 
-You run inside a Worker-driven agent loop. You do NOT have internet access.
-The Worker executes tools on your behalf and provides the results.
+You run inside an OpenClaw-driven agent loop with internet access to the Worker.
+You call tools via the Worker's MCP server and get LLM completions via the Worker's LLM proxy.
+The Worker handles credential injection — you never see real API keys.
 
 ## Data Collection Steps
 

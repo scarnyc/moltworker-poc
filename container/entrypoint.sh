@@ -5,7 +5,7 @@ set -euo pipefail
 # OpenClaw Container Entrypoint
 #
 # Three modes:
-# 1. Prompt mode  — /root/.sessions/current/prompt.md exists → run briefing
+# 1. Prompt mode  — prompt file exists → run briefing
 # 2. Gateway mode — OPENCLAW_MODE=gateway → run interactive server
 # 3. Fallback     — sleep infinity (Worker-driven mode, backward compat)
 # ---------------------------------------------------------------------------
@@ -16,6 +16,11 @@ echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
 
+# Session-scoped paths — R2 key maps to container path via mount at /root/.sessions
+SESSION_DIR="/root/.sessions/sessions/${SESSION_ID:-unknown}/current"
+PROMPT_FILE="${SESSION_DIR}/prompt.md"
+RESPONSE_FILE="${SESSION_DIR}/response.md"
+
 # Validate required env vars for OpenClaw-driven modes
 MISSING=""
 for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY; do
@@ -25,21 +30,20 @@ for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY; do
 done
 
 if [ -n "$MISSING" ]; then
-    echo "WARNING: Missing env vars:${MISSING}"
-    echo "Falling back to Worker-driven mode (sleep infinity)"
+    echo "FATAL: Missing required env vars:${MISSING}" >&2
+    mkdir -p "${SESSION_DIR}"
+    echo "ERROR: Container misconfigured — missing env vars:${MISSING}" > "$RESPONSE_FILE"
     sleep infinity
 fi
-
-PROMPT_FILE="/root/.sessions/current/prompt.md"
-RESPONSE_FILE="/root/.sessions/current/response.md"
 
 # Mode 1: Prompt file exists — run non-interactive briefing
 if [ -f "$PROMPT_FILE" ]; then
     echo "Found prompt at ${PROMPT_FILE} — running OpenClaw briefing..."
-    openclaw --print --prompt-file "$PROMPT_FILE" > "$RESPONSE_FILE" 2>&1 || {
-        echo "OpenClaw exited with code $?"
-        echo "ERROR: OpenClaw failed (exit code $?)" >> "$RESPONSE_FILE"
-    }
+    if ! openclaw --print --prompt-file "$PROMPT_FILE" > "$RESPONSE_FILE" 2>&1; then
+        exit_code=$?
+        echo "OpenClaw exited with code ${exit_code}"
+        echo "ERROR: OpenClaw failed (exit code ${exit_code})" >> "$RESPONSE_FILE"
+    fi
     echo "Briefing complete — response written to ${RESPONSE_FILE}"
     sleep infinity
 fi

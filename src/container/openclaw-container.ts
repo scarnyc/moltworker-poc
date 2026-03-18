@@ -1,3 +1,5 @@
+import type { Env } from "../types";
+
 /**
  * OpenClawContainer — spawns a sandbox container where OpenClaw drives the agent loop.
  *
@@ -7,10 +9,10 @@
  * real credentials live there and are injected at tool-execution time.
  *
  * Security properties:
- * - enableInternet: true — container can reach Worker's MCP + LLM proxy only
+ * - enableInternet: true — container has internet but no real credentials
  * - OPENAI_API_KEY: "placeholder" — never the real key
  * - SANDBOX_AUTH_TOKEN: authenticates to our Worker only, not usable elsewhere
- * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived (1h) read-only token
+ * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived read-only access token
  * - All real secrets (Google refresh tokens, Atlassian, Brave, etc.) stay in Worker
  * - R2 mounts for skills (read-only) and sessions (read-write)
  */
@@ -28,32 +30,21 @@ export interface ContainerInstance {
 }
 
 /**
- * Bindings the container spawner needs — Cloudflare bindings plus the
+ * Subset of Env the container spawner needs — Cloudflare bindings plus the
  * shared secret and Worker URL needed to build proxy URLs.
+ * Using Pick<Env,...> ensures these fields stay in sync with the parent type.
  */
-export interface OpenClawContainerEnv {
-	/** Cloudflare Containers API binding (typed as unknown until SDK types land). */
-	CONTAINERS: unknown;
-
-	/** R2 bucket for skill bundles — mounted read-only at /root/skills. */
-	R2_SKILLS: R2Bucket;
-
-	/** R2 bucket for session state — mounted read-write at /root/.sessions. */
-	R2_SESSIONS: R2Bucket;
-
-	/** Shared secret for Worker ↔ Container authentication. */
-	SANDBOX_AUTH_TOKEN: string;
-
-	/** Worker base URL — used to build OPENAI_BASE_URL and MCP_SERVER_URL. */
-	WORKER_URL: string;
-}
+export type OpenClawContainerEnv = Pick<
+	Env,
+	"CONTAINERS" | "R2_SKILLS" | "R2_SESSIONS" | "SANDBOX_AUTH_TOKEN" | "WORKER_URL"
+>;
 
 /** Parameters for spawning a single container session. */
 export interface ContainerSpawnParams {
 	/** Unique session identifier passed to the container for audit tracking. */
 	sessionId: string;
 
-	/** Short-lived (1h) read-only Google OAuth access token. */
+	/** Short-lived read-only Google OAuth access token. */
 	googleReadOnlyToken: string;
 }
 
@@ -93,6 +84,9 @@ export async function createOpenClawContainer(
 ): Promise<ContainerInstance> {
 	if (!env.CONTAINERS) {
 		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
+	}
+	if (!env.WORKER_URL || !env.WORKER_URL.startsWith("https://")) {
+		throw new Error("WORKER_URL must be a valid HTTPS URL");
 	}
 
 	const binding = env.CONTAINERS as unknown as ContainersBinding;

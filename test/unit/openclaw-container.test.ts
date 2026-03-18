@@ -126,6 +126,20 @@ describe("OpenClawContainer", () => {
 			);
 		});
 
+		it("throws if WORKER_URL is not HTTPS", async () => {
+			const env = makeEnv({ WORKER_URL: "http://insecure.example.com" });
+			await expect(createOpenClawContainer(env, DEFAULT_PARAMS)).rejects.toThrow(
+				"WORKER_URL must be a valid HTTPS URL",
+			);
+		});
+
+		it("throws if WORKER_URL is empty", async () => {
+			const env = makeEnv({ WORKER_URL: "" });
+			await expect(createOpenClawContainer(env, DEFAULT_PARAMS)).rejects.toThrow(
+				"WORKER_URL must be a valid HTTPS URL",
+			);
+		});
+
 		it("wraps container creation failure with a descriptive error", async () => {
 			mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
 			const env = makeEnv();

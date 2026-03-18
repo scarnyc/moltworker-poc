@@ -9,12 +9,14 @@
  *   #1 — filterCredentials() strips cred patterns from response before Telegram send
  *   #2 — every stage audited in D1 via AuditLogger
  *   #9 — rate limiting delegated to AI Gateway; one concurrent session
- *   #11 — OpenClaw iteration limit + container defaultSleepAfter (10m) + poll timeout (5 min)
+ *   #10 — scrubPii() redacts PII patterns (SSN, phone, email) from outbound messages
+ *   #11 — container defaultSleepAfter (10m) + poll timeout (5 min) bound total execution time
  */
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
 import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import { loadSkillContext } from "../skills/loader";
@@ -41,9 +43,15 @@ async function pollForResponse(
 ): Promise<string | null> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		const obj = await r2.get(key);
-		if (obj) {
-			return obj.text();
+		try {
+			const obj = await r2.get(key);
+			if (obj) {
+				return obj.text();
+			}
+		} catch (err) {
+			console.error(
+				`[scheduled] Transient R2 error polling ${key}, will retry: ${err instanceof Error ? err.message : String(err)}`,
+			);
 		}
 		await new Promise((resolve) => setTimeout(resolve, intervalMs));
 	}
@@ -58,12 +66,18 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 	const requestId = crypto.randomUUID();
 	const logger = new AuditLogger(env.DB);
 
-	await logger.log({
-		request_id: requestId,
-		action: "scheduled_briefing",
-		actor: "cron",
-		details: JSON.stringify({ trigger: "30 11 * * *" }),
-	});
+	try {
+		await logger.log({
+			request_id: requestId,
+			action: "scheduled_briefing",
+			actor: "cron",
+			details: JSON.stringify({ trigger: "30 11 * * *" }),
+		});
+	} catch (auditErr) {
+		console.error(
+			`[scheduled] Failed to write initial audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+		);
+	}
 
 	let container: Awaited<ReturnType<typeof createOpenClawContainer>> | undefined;
 
@@ -116,23 +130,35 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 				env,
 			);
 		} else {
-			const briefing = filterCredentials(rawResponse);
+			const briefing = scrubPii(filterCredentials(rawResponse));
 			await sendTelegramMessage.handler({ text: briefing, parseMode: "Markdown" }, env);
 		}
 
-		await logger.log({
-			request_id: requestId,
-			action: "scheduled_briefing_complete",
-			actor: "cron",
-			details: JSON.stringify({
-				sessionId,
-				timedOut: rawResponse === null,
-				outputLength: rawResponse?.length ?? 0,
-			}),
-		});
+		try {
+			await logger.log({
+				request_id: requestId,
+				action: "scheduled_briefing_complete",
+				actor: "cron",
+				details: JSON.stringify({
+					sessionId,
+					timedOut: rawResponse === null,
+					outputLength: rawResponse?.length ?? 0,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[scheduled] Failed to write completion audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			);
+		}
 
 		// 7. Clean up container
-		ctx.waitUntil(container.destroy().catch(() => {}));
+		ctx.waitUntil(
+			container.destroy().catch((err) => {
+				console.error(
+					`[scheduled] Failed to destroy container in waitUntil: ${err instanceof Error ? err.message : String(err)}`,
+				);
+			}),
+		);
 	} catch (error) {
 		// Clean up container on failure
 		if (container) {
@@ -144,14 +170,20 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		}
 
 		const rawMessage = error instanceof Error ? error.message : "Unknown error";
-		const safeMessage = filterCredentials(rawMessage);
+		const safeMessage = scrubPii(filterCredentials(rawMessage));
 
-		await logger.log({
-			request_id: requestId,
-			action: "scheduled_briefing_error",
-			actor: "cron",
-			details: JSON.stringify({ error: safeMessage }),
-		});
+		try {
+			await logger.log({
+				request_id: requestId,
+				action: "scheduled_briefing_error",
+				actor: "cron",
+				details: JSON.stringify({ error: safeMessage }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[scheduled] Failed to write error audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			);
+		}
 
 		// Notify operator of failure without leaking credentials
 		try {

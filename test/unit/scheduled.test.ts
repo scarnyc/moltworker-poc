@@ -373,6 +373,7 @@ describe("handleScheduled", () => {
 				}),
 				env,
 			);
+			expect(mockContainerDestroy).toHaveBeenCalled();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -457,6 +458,27 @@ describe("handleScheduled", () => {
 
 		const telegramCall = vi.mocked(sendTelegramMessage.handler).mock.calls[0];
 		const sentText = (telegramCall?.[0] as { text: string }).text;
+		expect(sentText).not.toContain(fakeKey);
+	});
+
+	it("strips credential patterns from OpenClaw response before Telegram send (Invariant #1 — success path)", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+		const fakeKey = `sk-${"a".repeat(32)}`;
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(
+				`sessions/${params.sessionId}/current/response.md`,
+				`Your briefing includes token ${fakeKey} in the output`,
+			);
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		const sentText = (vi.mocked(sendTelegramMessage.handler).mock.calls[0]?.[0] as { text: string })
+			.text;
 		expect(sentText).not.toContain(fakeKey);
 	});
 
