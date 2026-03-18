@@ -1,0 +1,338 @@
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { handleMcpRequest } from "../../src/handlers/mcp-server";
+import { TOOL_REGISTRY, registerTool } from "../../src/tools/registry";
+import type { Env } from "../../src/types";
+
+// Mock credential filter and confirmation gate
+vi.mock("../../src/security/credential-filter", () => ({
+	filterCredentials: vi.fn((text: string) => text),
+}));
+
+vi.mock("../../src/security/confirmation-gate", () => ({
+	requestConfirmation: vi.fn().mockResolvedValue({
+		status: "pending",
+		confirmationId: "conf-test-001",
+	}),
+}));
+
+import { requestConfirmation } from "../../src/security/confirmation-gate";
+import { filterCredentials } from "../../src/security/credential-filter";
+
+// Mock D1 DB
+const mockDbRun = vi.fn().mockResolvedValue({});
+const mockDbPrepare = vi.fn().mockReturnValue({
+	bind: vi.fn().mockReturnValue({
+		run: mockDbRun,
+	}),
+});
+
+const testEnv = {
+	SANDBOX_AUTH_TOKEN: "valid-sandbox-token",
+	DB: { prepare: mockDbPrepare },
+	TELEGRAM_BOT_TOKEN: "123:test",
+	TELEGRAM_CHAT_ID: "456",
+} as unknown as Env;
+
+// Echo tool (non-sensitive)
+const echoToolSchema = z.object({ message: z.string() });
+const echoHandler = vi.fn().mockImplementation(async (args: unknown) => ({
+	content: `echo: ${(args as { message: string }).message}`,
+}));
+
+// Sensitive tool (requires HITL)
+const sendEmailSchema = z.object({
+	to: z.string(),
+	subject: z.string(),
+	body: z.string(),
+});
+const sendEmailHandler = vi.fn().mockResolvedValue({ content: "email sent" });
+
+function createTestApp() {
+	const app = new Hono<{ Bindings: Env }>();
+	app.post("/api/mcp", handleMcpRequest);
+	return app;
+}
+
+function mcpRequest(
+	method: string,
+	params?: Record<string, unknown>,
+	token = "valid-sandbox-token",
+): Request {
+	return new Request("http://localhost/api/mcp", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${token}`,
+		},
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			id: 1,
+			method,
+			params,
+		}),
+	});
+}
+
+describe("MCP Server Handler", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		// Reset and re-populate registry before each test
+		TOOL_REGISTRY.clear();
+
+		registerTool({
+			name: "echo",
+			description: "Echo the input message",
+			inputSchema: echoToolSchema,
+			handler: echoHandler,
+			requiresHitl: false,
+			service: "test",
+		});
+
+		registerTool({
+			name: "send_email",
+			description: "Send an email (sensitive)",
+			inputSchema: sendEmailSchema,
+			handler: sendEmailHandler,
+			requiresHitl: true,
+			service: "gmail",
+		});
+
+		// Re-apply mock (clearAllMocks resets implementations)
+		(filterCredentials as ReturnType<typeof vi.fn>).mockImplementation((text: string) => text);
+		(requestConfirmation as ReturnType<typeof vi.fn>).mockResolvedValue({
+			status: "pending",
+			confirmationId: "conf-test-001",
+		});
+		echoHandler.mockImplementation(async (args: unknown) => ({
+			content: `echo: ${(args as { message: string }).message}`,
+		}));
+		sendEmailHandler.mockResolvedValue({ content: "email sent" });
+		mockDbRun.mockResolvedValue({});
+		mockDbPrepare.mockReturnValue({
+			bind: vi.fn().mockReturnValue({ run: mockDbRun }),
+		});
+	});
+
+	// --- tools/call ---
+
+	it("executes a valid tools/call and returns JSON-RPC 2.0 response", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "hello" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.id).toBe(1);
+		expect(json.result).toMatchObject({ content: "echo: hello" });
+	});
+
+	it("applies credential filter to tool response (Invariant #1)", async () => {
+		const app = createTestApp();
+		const credentialText = "sk-abcdefghijklmnopqrstuvwxyz0123456789";
+		echoHandler.mockResolvedValueOnce({ content: credentialText });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "cred" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const body = await res.text();
+		// The real credential filter should redact the sk- key
+		expect(body).not.toMatch(/sk-[a-zA-Z0-9]{20,}/);
+		expect(body).toContain("[REDACTED]");
+	});
+
+	it("writes audit log entry for every tool call (Invariant #2)", async () => {
+		const app = createTestApp();
+		await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "audit-me" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(mockDbPrepare).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO audit_log"));
+		const bindCall = mockDbPrepare.mock.results[0]?.value.bind;
+		expect(bindCall).toHaveBeenCalledWith(
+			expect.any(String), // request_id
+			"mcp_tool_call",
+			"sandbox",
+			expect.stringContaining("echo"),
+			expect.any(String), // created_at
+		);
+	});
+
+	it("returns 404 JSON-RPC error for unknown tool name", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "nonexistent_tool", arguments: {} }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(404);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.error).toMatchObject({ code: -32602 });
+		expect((json.error as { message: string }).message).toContain("Unknown tool");
+	});
+
+	it("returns 400 JSON-RPC error for invalid tool arguments", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			// 'echo' requires 'message: string', pass a number instead
+			mcpRequest("tools/call", { name: "echo", arguments: { message: 42 } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(400);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.error).toMatchObject({ code: -32602, message: "Invalid tool arguments" });
+	});
+
+	it("gates sensitive tools behind HITL confirmation (Invariant #3)", async () => {
+		const app = createTestApp();
+
+		// Mock fetch for Telegram sendMessage call from confirmation gate
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
+
+		const res = await app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		globalThis.fetch = originalFetch;
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as Record<string, unknown>;
+		expect(result.status).toBe("pending_confirmation");
+		expect(result.confirmation_id).toBeTruthy();
+		// Tool handler must NOT have been called
+		expect(sendEmailHandler).not.toHaveBeenCalled();
+	});
+
+	it("executes non-sensitive tools without HITL gate", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "no hitl" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.result).not.toHaveProperty("status", "pending_confirmation");
+		expect(requestConfirmation).not.toHaveBeenCalled();
+	});
+
+	it("returns 400 for missing tool name in tools/call", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("tools/call", { arguments: { query: "test" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(400);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.error).toMatchObject({ code: -32602, message: "Missing tool name" });
+	});
+
+	// --- tools/list ---
+
+	it("returns available tools for tools/list method", async () => {
+		const app = createTestApp();
+		const res = await app.request(mcpRequest("tools/list"), undefined, testEnv);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as {
+			jsonrpc: string;
+			id: number;
+			result: { tools: unknown[] };
+		};
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.id).toBe(1);
+		expect(Array.isArray(json.result.tools)).toBe(true);
+		expect(json.result.tools).toHaveLength(2);
+	});
+
+	it("tools/list includes tool name and description", async () => {
+		const app = createTestApp();
+		const res = await app.request(mcpRequest("tools/list"), undefined, testEnv);
+		const json = (await res.json()) as {
+			result: { tools: Array<{ name: string; description: string }> };
+		};
+		const toolNames = json.result.tools.map((t) => t.name);
+		expect(toolNames).toContain("echo");
+		expect(toolNames).toContain("send_email");
+	});
+
+	// --- unknown method ---
+
+	it("returns 404 JSON-RPC error for unknown method", async () => {
+		const app = createTestApp();
+		const res = await app.request(mcpRequest("tools/unknown"), undefined, testEnv);
+
+		expect(res.status).toBe(404);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.error).toMatchObject({ code: -32601, message: "Method not found" });
+	});
+
+	// --- malformed request ---
+
+	it("returns 400 for malformed JSON-RPC request (missing jsonrpc field)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({ not: "valid mcp" }),
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(400);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.id).toBeNull();
+		expect(json.error).toMatchObject({ code: -32600 });
+	});
+
+	it("returns 400 for non-JSON body", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: "not json at all",
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(400);
+	});
+});

@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sendTelegramMessage } from "../../src/tools/telegram";
+
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+const mockEnv = {
+	TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
+	TELEGRAM_CHAT_ID: "12345",
+};
+
+describe("Telegram Tools", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("sends message to correct Telegram chat", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ ok: true, result: { message_id: 42 } }),
+		});
+
+		await sendTelegramMessage.handler({ text: "Hello from agent" }, mockEnv);
+
+		expect(mockFetch).toHaveBeenCalledWith(
+			expect.stringContaining("api.telegram.org/bot123456:ABC-DEF-test/sendMessage"),
+			expect.objectContaining({
+				method: "POST",
+				body: expect.stringContaining("12345"),
+			}),
+		);
+	});
+
+	it("validates text is non-empty", async () => {
+		await expect(sendTelegramMessage.handler({ text: "" }, mockEnv)).rejects.toThrow();
+	});
+
+	it("is NOT marked as requiring HITL", () => {
+		expect(sendTelegramMessage.requiresHitl).toBe(false);
+	});
+
+	it("defaults parse_mode to Markdown", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ ok: true, result: { message_id: 1 } }),
+		});
+
+		await sendTelegramMessage.handler({ text: "Hello" }, mockEnv);
+
+		const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body as string);
+		expect(body.parse_mode).toBe("Markdown");
+	});
+
+	it("respects custom parse_mode", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ ok: true, result: { message_id: 2 } }),
+		});
+
+		await sendTelegramMessage.handler({ text: "<b>Bold</b>", parseMode: "HTML" }, mockEnv);
+
+		const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body as string);
+		expect(body.parse_mode).toBe("HTML");
+	});
+
+	it("includes chat_id and text in body", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ ok: true, result: { message_id: 3 } }),
+		});
+
+		await sendTelegramMessage.handler({ text: "Agent report ready" }, mockEnv);
+
+		const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body as string);
+		expect(body.chat_id).toBe("12345");
+		expect(body.text).toBe("Agent report ready");
+	});
+
+	it("returns content field with JSON string", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ ok: true, result: { message_id: 99 } }),
+		});
+
+		const result = await sendTelegramMessage.handler({ text: "Test" }, mockEnv);
+		expect(result).toHaveProperty("content");
+		const parsed = JSON.parse(result.content);
+		expect(parsed.ok).toBe(true);
+	});
+
+	it("throws on Telegram API error", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: false,
+			status: 400,
+			statusText: "Bad Request",
+		});
+
+		await expect(sendTelegramMessage.handler({ text: "Hello" }, mockEnv)).rejects.toThrow(
+			"Telegram send failed: 400 Bad Request",
+		);
+	});
+});

@@ -9,8 +9,11 @@ export function filterCredentials(text: string): string {
 			try {
 				result = result.replace(factory.create(), REDACTED);
 			} catch (err) {
-				console.error(`Credential pattern "${factory.name}" failed:`, err);
-				// Continue with remaining patterns
+				console.error(
+					`SECURITY: Credential pattern "${factory.name}" failed — blocking entire text:`,
+					err,
+				);
+				return "[CREDENTIAL FILTER ERROR — TEXT BLOCKED]";
 			}
 		}
 		return result;
