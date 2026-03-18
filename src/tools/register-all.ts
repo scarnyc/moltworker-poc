@@ -2,6 +2,7 @@ import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
 import { braveSearchTool } from "./brave-search";
+import { delegateCodeTaskTool } from "./delegate-code-task";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import { getGranolaMeetingTool, listGranolaMeetingsTool } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
@@ -52,6 +53,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),
+
+	// Code Container (1 tool)
+	asToolDef(delegateCodeTaskTool, "code-container"),
 ];
 
 export function registerAllTools(): void {

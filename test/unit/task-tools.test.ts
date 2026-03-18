@@ -59,9 +59,7 @@ describe("Task MCP Tools", () => {
 		});
 
 		it("rejects id shorter than 32 chars", async () => {
-			await expect(
-				updateTaskTool.handler({ id: "short", text: "nope" }, env),
-			).rejects.toThrow();
+			await expect(updateTaskTool.handler({ id: "short", text: "nope" }, env)).rejects.toThrow();
 		});
 
 		it("updates task text", async () => {

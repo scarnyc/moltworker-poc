@@ -23,6 +23,10 @@ bucket_name = "moltworker-skills"
 binding = "R2_SESSIONS"
 bucket_name = "moltworker-sessions"
 
+[[r2_buckets]]
+binding = "R2_WORKSPACE"
+bucket_name = "moltworker-workspace"
+
 [[kv_namespaces]]
 binding = "KV"
 id = "local"

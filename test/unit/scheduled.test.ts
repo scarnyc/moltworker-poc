@@ -133,9 +133,7 @@ describe("handleScheduled", () => {
 		await handleScheduled(env, ctx);
 
 		const db = env.DB as unknown as ReturnType<typeof makeMockDb>;
-		expect(db.prepare).toHaveBeenCalledWith(
-			expect.stringContaining("INSERT INTO audit_log"),
-		);
+		expect(db.prepare).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO audit_log"));
 		// Verify the action is captured in the bound values
 		const bindCalls = db.prepare.mock.results.flatMap(
 			(r: { value: { bind: ReturnType<typeof vi.fn> } }) => r.value.bind.mock.calls,
@@ -280,9 +278,7 @@ describe("handleScheduled", () => {
 	it("sends Telegram failure notification when container spawn fails", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
-		vi.mocked(createProductivityContainer).mockRejectedValueOnce(
-			new Error("quota exceeded"),
-		);
+		vi.mocked(createProductivityContainer).mockRejectedValueOnce(new Error("quota exceeded"));
 
 		await handleScheduled(env, ctx);
 
