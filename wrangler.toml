@@ -1,0 +1,24 @@
+name = "moltworker"
+main = "src/worker.ts"
+compatibility_date = "2026-03-15"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["30 11 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "moltworker-db"
+database_id = "local"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "moltworker-storage"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "local"
+
+[vars]
+ENVIRONMENT = "development"
+TELEGRAM_CHAT_ID = ""
