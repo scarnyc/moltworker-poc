@@ -12,7 +12,7 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 |------|-----|-------|--------|
 | 1 | #1 | 66 | Merged |
 | 2 | #2 | 174 | Merged |
-| 3 | #3 | 283 | Merged |
+| 3 | #3 | 285 | Merged |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -152,14 +152,14 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 
 ---
 
-## Key Design Decisions (Pending)
+## Design Decisions (Resolved)
 
-These need resolution during implementation:
-
-3. **Audit storage** — R2 (append-only objects) vs D1 (SQL queries) vs hybrid
-4. **Credential management** — Workers Secrets for API keys, or a KV-based vault with encryption
-6. **Skill bundle format** — R2 storage + Sandbox mount path conventions
-7. **Which Sentinel invariants simplify on CF** — e.g., Ed25519 signing may be unnecessary if R2 provides immutability guarantees
+| Decision | Resolution |
+|----------|-----------|
+| Audit storage | D1 (`audit_log` table with `prev_hash`/`entry_hash` columns for hash chain) |
+| Credential management | Workers Secrets (13 secrets via `wrangler secret put`) |
+| Skill bundle format | R2 bucket `moltworker-skills/` mounted at `/root/skills/` |
+| Sentinel invariant simplification | Ed25519 dropped; SHA-256 hash chain columns in D1 schema |
 
 ---
 
