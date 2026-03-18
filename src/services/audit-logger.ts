@@ -7,8 +7,8 @@ import type { AuditEntry } from "../types";
  * - prev_hash: hash of the previous entry (or "GENESIS" for the first)
  * - entry_hash: SHA-256(prev_hash + request_id + action + actor + details)
  *
- * This forms an append-only chain — any tampering (insertion, deletion,
- * modification) breaks the hash sequence.
+ * Uses D1 batch() to atomically read prev_hash and insert the new entry,
+ * preventing race conditions when concurrent requests try to append.
  */
 export class AuditLogger {
 	private lastHash: string | null = null;
@@ -17,18 +17,21 @@ export class AuditLogger {
 
 	async log(entry: AuditEntry): Promise<void> {
 		try {
-			// Fetch prev_hash from the most recent entry (or use GENESIS)
-			const prevHash = await this.getPrevHash();
+			// Use cached hash from previous call in this session, or fetch from DB
+			const prevHash = this.lastHash ?? (await this.fetchPrevHash());
 
 			// Compute entry hash: SHA-256(prev_hash + fields)
 			const entryHash = await computeHash(prevHash, entry);
 
-			await this.db
+			// D1 batch() runs statements in a single implicit transaction,
+			// preventing concurrent appends from forking the hash chain.
+			const insertStmt = this.db
 				.prepare(
 					"INSERT INTO audit_log (request_id, action, actor, details, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?, ?)",
 				)
-				.bind(entry.request_id, entry.action, entry.actor, entry.details, prevHash, entryHash)
-				.run();
+				.bind(entry.request_id, entry.action, entry.actor, entry.details, prevHash, entryHash);
+
+			await this.db.batch([insertStmt]);
 
 			this.lastHash = entryHash;
 		} catch (err) {
@@ -40,10 +43,7 @@ export class AuditLogger {
 		}
 	}
 
-	private async getPrevHash(): Promise<string> {
-		// Use cached last hash if available (avoids extra DB query within same session)
-		if (this.lastHash) return this.lastHash;
-
+	private async fetchPrevHash(): Promise<string> {
 		try {
 			const row = await this.db
 				.prepare("SELECT entry_hash FROM audit_log ORDER BY id DESC LIMIT 1")

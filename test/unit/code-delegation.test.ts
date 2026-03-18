@@ -10,8 +10,11 @@ import type { Env } from "../../src/types";
 function makeD1Mock() {
 	const runFn = vi.fn().mockResolvedValue({ success: true });
 	const bindFn = vi.fn().mockReturnValue({ run: runFn });
-	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn });
-	return { prepare: prepareFn, _runFn: runFn, _bindFn: bindFn };
+	const prepareFn = vi
+		.fn()
+		.mockReturnValue({ bind: bindFn, first: vi.fn().mockResolvedValue(null) });
+	const batchFn = vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]);
+	return { prepare: prepareFn, batch: batchFn, _runFn: runFn, _bindFn: bindFn };
 }
 
 function makeR2Mock(

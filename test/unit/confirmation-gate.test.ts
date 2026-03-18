@@ -10,7 +10,9 @@ const mockDb = {
 			run: vi.fn().mockResolvedValue({}),
 			first: vi.fn().mockResolvedValue(null),
 		}),
+		first: vi.fn().mockResolvedValue(null),
 	}),
+	batch: vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]),
 };
 
 const mockEnv = {

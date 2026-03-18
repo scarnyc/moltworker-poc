@@ -63,19 +63,23 @@ function makeDb() {
 				run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
 				first: vi.fn().mockResolvedValue(null),
 			}),
+			first: vi.fn().mockResolvedValue(null),
 		}),
+		batch: vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]),
 	};
 }
 
 function mockD1Exec(env: ReturnType<typeof createMockEnv>) {
-	const spy = vi.fn().mockResolvedValue({ meta: { changes: 1 } });
-	(
-		env.DB as unknown as {
-			prepare: ReturnType<typeof vi.fn>;
-		}
-	).prepare = vi.fn().mockReturnValue({
-		bind: vi.fn().mockReturnValue({ run: spy }),
+	const spy = vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]);
+	const db = env.DB as unknown as {
+		prepare: ReturnType<typeof vi.fn>;
+		batch: ReturnType<typeof vi.fn>;
+	};
+	db.prepare = vi.fn().mockReturnValue({
+		bind: vi.fn().mockReturnValue({ run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }) }),
+		first: vi.fn().mockResolvedValue(null),
 	});
+	db.batch = spy;
 	return spy;
 }
 

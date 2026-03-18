@@ -92,9 +92,44 @@ interface ChatCompletionResponse {
 const DEFAULT_MAX_ITERATIONS = 15;
 const DEFAULT_MODEL = "gpt-4.5-preview";
 
+/** Rough chars-per-token ratio for estimating context usage */
+const CHARS_PER_TOKEN = 4;
+/** When context exceeds this estimated token count, trim older messages */
+const CONTEXT_TRIM_THRESHOLD = 80_000;
+
 /** Applies both credential filtering (Invariant #1) and PII scrubbing (Invariant #10) */
 function sanitize(text: string): string {
 	return scrubPii(filterCredentials(text));
+}
+
+/** Estimate token count for a messages array */
+function estimateTokens(messages: AgentMessage[]): number {
+	let chars = 0;
+	for (const m of messages) {
+		chars += m.content.length + (m.name?.length ?? 0) + m.role.length;
+	}
+	return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
+/**
+ * Trim conversation history when approaching context limits.
+ * Keeps system message and last N messages, replaces middle with summary.
+ */
+function trimMessages(messages: AgentMessage[]): AgentMessage[] {
+	if (messages.length <= 4) return messages;
+
+	// System message is always first — guaranteed by runAgentLoop initialization
+	const system = messages[0] as AgentMessage;
+	// Keep last 4 messages (2 iterations worth of context)
+	const recent = messages.slice(-4);
+	const trimmedCount = messages.length - 5; // exclude system + recent 4
+
+	const summary: AgentMessage = {
+		role: "user",
+		content: `[Context trimmed: ${trimmedCount} earlier messages summarized to save tokens. Continue from the most recent results.]`,
+	};
+
+	return [system, summary, ...recent];
 }
 
 // Regex patterns for parsing model responses
@@ -162,6 +197,18 @@ export async function runAgentLoop(
 	let lastAssistantText = "";
 
 	for (let i = 0; i < maxIterations; i++) {
+		// 0. Trim conversation if approaching context limit
+		const tokens = estimateTokens(messages);
+		if (tokens > CONTEXT_TRIM_THRESHOLD) {
+			const before = messages.length;
+			const trimmed = trimMessages(messages);
+			messages.length = 0;
+			messages.push(...trimmed);
+			console.log(
+				`[${sessionId}] Context trimmed: ${before} → ${messages.length} messages (est. ${tokens} tokens)`,
+			);
+		}
+
 		// 1. Call the model
 		let assistantText: string;
 		try {
@@ -304,12 +351,15 @@ function parseModelAction(text: string): ModelAction {
 }
 
 function extractToolCall(text: string): ToolCall | null {
-	// Extract JSON from code block
-	const jsonMatch = text.match(/```(?:json)?\s*\n?\s*(\{[\s\S]*?\})\s*\n?```/);
+	// Extract everything between code block delimiters — greedy match handles nested JSON
+	const jsonMatch = text.match(/```(?:json)?\s*\n([\s\S]*?)\n```/);
 	if (!jsonMatch?.[1]) return null;
 
+	const candidate = jsonMatch[1].trim();
+	if (!candidate.startsWith("{")) return null;
+
 	try {
-		const parsed = JSON.parse(jsonMatch[1]) as { tool?: string; args?: Record<string, unknown> };
+		const parsed = JSON.parse(candidate) as { tool?: string; args?: Record<string, unknown> };
 		if (typeof parsed.tool === "string") {
 			return { tool: parsed.tool, args: parsed.args ?? {} };
 		}

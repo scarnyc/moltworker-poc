@@ -72,7 +72,9 @@ function makeMockDb() {
 				run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
 				first: vi.fn().mockResolvedValue(null),
 			}),
+			first: vi.fn().mockResolvedValue(null),
 		}),
+		batch: vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]),
 	};
 }
 
