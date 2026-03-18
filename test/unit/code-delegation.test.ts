@@ -147,7 +147,7 @@ describe("handleCodeDelegation", () => {
 		);
 
 		expect(spawnFn).toHaveBeenCalledOnce();
-		expect(["running", "completed", "push_denied"]).toContain(result.status);
+		expect(result.status).toBe("completed");
 	});
 
 	it("returns status=running when confirmation is pending", async () => {

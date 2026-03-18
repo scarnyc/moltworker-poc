@@ -257,6 +257,26 @@ describe("handleTelegramDelegation", () => {
 		}
 	});
 
+	it("blocks context write to R2 when user message contains a credential pattern (Invariant #5)", async () => {
+		// User message contains a real credential pattern — openai_anthropic_key: sk-[a-zA-Z0-9]{32,}
+		const credentialInMessage = `my key is sk-${"a".repeat(32)}`;
+		const r2 = createMockR2();
+		const putSpy = vi.fn().mockResolvedValue(undefined);
+		(r2 as unknown as { put: typeof putSpy }).put = putSpy;
+
+		const env = createMockEnv(r2 as unknown as ReturnType<typeof createMockR2>);
+
+		await handleTelegramDelegation(env, {
+			chatId: "12345",
+			messageText: credentialInMessage,
+			messageId: 200,
+		});
+
+		// context.json must NOT be written when a credential is present in the message
+		const contextPut = putSpy.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
+		expect(contextPut).toBeUndefined();
+	});
+
 	it("audit-logs every delegation request (Invariant #2)", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);

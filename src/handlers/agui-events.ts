@@ -82,7 +82,14 @@ export async function handleAguiEvents(c: Context<{ Bindings: Env }>): Promise<R
 					const obj = await env.R2.get(key);
 
 					if (obj !== null) {
-						const event = JSON.parse(await obj.text()) as AguiEvent;
+						let event: AguiEvent;
+						try {
+							event = JSON.parse(await obj.text()) as AguiEvent;
+						} catch {
+							console.error(`[agui-events] Malformed event JSON at seq ${seqNum} for run ${runId}`);
+							seqNum++;
+							continue;
+						}
 						await writeEvent(event);
 						seqNum++;
 
@@ -105,15 +112,22 @@ export async function handleAguiEvents(c: Context<{ Bindings: Env }>): Promise<R
 				});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "Unknown error";
-				await writeEvent({
-					type: "RUN_ERROR",
-					timestamp: new Date().toISOString(),
-					runId,
-					// Credential-filter the error message before emitting
-					error: filterCredentials(message),
-				});
+				try {
+					await writeEvent({
+						type: "RUN_ERROR",
+						timestamp: new Date().toISOString(),
+						runId,
+						error: filterCredentials(message),
+					});
+				} catch {
+					console.error(`[agui-events] Failed to write error event for run ${runId}`);
+				}
 			} finally {
-				await writer.close();
+				try {
+					await writer.close();
+				} catch {
+					// Client already disconnected
+				}
 			}
 		})(),
 	);

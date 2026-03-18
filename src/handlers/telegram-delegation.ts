@@ -113,11 +113,7 @@ export async function handleTelegramDelegation(
 
 		// 3. Spawn Productivity Container (fire-and-forget)
 		//    Container will run the agent loop and write result to response.md
-		const workerUrl =
-			env.WORKER_URL ??
-			(env.ENVIRONMENT === "production"
-				? "https://moltworker.your-domain.workers.dev"
-				: "http://localhost:8787");
+		const workerUrl = env.WORKER_URL ?? "http://localhost:8787";
 
 		const containerEnv: Record<string, string> = {
 			OPENAI_BASE_URL: `${workerUrl}/api/sandbox/llm`,

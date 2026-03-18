@@ -1,6 +1,76 @@
-import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
 import { formatSseEvent } from "../../src/agui/event-types";
 import type { AguiEvent } from "../../src/agui/event-types";
+import { handleAguiEvents } from "../../src/handlers/agui-events";
+import { sandboxAuth } from "../../src/security/sandbox-auth";
+import type { Env } from "../../src/types";
+
+// ---------------------------------------------------------------------------
+// Test app factory — mirrors the worker.ts route setup
+// ---------------------------------------------------------------------------
+
+function makeDb() {
+	return {
+		prepare: vi.fn().mockReturnValue({
+			bind: vi.fn().mockReturnValue({
+				run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
+				first: vi.fn().mockResolvedValue(null),
+			}),
+		}),
+	};
+}
+
+function makeR2(overrides: Partial<{ get: ReturnType<typeof vi.fn> }> = {}) {
+	return {
+		get: vi.fn().mockResolvedValue(null),
+		put: vi.fn().mockResolvedValue(undefined),
+		...overrides,
+	};
+}
+
+function createTestApp(envOverrides: Partial<Env> = {}) {
+	const app = new Hono<{ Bindings: Env }>();
+	app.post("/api/agui/events", sandboxAuth(), handleAguiEvents);
+	return { app, env: makeTestEnv(envOverrides) };
+}
+
+function makeTestEnv(overrides: Partial<Env> = {}): Env {
+	return {
+		DB: makeDb() as unknown as D1Database,
+		KV: {} as KVNamespace,
+		R2: makeR2() as unknown as R2Bucket,
+		R2_SKILLS: {} as R2Bucket,
+		R2_SESSIONS: {} as R2Bucket,
+		CONTAINERS: {},
+		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
+		OPENAI_API_KEY: "sk-test",
+		ATLASSIAN_API_TOKEN: "test-atlassian",
+		ATLASSIAN_EMAIL: "test@example.com",
+		ATLASSIAN_DOMAIN: "test.atlassian.net",
+		GOOGLE_CLIENT_ID: "test-client-id",
+		GOOGLE_CLIENT_SECRET: "test-client-secret",
+		GOOGLE_FULL_SCOPE_REFRESH_TOKEN: "test-full-refresh",
+		GOOGLE_REFRESH_TOKEN_READONLY: "test-readonly-refresh",
+		GRANOLA_API_KEY: "test-granola-key",
+		TELEGRAM_BOT_TOKEN: "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi",
+		TELEGRAM_CHAT_ID: "12345",
+		BRAVE_SEARCH_KEY: "test-brave-key",
+		CODE_DEPLOY_KEY: "test-deploy-key",
+		ENVIRONMENT: "development",
+		AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/account/gateway",
+		...overrides,
+	} as Env;
+}
+
+/** Fake ExecutionContext for Hono's c.executionCtx — captures waitUntil promises. */
+function makeExecCtx() {
+	return { waitUntil: vi.fn(), passThroughOnException: vi.fn() };
+}
+
+function makeAuthHeader(token = "test-sandbox-token") {
+	return { Authorization: `Bearer ${token}` };
+}
 
 describe("AG-UI Event Types", () => {
 	it("formats SSE event correctly", () => {
@@ -156,5 +226,155 @@ describe("AG-UI Event Types", () => {
 		// Strip "data: " prefix and trailing \n\n
 		const jsonStr = formatted.replace(/^data: /, "").trim();
 		expect(() => JSON.parse(jsonStr)).not.toThrow();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Handler behavioral tests — POST /api/agui/events
+// ---------------------------------------------------------------------------
+
+describe("handleAguiEvents handler", () => {
+	it("returns 400 when threadId is missing", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?runId=run-123", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string };
+		expect(body.error).toMatch(/threadId/i);
+	});
+
+	it("returns 400 when runId is missing", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string };
+		expect(body.error).toMatch(/runId/i);
+	});
+
+	it("returns 400 when both threadId and runId are missing", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.status).toBe(400);
+	});
+
+	it("returns 200 with text/event-stream content-type for valid request", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456&runId=run-123", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Content-Type")).toBe("text/event-stream");
+	});
+
+	it("includes Cache-Control: no-cache header on valid SSE response", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456&runId=run-123", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.headers.get("Cache-Control")).toBe("no-cache");
+	});
+
+	it("reflects X-Request-Id from client or generates one when absent", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456&runId=run-123", {
+				method: "POST",
+				headers: { ...makeAuthHeader(), "X-Request-Id": "client-req-id-999" },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.headers.get("X-Request-Id")).toBe("client-req-id-999");
+	});
+
+	it("generates X-Request-Id when client does not supply one", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456&runId=run-123", {
+				method: "POST",
+				headers: { ...makeAuthHeader() },
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		const requestId = res.headers.get("X-Request-Id");
+		expect(requestId).toBeTruthy();
+		// Should be a UUID-shaped string
+		expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+	});
+
+	it("returns 401 without a valid sandbox auth token", async () => {
+		const { app, env } = createTestApp();
+		const execCtx = makeExecCtx();
+
+		const res = await app.request(
+			new Request("http://localhost/api/agui/events?threadId=thread-456&runId=run-123", {
+				method: "POST",
+				// No Authorization header
+			}),
+			undefined,
+			env,
+			execCtx,
+		);
+
+		expect(res.status).toBe(401);
 	});
 });
