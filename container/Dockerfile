@@ -1,20 +1,23 @@
-FROM node:20-alpine
+FROM node:24-bookworm
 
 # System dependencies
-RUN apk add --no-cache python3 py3-pip bash curl
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip bash curl \
+    && rm -rf /var/lib/apt/lists/*
 
-# OpenClaw (agent CLI) — runs the agent loop with GPT 4.5
+# OpenClaw (agent CLI) — runs the agent loop
 RUN npm install -g openclaw
 
 # Google Workspace CLI (read-only Google operations via bash)
 RUN npm install -g @googleworkspace/cli
 
-# Playwright CLI (token-efficient browser automation for web research)
-RUN npm install -g @anthropic-ai/playwright-cli
+# OpenClaw environment
+ENV OPENCLAW_HOME=/root/.openclaw
+ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw: MCP -> Worker, LLM -> AI Gateway
 RUN mkdir -p /root/.openclaw
-COPY config/.openclaw/settings.json /root/.openclaw/settings.json
+COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
 # Entrypoint validates env and starts OpenClaw
 COPY entrypoint.sh /root/entrypoint.sh

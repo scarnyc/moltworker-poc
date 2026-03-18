@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	type ContainerEnv,
 	type ContainerInstance,
-	createProductivityContainer,
-} from "../../src/container/productivity-container";
+	type OpenClawContainerEnv,
+	createOpenClawContainer,
+} from "../../src/container/openclaw-container";
 
 // Mock the Containers API since it's not available in test
 const mockContainer: ContainerInstance = {
@@ -19,9 +19,9 @@ const mockContainersBinding = {
 	list: vi.fn().mockResolvedValue([mockContainer]),
 };
 
-function makeEnv(overrides: Partial<ContainerEnv> = {}): ContainerEnv {
+function makeEnv(overrides: Partial<OpenClawContainerEnv> = {}): OpenClawContainerEnv {
 	return {
-		CONTAINERS: mockContainersBinding as unknown as ContainerEnv["CONTAINERS"],
+		CONTAINERS: mockContainersBinding as unknown as OpenClawContainerEnv["CONTAINERS"],
 		R2_SKILLS: {} as R2Bucket,
 		R2_SESSIONS: {} as R2Bucket,
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
@@ -34,27 +34,28 @@ function makeEnv(overrides: Partial<ContainerEnv> = {}): ContainerEnv {
 	};
 }
 
-describe("ProductivityContainer", () => {
+describe("OpenClawContainer", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
 
-	describe("createProductivityContainer", () => {
+	describe("createOpenClawContainer", () => {
 		it("creates container with correct image and env vars", async () => {
 			const env = makeEnv();
-			const container = await createProductivityContainer(env, {
+			const container = await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.fresh-token",
 			});
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
-					image: "moltworker-productivity:latest",
+					image: "moltworker-openclaw:latest",
 					env: expect.objectContaining({
 						OPENAI_BASE_URL: expect.stringContaining("/api/sandbox/llm"),
 						MCP_SERVER_URL: expect.stringContaining("/api/mcp"),
 						SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.fresh-token",
+						OPENAI_API_KEY: "placeholder",
 					}),
 				}),
 			);
@@ -64,7 +65,7 @@ describe("ProductivityContainer", () => {
 
 		it("sets enableInternet to false — container is offline, all egress through Worker proxy", async () => {
 			const env = makeEnv();
-			await createProductivityContainer(env, {
+			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.token",
 			});
@@ -78,7 +79,7 @@ describe("ProductivityContainer", () => {
 
 		it("sets defaultSleepAfter to 10 minutes", async () => {
 			const env = makeEnv();
-			await createProductivityContainer(env, {
+			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.token",
 			});
@@ -92,7 +93,7 @@ describe("ProductivityContainer", () => {
 
 		it("mounts R2 skills bucket at /root/skills", async () => {
 			const env = makeEnv();
-			await createProductivityContainer(env, {
+			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.token",
 			});
@@ -111,7 +112,7 @@ describe("ProductivityContainer", () => {
 
 		it("mounts R2 sessions bucket at /root/.sessions", async () => {
 			const env = makeEnv();
-			await createProductivityContainer(env, {
+			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.token",
 			});
@@ -129,9 +130,11 @@ describe("ProductivityContainer", () => {
 		});
 
 		it("throws if CONTAINERS binding is missing", async () => {
-			const env = makeEnv({ CONTAINERS: null as unknown as ContainerEnv["CONTAINERS"] });
+			const env = makeEnv({
+				CONTAINERS: null as unknown as OpenClawContainerEnv["CONTAINERS"],
+			});
 			await expect(
-				createProductivityContainer(env, {
+				createOpenClawContainer(env, {
 					sessionId: "sess-001",
 					googleReadOnlyToken: "ya29.token",
 				}),
@@ -142,16 +145,28 @@ describe("ProductivityContainer", () => {
 			mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
 			const env = makeEnv();
 			await expect(
-				createProductivityContainer(env, {
+				createOpenClawContainer(env, {
 					sessionId: "sess-001",
 					googleReadOnlyToken: "ya29.token",
 				}),
-			).rejects.toThrow("Failed to spawn productivity container: quota exceeded");
+			).rejects.toThrow("Failed to spawn OpenClaw container: quota exceeded");
+		});
+
+		it("sets OPENAI_API_KEY to placeholder — real key injected by Worker LLM proxy", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, {
+				sessionId: "sess-001",
+				googleReadOnlyToken: "ya29.token",
+			});
+
+			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
+			const containerEnv = createCall.env as Record<string, string>;
+			expect(containerEnv.OPENAI_API_KEY).toBe("placeholder");
 		});
 
 		it("never exposes long-lived secrets to container", async () => {
 			const env = makeEnv();
-			await createProductivityContainer(env, {
+			await createOpenClawContainer(env, {
 				sessionId: "sess-001",
 				googleReadOnlyToken: "ya29.token",
 			});
@@ -160,7 +175,6 @@ describe("ProductivityContainer", () => {
 			const containerEnv = createCall.env as Record<string, string>;
 
 			// These secrets must NEVER appear in container env
-			expect(containerEnv).not.toHaveProperty("OPENAI_API_KEY");
 			expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");
 			expect(containerEnv).not.toHaveProperty("GRANOLA_API_KEY");
 			expect(containerEnv).not.toHaveProperty("BRAVE_SEARCH_KEY");
@@ -168,7 +182,10 @@ describe("ProductivityContainer", () => {
 			expect(containerEnv).not.toHaveProperty("TELEGRAM_BOT_TOKEN");
 			expect(containerEnv).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
 
-			// Only these env vars should be present
+			// OPENAI_API_KEY is present but only as "placeholder"
+			expect(containerEnv.OPENAI_API_KEY).toBe("placeholder");
+
+			// No real key patterns should be present
 			const envString = JSON.stringify(containerEnv);
 			expect(envString).not.toContain("sk-");
 			expect(envString).not.toContain("ATATT");

@@ -6,20 +6,36 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 2. **Cloudflare moltworker** — Entrypoint Worker + Sandbox container + AI Gateway + R2 persistence + Zero Trust Access. Source: [blog](https://blog.cloudflare.com/moltworker-self-hosted-ai-agent/) | [repo](https://github.com/cloudflare/moltworker)
 3. **OpenAI Equip** — Responses API agent loop, container isolation, sidecar egress proxy with placeholder secrets, skill registry/bundle/runtime pattern. Source: `openai_blog/` screenshots
 
-## Status: Waves 1-3 Plans Written — Ready to Implement
+## Status: Waves 1-3 Complete — Ready to Deploy
 
-| Wave | Plan | Tasks | Focus |
-|------|------|-------|-------|
-| 1 | `docs/superpowers/plans/2026-03-17-wave1-foundation.md` | 9 | Security primitives, middleware, D1 schema, health endpoint |
-| 2 | `docs/superpowers/plans/2026-03-17-wave2-agent-loop.md` | 10 | MCP server, tool impls, LLM proxy, HITL, containers |
-| 3 | `docs/superpowers/plans/2026-03-17-wave3-full-pipeline.md` | 7 | Scheduled briefing, Telegram delegation, code container, AG-UI |
+| Wave | PR | Tests | Status |
+|------|-----|-------|--------|
+| 1 | #1 | 66 | Merged |
+| 2 | #2 | 174 | Merged |
+| 3 | #3 | 283 | Merged |
 
-Meta-plan: `/Users/wills_mac_mini/.claude/plans/crispy-hatching-cook.md`
-Build/test/lint commands will be added as the project bootstraps (Wave 1, Task 1).
+GitHub: scarnyc/moltworker-poc
+
+### Build / Test / Lint
+```bash
+pnpm install          # Install dependencies
+pnpm test             # Vitest (285 tests, @cloudflare/vitest-pool-workers)
+pnpm typecheck        # tsc --noEmit
+pnpm lint             # biome check .
+pnpm format           # biome format --write .
+pnpm dev              # wrangler dev (local)
+pnpm deploy           # wrangler deploy (production)
+```
+
+### Testing Gotchas
+- `vi.mock` does NOT work in `@cloudflare/vitest-pool-workers` — use dependency injection instead
+- Hono `app.request(input, requestInit, env, executionCtx)` — env is 3rd arg, not 2nd
+- Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
+- `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 
 ---
 
-## Intended Architecture
+## Architecture
 
 ### Cloudflare Moltworker Stack
 
