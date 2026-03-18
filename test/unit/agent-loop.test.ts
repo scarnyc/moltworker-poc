@@ -26,8 +26,12 @@ interface MockD1 extends D1Database {
 function mockD1(): MockD1 {
 	const runFn = vi.fn().mockResolvedValue({ meta: { changes: 1 } });
 	const bindFn = vi.fn().mockReturnValue({ run: runFn });
-	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn });
-	return { prepare: prepareFn, __bind: bindFn } as unknown as MockD1;
+	const prepareFn = vi.fn().mockReturnValue({
+		bind: bindFn,
+		first: vi.fn().mockResolvedValue(null),
+	});
+	const batchFn = vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]);
+	return { prepare: prepareFn, batch: batchFn, __bind: bindFn } as unknown as MockD1;
 }
 
 /** Extract all audit bind-call arg arrays from the shared D1 mock */

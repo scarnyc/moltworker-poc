@@ -15,7 +15,9 @@ function makeDb(firstResult: Record<string, unknown> | null = null) {
 				run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
 				first: vi.fn().mockResolvedValue(firstResult),
 			}),
+			first: vi.fn().mockResolvedValue(null),
 		}),
+		batch: vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]),
 	};
 }
 

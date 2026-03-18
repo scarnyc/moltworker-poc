@@ -21,7 +21,7 @@ GitHub: scarnyc/moltworker-poc
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (286 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (389 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .

@@ -23,13 +23,33 @@ type GoogleReadEnv = Pick<
 	"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_REFRESH_TOKEN_READONLY"
 >;
 
+/**
+ * Per-request token cache. Google OAuth tokens last 1 hour, so we cache
+ * within a single Worker invocation to avoid redundant refreshes when
+ * the agent loop calls multiple Google tools in sequence.
+ */
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
 async function getReadToken(env: GoogleReadEnv): Promise<string> {
+	if (cachedToken && Date.now() < cachedToken.expiresAt) {
+		return cachedToken.value;
+	}
 	const result = await refreshReadOnlyToken({
 		clientId: env.GOOGLE_CLIENT_ID,
 		clientSecret: env.GOOGLE_CLIENT_SECRET,
 		refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
 	});
+	// Cache with 5-minute safety margin
+	cachedToken = {
+		value: result.accessToken,
+		expiresAt: Date.now() + (result.expiresIn - 300) * 1000,
+	};
 	return result.accessToken;
+}
+
+/** Reset token cache — exposed for testing */
+export function resetTokenCache(): void {
+	cachedToken = null;
 }
 
 async function googleGet(url: string, token: string): Promise<unknown> {

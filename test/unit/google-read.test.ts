@@ -6,6 +6,7 @@ import {
 	calendarEventsTool,
 	driveListTool,
 	gmailListTool,
+	resetTokenCache,
 } from "../../src/tools/google-read";
 
 const mockFetch = vi.fn();
@@ -149,6 +150,7 @@ describe("Zod schemas", () => {
 describe("gmailListTool.handler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		resetTokenCache();
 	});
 
 	it("refreshes read-only token then calls Gmail list API", async () => {
@@ -371,6 +373,7 @@ describe("gmailListTool.handler", () => {
 describe("calendarEventsTool.handler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		resetTokenCache();
 	});
 
 	it("refreshes token then calls Calendar API", async () => {
@@ -540,6 +543,7 @@ describe("calendarEventsTool.handler", () => {
 describe("driveListTool.handler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		resetTokenCache();
 	});
 
 	it("refreshes token then calls Drive API", async () => {
