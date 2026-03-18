@@ -13,14 +13,9 @@ import type { Env } from "../types";
  * Security: Container never sees OPENAI_API_KEY. Worker injects at proxy time.
  */
 export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
-	// 1. Validate SANDBOX_AUTH_TOKEN
-	const authHeader = c.req.header("Authorization");
-	const token = authHeader?.replace("Bearer ", "");
-	if (!token || token !== c.env.SANDBOX_AUTH_TOKEN) {
-		return c.json({ error: "Unauthorized" }, 401);
-	}
+	// Auth validated by sandboxAuth() middleware in worker.ts — no duplicate check needed
 
-	// 2. Parse body — reject malformed JSON early
+	// 1. Parse body — reject malformed JSON early
 	let body: unknown;
 	try {
 		body = await c.req.json();

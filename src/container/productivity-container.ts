@@ -99,33 +99,42 @@ export async function createProductivityContainer(
 			? "https://moltworker.your-domain.workers.dev"
 			: "http://localhost:8787";
 
+	if (!env.CONTAINERS) {
+		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
+	}
+
 	const binding = env.CONTAINERS as unknown as ContainersBinding;
 
-	const container = await binding.create({
-		image: "moltworker-productivity:latest",
-		enableInternet: true,
-		defaultSleepAfter: "10m",
-		env: {
-			// LLM routing: OpenClaw -> Worker LLM proxy -> AI Gateway -> GPT 4.5
-			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
+	try {
+		const container = await binding.create({
+			image: "moltworker-productivity:latest",
+			enableInternet: false, // Security: container is offline by default. All egress through Worker proxy.
+			defaultSleepAfter: "10m",
+			env: {
+				// LLM routing: OpenClaw -> Worker LLM proxy -> AI Gateway -> GPT 4.5
+				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
 
-			// MCP: OpenClaw -> Worker MCP server (security boundary for tool calls)
-			MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
+				// MCP: OpenClaw -> Worker MCP server (security boundary for tool calls)
+				MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
 
-			// Auth: container authenticates to Worker on every request
-			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+				// Auth: container authenticates to Worker on every request
+				SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 
-			// Short-lived read-only Google token (expires in ~1 h)
-			GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
+				// Short-lived read-only Google token (expires in ~1 h)
+				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
 
-			// Session tracking for audit logs and loop-guard
-			SESSION_ID: params.sessionId,
-		},
-		mounts: [
-			{ bucket: env.R2_SKILLS, path: "/root/skills" },
-			{ bucket: env.R2_SESSIONS, path: "/root/.sessions" },
-		],
-	});
-
-	return container;
+				// Session tracking for audit logs and loop-guard
+				SESSION_ID: params.sessionId,
+			},
+			mounts: [
+				{ bucket: env.R2_SKILLS, path: "/root/skills" },
+				{ bucket: env.R2_SESSIONS, path: "/root/.sessions" },
+			],
+		});
+		return container;
+	} catch (err) {
+		const message = err instanceof Error ? err.message : "Unknown container error";
+		console.error(`Container spawn failed: ${message}`);
+		throw new Error(`Failed to spawn productivity container: ${message}`);
+	}
 }

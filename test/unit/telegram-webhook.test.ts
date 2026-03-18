@@ -25,6 +25,7 @@ function createTestApp(db: ReturnType<typeof makeDb>, chatId = "12345") {
 		DB: db,
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: chatId,
+		TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
 	} as unknown as Env;
 
 	return { app, mockEnv };
@@ -47,7 +48,10 @@ describe("Telegram Webhook Handler", () => {
 		const res = await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					callback_query: {
 						id: "cq-001",
@@ -77,7 +81,10 @@ describe("Telegram Webhook Handler", () => {
 		const res = await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					callback_query: {
 						id: "cq-002",
@@ -102,7 +109,10 @@ describe("Telegram Webhook Handler", () => {
 		const res = await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					callback_query: {
 						id: "cq-003",
@@ -128,7 +138,10 @@ describe("Telegram Webhook Handler", () => {
 		const res = await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					message: {
 						message_id: 1,
@@ -150,7 +163,10 @@ describe("Telegram Webhook Handler", () => {
 		const res = await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					callback_query: {
 						id: "cq-bad",
@@ -172,7 +188,10 @@ describe("Telegram Webhook Handler", () => {
 		await app.fetch(
 			new Request("http://localhost/api/telegram/webhook", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+				},
 				body: JSON.stringify({
 					callback_query: {
 						id: "cq-spinner",

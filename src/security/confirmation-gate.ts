@@ -6,7 +6,7 @@ export interface ConfirmationRequest {
 }
 
 export interface ConfirmationResult {
-	status: "pending" | "approved" | "denied" | "timeout";
+	status: "pending" | "approved" | "denied" | "timeout" | "expired";
 	confirmationId: string;
 }
 
@@ -28,20 +28,28 @@ export async function requestConfirmation(
 	const db = env.DB as D1Database;
 
 	// Insert pending confirmation in D1
-	await db
-		.prepare(
-			"INSERT INTO pending_confirmations (id, request_id, session_id, tool_name, tool_args, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		)
-		.bind(
-			confirmationId,
-			request.requestId,
-			request.sessionId,
-			request.toolName,
-			JSON.stringify(request.args),
-			"pending",
-			new Date().toISOString(),
-		)
-		.run();
+	try {
+		await db
+			.prepare(
+				"INSERT INTO pending_confirmations (id, request_id, session_id, tool_name, tool_args, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.bind(
+				confirmationId,
+				request.requestId,
+				request.sessionId,
+				request.toolName,
+				JSON.stringify(request.args),
+				"pending",
+				new Date().toISOString(),
+			)
+			.run();
+	} catch (err) {
+		console.error(
+			`HITL: Failed to create pending confirmation for tool="${request.toolName}"`,
+			err instanceof Error ? err.message : err,
+		);
+		throw new Error(`Confirmation system unavailable: ${err instanceof Error ? err.message : "D1 error"}`);
+	}
 
 	// Format the confirmation message
 	const argsDisplay = Object.entries(request.args)
@@ -54,7 +62,7 @@ export async function requestConfirmation(
 	const botToken = env.TELEGRAM_BOT_TOKEN as string;
 	const chatId = env.TELEGRAM_CHAT_ID as string;
 
-	await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+	const telegramRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
@@ -71,6 +79,13 @@ export async function requestConfirmation(
 			},
 		}),
 	});
+	if (!telegramRes.ok) {
+		const errBody = await telegramRes.text().catch(() => "unknown");
+		console.error(`Telegram sendMessage failed: ${telegramRes.status} — ${errBody}`);
+		// Roll back pending confirmation since user won't see it
+		await db.prepare("DELETE FROM pending_confirmations WHERE id = ?").bind(confirmationId).run();
+		throw new Error(`Failed to send Telegram confirmation: ${telegramRes.status}`);
+	}
 
 	return { status: "pending", confirmationId };
 }
@@ -84,15 +99,27 @@ export async function requestConfirmation(
 export async function pollConfirmation(
 	env: Record<string, unknown>,
 	confirmationId: string,
-): Promise<{ status: "pending" | "approved" | "denied" }> {
+): Promise<{ status: "pending" | "approved" | "denied" | "expired" }> {
 	const db = env.DB as D1Database;
 	const record = await db
-		.prepare("SELECT status FROM pending_confirmations WHERE id = ?")
+		.prepare("SELECT status, created_at FROM pending_confirmations WHERE id = ?")
 		.bind(confirmationId)
-		.first<{ status: string }>();
+		.first<{ status: string; created_at: string }>();
 
 	if (!record) {
 		throw new Error(`Confirmation ${confirmationId} not found`);
+	}
+
+	if (record.status === "pending") {
+		const createdAt = new Date(record.created_at as string).getTime();
+		const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
+		if (Date.now() - createdAt > CONFIRMATION_TTL_MS) {
+			await db
+				.prepare("UPDATE pending_confirmations SET status = 'expired', resolved_at = ? WHERE id = ?")
+				.bind(new Date().toISOString(), confirmationId)
+				.run();
+			return { status: "expired" as const };
+		}
 	}
 
 	return { status: record.status as "pending" | "approved" | "denied" };

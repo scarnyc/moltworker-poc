@@ -62,7 +62,7 @@ describe("ProductivityContainer", () => {
 			expect(container.id).toBe("container-123");
 		});
 
-		it("sets enableInternet to true for GWS CLI access", async () => {
+		it("sets enableInternet to false — container is offline, all egress through Worker proxy", async () => {
 			const env = makeEnv();
 			await createProductivityContainer(env, {
 				sessionId: "sess-001",
@@ -71,7 +71,7 @@ describe("ProductivityContainer", () => {
 
 			expect(mockContainersBinding.create).toHaveBeenCalledWith(
 				expect.objectContaining({
-					enableInternet: true,
+					enableInternet: false,
 				}),
 			);
 		});
@@ -126,6 +126,27 @@ describe("ProductivityContainer", () => {
 					]),
 				}),
 			);
+		});
+
+		it("throws if CONTAINERS binding is missing", async () => {
+			const env = makeEnv({ CONTAINERS: null as unknown as ContainerEnv["CONTAINERS"] });
+			await expect(
+				createProductivityContainer(env, {
+					sessionId: "sess-001",
+					googleReadOnlyToken: "ya29.token",
+				}),
+			).rejects.toThrow("CONTAINERS binding not configured");
+		});
+
+		it("wraps container creation failure with a descriptive error", async () => {
+			mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
+			const env = makeEnv();
+			await expect(
+				createProductivityContainer(env, {
+					sessionId: "sess-001",
+					googleReadOnlyToken: "ya29.token",
+				}),
+			).rejects.toThrow("Failed to spawn productivity container: quota exceeded");
 		});
 
 		it("never exposes long-lived secrets to container", async () => {

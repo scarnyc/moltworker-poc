@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleLlmProxy } from "../../src/handlers/llm-proxy";
+import { sandboxAuth } from "../../src/security/sandbox-auth";
 import type { Env } from "../../src/types";
 
 const mockFetch = vi.fn();
@@ -8,6 +9,8 @@ vi.stubGlobal("fetch", mockFetch);
 
 function createTestApp() {
 	const app = new Hono<{ Bindings: Env }>();
+	// Mirror worker.ts: auth enforced by sandboxAuth() middleware, not by the handler
+	app.use("/api/sandbox/*", sandboxAuth());
 	app.post("/api/sandbox/llm/*", handleLlmProxy);
 	return app;
 }
