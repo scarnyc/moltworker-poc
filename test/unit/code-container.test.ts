@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	type CodeContainerEnv,
-	type ContainerInstance,
 	getCodeContainerConfig,
 	spawnCodeContainer,
 } from "../../src/containers/code-container";
@@ -10,15 +9,18 @@ import {
 // Mock data
 // ---------------------------------------------------------------------------
 
-const mockContainer: ContainerInstance = {
-	id: "code-container-abc",
-	status: "running",
-	exec: vi.fn(),
-	destroy: vi.fn(),
+const mockStub = {
+	start: vi.fn().mockResolvedValue(undefined),
+	destroy: vi.fn().mockResolvedValue(undefined),
+};
+
+const mockId = {
+	toString: () => "code-container-abc",
 };
 
 const mockContainersBinding = {
-	create: vi.fn().mockResolvedValue(mockContainer),
+	newUniqueId: vi.fn().mockReturnValue(mockId),
+	get: vi.fn().mockReturnValue(mockStub),
 };
 
 const mockR2Workspace = {
@@ -35,6 +37,7 @@ function makeEnv(overrides: Partial<CodeContainerEnv> = {}): CodeContainerEnv {
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		OPENAI_API_KEY: "sk-test-key-never-forwarded",
 		ENVIRONMENT: "development",
+		WORKER_URL: "http://localhost:8787",
 		...overrides,
 	};
 }
@@ -95,7 +98,6 @@ describe("getCodeContainerConfig", () => {
 describe("spawnCodeContainer", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockContainersBinding.create.mockResolvedValue(mockContainer);
 	});
 
 	it("writes task prompt to R2_WORKSPACE before spawning", async () => {
@@ -124,28 +126,12 @@ describe("spawnCodeContainer", () => {
 		expect(repoData.cloneUrl).toBe("https://github.com/myorg/myrepo.git");
 	});
 
-	it("spawns container with enableInternet = true", async () => {
+	it("starts container DO stub with enableInternet = true", async () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Add feature", "org/repo");
 
-		expect(mockContainersBinding.create).toHaveBeenCalledWith(
+		expect(mockStub.start).toHaveBeenCalledWith(
 			expect.objectContaining({ enableInternet: true }),
-		);
-	});
-
-	it("mounts R2_WORKSPACE to /root/workspace", async () => {
-		const env = makeEnv();
-		await spawnCodeContainer(env, "Add feature", "org/repo");
-
-		expect(mockContainersBinding.create).toHaveBeenCalledWith(
-			expect.objectContaining({
-				mounts: expect.arrayContaining([
-					expect.objectContaining({
-						bucket: env.R2_WORKSPACE,
-						path: "/root/workspace",
-					}),
-				]),
-			}),
 		);
 	});
 
@@ -153,20 +139,20 @@ describe("spawnCodeContainer", () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Refactor module", "org/repo");
 
-		const createCall = mockContainersBinding.create.mock.calls[0]?.[0] as {
+		const startCall = mockStub.start.mock.calls[0]?.[0] as {
 			env: Record<string, string>;
 		};
-		expect(createCall.env.SESSION_ID).toMatch(/^code-[a-f0-9]{8}$/);
+		expect(startCall.env.SESSION_ID).toMatch(/^code-[a-f0-9]{8}$/);
 	});
 
 	it("does NOT inject service credentials into container env", async () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Fix bug", "org/repo");
 
-		const createCall = mockContainersBinding.create.mock.calls[0]?.[0] as {
+		const startCall = mockStub.start.mock.calls[0]?.[0] as {
 			env: Record<string, string>;
 		};
-		const containerEnv = createCall.env;
+		const containerEnv = startCall.env;
 
 		expect(containerEnv).not.toHaveProperty("OPENAI_API_KEY");
 		expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");
@@ -195,8 +181,8 @@ describe("spawnCodeContainer", () => {
 		);
 	});
 
-	it("wraps container creation failure with descriptive error", async () => {
-		mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
+	it("wraps container start failure with descriptive error", async () => {
+		mockStub.start.mockRejectedValueOnce(new Error("quota exceeded"));
 		const env = makeEnv();
 		await expect(spawnCodeContainer(env, "Fix bug", "org/repo")).rejects.toThrow(
 			"Failed to spawn code container: quota exceeded",

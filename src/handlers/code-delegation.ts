@@ -112,7 +112,7 @@ export async function handleCodeDelegation(
 
 		// Spawn Code Container
 		const containerEnv: CodeContainerEnv = {
-			CONTAINERS: (env as unknown as { CONTAINERS: unknown }).CONTAINERS,
+			CONTAINERS: env.CONTAINERS,
 			R2_WORKSPACE: (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			OPENAI_API_KEY: env.OPENAI_API_KEY,

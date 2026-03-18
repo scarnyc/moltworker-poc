@@ -1,7 +1,8 @@
 import type { Env } from "../types";
 
 /**
- * OpenClawContainer — spawns a sandbox container where OpenClaw drives the agent loop.
+ * OpenClawContainer spawning — gets a DO stub and starts the container
+ * with per-session environment variables.
  *
  * Restored Architecture: OpenClaw runs autonomously inside the container and
  * reaches the Worker via HTTP for LLM calls (AI Gateway proxy) and tool
@@ -14,18 +15,17 @@ import type { Env } from "../types";
  * - SANDBOX_AUTH_TOKEN: authenticates to our Worker only, not usable elsewhere
  * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived read-only access token
  * - All real secrets (Google refresh tokens, Atlassian, Brave, etc.) stay in Worker
- * - R2 mounts for skills (read-only) and sessions (read-write)
  */
 
 // ---------------------------------------------------------------------------
-// Local types
+// Types
 // ---------------------------------------------------------------------------
 
-/** Minimal interface for a running container instance. */
+/** Minimal interface for interacting with a running container DO stub. */
 export interface ContainerInstance {
 	readonly id: string;
 	readonly status: "running" | "stopped" | "error" | (string & {});
-	exec: (cmd: string[]) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+	runCommand: (cmd: string[]) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
 	destroy: () => Promise<void>;
 }
 
@@ -48,32 +48,14 @@ export interface ContainerSpawnParams {
 	googleReadOnlyToken: string;
 }
 
-// Internal shape of the Containers binding — not yet exported by the CF SDK.
-interface ContainersBinding {
-	create: (opts: ContainerCreateOptions) => Promise<ContainerInstance>;
-}
-
-interface ContainerCreateOptions {
-	image: string;
-	env: Record<string, string>;
-	enableInternet: boolean;
-	defaultSleepAfter: string;
-	mounts: ContainerMount[];
-}
-
-interface ContainerMount {
-	bucket: R2Bucket;
-	path: string;
-}
-
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
 /**
- * Spawns an OpenClaw container that drives its own agent loop.
+ * Spawns an OpenClaw container via the Durable Object binding.
  *
- * The container reaches the Worker's LLM proxy and MCP server via HTTP.
+ * Gets a unique DO stub, then calls start() with per-session env vars.
  * Real credentials never enter the container — OPENAI_API_KEY is "placeholder",
  * SANDBOX_AUTH_TOKEN only authenticates to our Worker, and the Google token
  * is a short-lived read-only access token (not a refresh token).
@@ -89,14 +71,15 @@ export async function createOpenClawContainer(
 		throw new Error("WORKER_URL must be a valid HTTPS URL");
 	}
 
-	const binding = env.CONTAINERS as unknown as ContainersBinding;
 	const workerBaseUrl = env.WORKER_URL.replace(/\/$/, "");
 
 	try {
-		const container = await binding.create({
-			image: "moltworker-openclaw:latest",
-			enableInternet: true, // Container reaches Worker's MCP + LLM proxy via HTTP
-			defaultSleepAfter: "10m",
+		// Get a new unique DO stub for this container session
+		const id = env.CONTAINERS.newUniqueId();
+		const stub = env.CONTAINERS.get(id) as unknown as ContainerStub;
+
+		// Start the container with per-session env vars
+		await stub.start({
 			env: {
 				SESSION_ID: params.sessionId,
 				OPENCLAW_HOME: "/root/.openclaw",
@@ -106,15 +89,29 @@ export async function createOpenClawContainer(
 				OPENAI_API_KEY: "placeholder", // Never the real key — Worker injects real key at AI Gateway
 				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
 			},
-			mounts: [
-				{ bucket: env.R2_SKILLS, path: "/root/skills" },
-				{ bucket: env.R2_SESSIONS, path: "/root/.sessions" },
-			],
+			enableInternet: true,
 		});
-		return container;
+
+		return {
+			id: id.toString(),
+			status: "running",
+			runCommand: async (_cmd: string[]) => {
+				// Container command execution not yet supported via DO stub — OpenClaw drives its own loop
+				throw new Error("runCommand() not supported via DO stub — OpenClaw drives autonomously");
+			},
+			destroy: async () => {
+				await stub.destroy();
+			},
+		};
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Unknown container error";
 		console.error(`Container spawn failed: ${message}`);
 		throw new Error(`Failed to spawn OpenClaw container: ${message}`, { cause: err });
 	}
+}
+
+/** Internal stub interface for the Container DO. */
+interface ContainerStub {
+	start: (opts: { env: Record<string, string>; enableInternet: boolean }) => Promise<void>;
+	destroy: () => Promise<void>;
 }

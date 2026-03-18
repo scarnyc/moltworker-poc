@@ -1,22 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	type ContainerInstance,
 	type OpenClawContainerEnv,
 	createOpenClawContainer,
 } from "../../src/container/openclaw-container";
 
-// Mock the Containers API since it's not available in test
-const mockContainer: ContainerInstance = {
-	id: "container-123",
-	status: "running",
-	exec: vi.fn(),
-	destroy: vi.fn(),
+// Mock the DO stub returned by CONTAINERS.get()
+const mockStub = {
+	start: vi.fn().mockResolvedValue(undefined),
+	destroy: vi.fn().mockResolvedValue(undefined),
+};
+
+const mockId = {
+	toString: () => "container-123",
 };
 
 const mockContainersBinding = {
-	create: vi.fn().mockResolvedValue(mockContainer),
-	get: vi.fn().mockResolvedValue(mockContainer),
-	list: vi.fn().mockResolvedValue([mockContainer]),
+	newUniqueId: vi.fn().mockReturnValue(mockId),
+	get: vi.fn().mockReturnValue(mockStub),
 };
 
 function makeEnv(overrides: Partial<OpenClawContainerEnv> = {}): OpenClawContainerEnv {
@@ -41,13 +41,14 @@ describe("OpenClawContainer", () => {
 	});
 
 	describe("createOpenClawContainer", () => {
-		it("creates container with correct image and 7 env vars", async () => {
+		it("starts container DO stub with correct env vars", async () => {
 			const env = makeEnv();
 			const container = await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			expect(mockContainersBinding.create).toHaveBeenCalledWith(
+			expect(mockContainersBinding.newUniqueId).toHaveBeenCalled();
+			expect(mockContainersBinding.get).toHaveBeenCalledWith(mockId);
+			expect(mockStub.start).toHaveBeenCalledWith(
 				expect.objectContaining({
-					image: "moltworker-openclaw:latest",
 					env: {
 						SESSION_ID: "sess-001",
 						OPENCLAW_HOME: "/root/.openclaw",
@@ -67,52 +68,9 @@ describe("OpenClawContainer", () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			expect(mockContainersBinding.create).toHaveBeenCalledWith(
+			expect(mockStub.start).toHaveBeenCalledWith(
 				expect.objectContaining({
 					enableInternet: true,
-				}),
-			);
-		});
-
-		it("sets defaultSleepAfter to 10 minutes", async () => {
-			const env = makeEnv();
-			await createOpenClawContainer(env, DEFAULT_PARAMS);
-
-			expect(mockContainersBinding.create).toHaveBeenCalledWith(
-				expect.objectContaining({
-					defaultSleepAfter: "10m",
-				}),
-			);
-		});
-
-		it("mounts R2 skills bucket at /root/skills", async () => {
-			const env = makeEnv();
-			await createOpenClawContainer(env, DEFAULT_PARAMS);
-
-			expect(mockContainersBinding.create).toHaveBeenCalledWith(
-				expect.objectContaining({
-					mounts: expect.arrayContaining([
-						expect.objectContaining({
-							bucket: env.R2_SKILLS,
-							path: "/root/skills",
-						}),
-					]),
-				}),
-			);
-		});
-
-		it("mounts R2 sessions bucket at /root/.sessions", async () => {
-			const env = makeEnv();
-			await createOpenClawContainer(env, DEFAULT_PARAMS);
-
-			expect(mockContainersBinding.create).toHaveBeenCalledWith(
-				expect.objectContaining({
-					mounts: expect.arrayContaining([
-						expect.objectContaining({
-							bucket: env.R2_SESSIONS,
-							path: "/root/.sessions",
-						}),
-					]),
 				}),
 			);
 		});
@@ -140,8 +98,8 @@ describe("OpenClawContainer", () => {
 			);
 		});
 
-		it("wraps container creation failure with a descriptive error", async () => {
-			mockContainersBinding.create.mockRejectedValueOnce(new Error("quota exceeded"));
+		it("wraps container start failure with a descriptive error", async () => {
+			mockStub.start.mockRejectedValueOnce(new Error("quota exceeded"));
 			const env = makeEnv();
 			await expect(createOpenClawContainer(env, DEFAULT_PARAMS)).rejects.toThrow(
 				"Failed to spawn OpenClaw container: quota exceeded",
@@ -152,36 +110,35 @@ describe("OpenClawContainer", () => {
 			const env = makeEnv({ WORKER_URL: "https://moltworker.example.com/" });
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
-			const containerEnv = createCall.env as Record<string, string>;
-			expect(containerEnv.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
-			expect(containerEnv.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
+			expect(startCall.env.OPENAI_BASE_URL).toBe(
+				"https://moltworker.example.com/api/sandbox/llm",
+			);
+			expect(startCall.env.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
 		});
 
 		it("OPENAI_API_KEY is always 'placeholder' — never the real key", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
-			const containerEnv = createCall.env as Record<string, string>;
-			expect(containerEnv.OPENAI_API_KEY).toBe("placeholder");
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
+			expect(startCall.env.OPENAI_API_KEY).toBe("placeholder");
 		});
 
 		it("container receives exactly 7 env vars — no more, no less", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
-			const containerEnv = createCall.env as Record<string, string>;
-			expect(Object.keys(containerEnv)).toHaveLength(7);
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
+			expect(Object.keys(startCall.env)).toHaveLength(7);
 		});
 
 		it("never exposes Worker-only secrets to the container", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const createCall = mockContainersBinding.create.mock.calls[0]?.[0];
-			const containerEnv = createCall.env as Record<string, string>;
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
+			const containerEnv = startCall.env;
 
 			// Worker-only secrets must NOT appear
 			expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");
@@ -210,6 +167,14 @@ describe("OpenClawContainer", () => {
 				"WORKER_URL",
 			];
 			expect(Object.keys(env).sort()).toEqual(allowedKeys.sort());
+		});
+
+		it("returned container instance has destroy method that calls stub.destroy", async () => {
+			const env = makeEnv();
+			const container = await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			await container.destroy();
+			expect(mockStub.destroy).toHaveBeenCalled();
 		});
 	});
 });
