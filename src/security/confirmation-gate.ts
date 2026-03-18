@@ -48,7 +48,9 @@ export async function requestConfirmation(
 			`HITL: Failed to create pending confirmation for tool="${request.toolName}"`,
 			err instanceof Error ? err.message : err,
 		);
-		throw new Error(`Confirmation system unavailable: ${err instanceof Error ? err.message : "D1 error"}`);
+		throw new Error(
+			`Confirmation system unavailable: ${err instanceof Error ? err.message : "D1 error"}`,
+		);
 	}
 
 	// Format the confirmation message
@@ -115,7 +117,9 @@ export async function pollConfirmation(
 		const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
 		if (Date.now() - createdAt > CONFIRMATION_TTL_MS) {
 			await db
-				.prepare("UPDATE pending_confirmations SET status = 'expired', resolved_at = ? WHERE id = ?")
+				.prepare(
+					"UPDATE pending_confirmations SET status = 'expired', resolved_at = ? WHERE id = ?",
+				)
 				.bind(new Date().toISOString(), confirmationId)
 				.run();
 			return { status: "expired" as const };

@@ -46,8 +46,7 @@ async function sendEmailHandler(
 		input.body,
 	].join("\r\n");
 
-	const encoded = Buffer.from(rawMessage, "utf-8")
-		.toString("base64")
+	const encoded = btoa(unescape(encodeURIComponent(rawMessage)))
 		.replace(/\+/g, "-")
 		.replace(/\//g, "_")
 		.replace(/=+$/, "");

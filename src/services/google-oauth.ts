@@ -30,12 +30,6 @@ interface GoogleOAuthResponse {
 	expires_in: number;
 	token_type: string;
 }
-
-interface GoogleOAuthError {
-	error: string;
-	error_description?: string;
-}
-
 async function refreshToken(
 	creds: OAuthCredentials,
 	scopes: readonly string[],

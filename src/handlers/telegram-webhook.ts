@@ -23,7 +23,7 @@ const CallbackQuerySchema = z.object({
  * 4. Answer the callback query (removes loading spinner in Telegram)
  */
 export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Promise<Response> {
-	const configuredSecret = (c.env as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
+	const configuredSecret = (c.env as unknown as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
 	if (configuredSecret) {
 		const webhookSecret = c.req.header("X-Telegram-Bot-Api-Secret-Token");
 		if (!webhookSecret || webhookSecret !== configuredSecret) {
