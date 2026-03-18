@@ -122,17 +122,35 @@ async function handleToolCall(
 
 	// Audit log every tool call (Invariant #2)
 	const requestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
-	await c.env.DB.prepare(
-		"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-	)
-		.bind(
-			requestId,
-			"mcp_tool_call",
-			"sandbox",
-			JSON.stringify({ tool: toolName, args: inputParsed.data }),
-			new Date().toISOString(),
+	try {
+		await c.env.DB.prepare(
+			"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
 		)
-		.run();
+			.bind(
+				requestId,
+				"mcp_tool_call",
+				"sandbox",
+				JSON.stringify({ tool: toolName, args: inputParsed.data }),
+				new Date().toISOString(),
+			)
+			.run();
+	} catch (auditErr) {
+		console.error(
+			`[${requestId}] SECURITY: audit_log insert failed for tool="${toolName}"`,
+			auditErr instanceof Error ? auditErr.message : auditErr,
+		);
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32000,
+					message: "Audit log unavailable — tool execution blocked for security",
+				},
+			},
+			503,
+		);
+	}
 
 	// HITL gate for sensitive tools (Invariant #3)
 	if (isToolSensitive(toolName)) {
@@ -170,14 +188,34 @@ async function handleToolCall(
 	}
 
 	// Execute tool with env for credential injection
-	const result = await tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>);
+	let result: { content: string };
+	try {
+		result = await tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>);
+	} catch (toolErr) {
+		const message = toolErr instanceof Error ? toolErr.message : "Unknown tool error";
+		console.error(`[${requestId}] tool_error: tool="${toolName}" error="${message}"`);
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: { code: -32000, message: filterCredentials(`Tool execution failed: ${message}`) },
+			},
+			500,
+		);
+	}
 
 	// Apply credential filter to response (Invariant #1)
 	const filtered = filterCredentials(JSON.stringify(result));
+	let filteredResult: unknown;
+	try {
+		filteredResult = JSON.parse(filtered);
+	} catch {
+		filteredResult = { content: filtered, isError: false };
+	}
 
 	return c.json({
 		jsonrpc: "2.0",
 		id: request.id,
-		result: JSON.parse(filtered),
+		result: filteredResult,
 	});
 }
