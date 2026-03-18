@@ -14,6 +14,7 @@ export type Env = {
 	R2: R2Bucket;
 
 	// Workers Secrets (set via `wrangler secret put`)
+	SANDBOX_AUTH_TOKEN: string;
 	OPENAI_API_KEY: string;
 	ATLASSIAN_API_TOKEN: string;
 	ATLASSIAN_EMAIL: string;
