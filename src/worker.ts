@@ -1,11 +1,6 @@
 import { Hono } from "hono";
 
-type Env = {
-	DB: D1Database;
-	KV: KVNamespace;
-	R2: R2Bucket;
-	ENVIRONMENT: string;
-};
+import type { Env } from "./types";
 
 const app = new Hono<{ Bindings: Env }>();
 
