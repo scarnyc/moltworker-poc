@@ -1,7 +1,25 @@
 {
+	"models": {
+		"providers": {
+			"moltworker": {
+				"baseUrl": "${OPENAI_BASE_URL}",
+				"api": "openai-completions"
+			}
+		}
+	},
 	"agents": {
 		"defaults": {
+			"model": { "primary": "moltworker/gpt-4.5" },
 			"shell": "/bin/bash"
+		}
+	},
+	"mcpServers": {
+		"moltworker": {
+			"type": "http",
+			"url": "${MCP_SERVER_URL}",
+			"headers": {
+				"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
+			}
 		}
 	}
 }

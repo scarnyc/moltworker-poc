@@ -1,14 +1,17 @@
 /**
- * OpenClawContainer — spawns an offline sandbox container for Worker-driven execution.
+ * OpenClawContainer — spawns a sandbox container where OpenClaw drives the agent loop.
  *
- * Equip Architecture: The Worker drives the agent loop. The container is an
- * offline execution sandbox that runs shell commands and returns output.
+ * Restored Architecture: OpenClaw runs autonomously inside the container and
+ * reaches the Worker via HTTP for LLM calls (AI Gateway proxy) and tool
+ * execution (MCP server). The Worker remains the security boundary — all
+ * real credentials live there and are injected at tool-execution time.
  *
  * Security properties:
- * - enableInternet: false — container has zero outbound network
- * - Only 2 env vars: SESSION_ID (audit tracking) and OPENCLAW_HOME (config path)
- * - No credentials, no API keys, no auth tokens
- * - All external API calls happen in the Worker, never in the container
+ * - enableInternet: true — container can reach Worker's MCP + LLM proxy only
+ * - OPENAI_API_KEY: "placeholder" — never the real key
+ * - SANDBOX_AUTH_TOKEN: authenticates to our Worker only, not usable elsewhere
+ * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived (1h) read-only token
+ * - All real secrets (Google refresh tokens, Atlassian, Brave, etc.) stay in Worker
  * - R2 mounts for skills (read-only) and sessions (read-write)
  */
 
@@ -25,8 +28,8 @@ export interface ContainerInstance {
 }
 
 /**
- * Bindings the container spawner needs — only Cloudflare bindings and
- * non-secret config. No Worker secrets appear here.
+ * Bindings the container spawner needs — Cloudflare bindings plus the
+ * shared secret and Worker URL needed to build proxy URLs.
  */
 export interface OpenClawContainerEnv {
 	/** Cloudflare Containers API binding (typed as unknown until SDK types land). */
@@ -37,12 +40,21 @@ export interface OpenClawContainerEnv {
 
 	/** R2 bucket for session state — mounted read-write at /root/.sessions. */
 	R2_SESSIONS: R2Bucket;
+
+	/** Shared secret for Worker ↔ Container authentication. */
+	SANDBOX_AUTH_TOKEN: string;
+
+	/** Worker base URL — used to build OPENAI_BASE_URL and MCP_SERVER_URL. */
+	WORKER_URL: string;
 }
 
 /** Parameters for spawning a single container session. */
 export interface ContainerSpawnParams {
 	/** Unique session identifier passed to the container for audit tracking. */
 	sessionId: string;
+
+	/** Short-lived (1h) read-only Google OAuth access token. */
+	googleReadOnlyToken: string;
 }
 
 // Internal shape of the Containers binding — not yet exported by the CF SDK.
@@ -68,11 +80,12 @@ interface ContainerMount {
 // ---------------------------------------------------------------------------
 
 /**
- * Spawns an offline OpenClaw container for Worker-driven execution.
+ * Spawns an OpenClaw container that drives its own agent loop.
  *
- * The container receives NO credentials — only a session ID and config path.
- * The Worker runs shell commands via container.exec() and reads/writes files
- * via R2 mounts. The container never makes HTTP calls.
+ * The container reaches the Worker's LLM proxy and MCP server via HTTP.
+ * Real credentials never enter the container — OPENAI_API_KEY is "placeholder",
+ * SANDBOX_AUTH_TOKEN only authenticates to our Worker, and the Google token
+ * is a short-lived read-only access token (not a refresh token).
  */
 export async function createOpenClawContainer(
 	env: OpenClawContainerEnv,
@@ -83,16 +96,21 @@ export async function createOpenClawContainer(
 	}
 
 	const binding = env.CONTAINERS as unknown as ContainersBinding;
+	const workerBaseUrl = env.WORKER_URL.replace(/\/$/, "");
 
 	try {
 		const container = await binding.create({
 			image: "moltworker-openclaw:latest",
-			enableInternet: false, // Security: container is fully offline. All external calls via Worker.
+			enableInternet: true, // Container reaches Worker's MCP + LLM proxy via HTTP
 			defaultSleepAfter: "10m",
 			env: {
-				// Only 2 env vars — no credentials, no URLs, no tokens
 				SESSION_ID: params.sessionId,
 				OPENCLAW_HOME: "/root/.openclaw",
+				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
+				MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
+				SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+				OPENAI_API_KEY: "placeholder", // Never the real key — Worker injects real key at AI Gateway
+				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
 			},
 			mounts: [
 				{ bucket: env.R2_SKILLS, path: "/root/skills" },

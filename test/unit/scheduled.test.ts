@@ -10,8 +10,8 @@ vi.mock("../../src/container/openclaw-container", () => ({
 	createOpenClawContainer: vi.fn(),
 }));
 
-vi.mock("../../src/agent/loop", () => ({
-	runAgentLoop: vi.fn(),
+vi.mock("../../src/services/google-oauth", () => ({
+	refreshReadOnlyToken: vi.fn(),
 }));
 
 vi.mock("../../src/skills/loader", () => ({
@@ -29,8 +29,8 @@ vi.mock("../../src/tools/telegram", () => ({
 // Import mocked modules so we can inspect / control them in tests
 // ---------------------------------------------------------------------------
 
-import { runAgentLoop } from "../../src/agent/loop";
 import { createOpenClawContainer } from "../../src/container/openclaw-container";
+import { refreshReadOnlyToken } from "../../src/services/google-oauth";
 import { loadSkillContext } from "../../src/skills/loader";
 import { sendTelegramMessage } from "../../src/tools/telegram";
 
@@ -59,10 +59,9 @@ const mockSkillContext = {
 	availableTools: [],
 };
 
-const mockAgentResult = {
-	output: "Here is your daily briefing...",
-	iterations: 3,
-	status: "completed" as const,
+const mockGoogleToken = {
+	accessToken: "ya29.mock-google-token",
+	expiresIn: 3600,
 };
 
 function makeMockDb() {
@@ -78,15 +77,31 @@ function makeMockDb() {
 	};
 }
 
+function makeMockR2Sessions() {
+	const store = new Map<string, string>();
+	return {
+		put: vi.fn(async (key: string, value: string) => {
+			store.set(key, value);
+		}),
+		get: vi.fn(async (key: string) => {
+			const value = store.get(key);
+			if (!value) return null;
+			return { text: async () => value };
+		}),
+		_store: store,
+	};
+}
+
 function makeMockEnv(overrides: Partial<Env> = {}): Env {
 	const db = makeMockDb();
+	const r2Sessions = makeMockR2Sessions();
 
 	return {
 		DB: db as unknown as D1Database,
 		KV: {} as KVNamespace,
 		R2: {} as R2Bucket,
 		R2_SKILLS: {} as R2Bucket,
-		R2_SESSIONS: {} as R2Bucket,
+		R2_SESSIONS: r2Sessions as unknown as R2Bucket,
 		R2_WORKSPACE: {} as R2Bucket,
 		CONTAINERS: {},
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
@@ -105,7 +120,7 @@ function makeMockEnv(overrides: Partial<Env> = {}): Env {
 		CODE_DEPLOY_KEY: "test-deploy-key",
 		ENVIRONMENT: "development",
 		AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/account/gateway",
-		WORKER_URL: "",
+		WORKER_URL: "https://moltworker.example.com",
 		...overrides,
 	} as Env;
 }
@@ -128,11 +143,11 @@ describe("handleScheduled", () => {
 		// Default: skill loads successfully
 		vi.mocked(loadSkillContext).mockResolvedValue(mockSkillContext);
 
+		// Default: Google token refresh succeeds
+		vi.mocked(refreshReadOnlyToken).mockResolvedValue(mockGoogleToken);
+
 		// Default: container spawns successfully
 		vi.mocked(createOpenClawContainer).mockResolvedValue(mockContainer);
-
-		// Default: agent loop completes successfully
-		vi.mocked(runAgentLoop).mockResolvedValue(mockAgentResult);
 
 		// Default: Telegram send succeeds
 		vi.mocked(sendTelegramMessage.handler).mockResolvedValue({ content: '{"ok":true}' });
@@ -145,6 +160,13 @@ describe("handleScheduled", () => {
 	it("writes a scheduled_briefing audit entry at the start of the run", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
+
+		// Simulate OpenClaw writing a response
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Briefing content");
+			return mockContainer;
+		});
 
 		await handleScheduled(env, ctx);
 
@@ -164,6 +186,13 @@ describe("handleScheduled", () => {
 	it("loads comprehensive-update skill via loadSkillContext", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
+
+		// Simulate response so handler completes
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
 
 		await handleScheduled(env, ctx);
 
@@ -190,106 +219,97 @@ describe("handleScheduled", () => {
 	});
 
 	// -------------------------------------------------------------------------
-	// Container spawn (Equip: offline, no credentials)
+	// Google token refresh
 	// -------------------------------------------------------------------------
 
-	it("spawns OpenClaw Container with only R2 bindings — no credentials", async () => {
+	it("refreshes a read-only Google token before spawning container", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		expect(refreshReadOnlyToken).toHaveBeenCalledOnce();
+		expect(refreshReadOnlyToken).toHaveBeenCalledWith({
+			clientId: "test-client-id",
+			clientSecret: "test-client-secret",
+			refreshToken: "test-readonly-refresh",
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Prompt writing to R2
+	// -------------------------------------------------------------------------
+
+	it("writes skill prompt to R2 before spawning container", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+		const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		// Verify prompt was written to R2
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringMatching(/^sessions\/briefing-.*\/current\/prompt\.md$/),
+			mockSkillContext.prompt,
+		);
+
+		// Verify prompt was written BEFORE container was spawned
+		const putCallOrder = r2.put.mock.invocationCallOrder[0] ?? 0;
+		const createCallOrder = vi.mocked(createOpenClawContainer).mock.invocationCallOrder[0] ?? 0;
+		expect(putCallOrder).toBeLessThan(createCallOrder);
+	});
+
+	// -------------------------------------------------------------------------
+	// Container spawn (restored: with Worker connectivity)
+	// -------------------------------------------------------------------------
+
+	it("spawns container with SANDBOX_AUTH_TOKEN and WORKER_URL", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
 
 		await handleScheduled(env, ctx);
 
 		expect(createOpenClawContainer).toHaveBeenCalledOnce();
 		const [containerEnvArg, paramsArg] = vi.mocked(createOpenClawContainer).mock.calls[0] ?? [];
 
-		// OpenClawContainerEnv has only CONTAINERS, R2_SKILLS, R2_SESSIONS
+		// OpenClawContainerEnv now includes SANDBOX_AUTH_TOKEN and WORKER_URL
 		expect(containerEnvArg).toHaveProperty("CONTAINERS");
 		expect(containerEnvArg).toHaveProperty("R2_SKILLS");
 		expect(containerEnvArg).toHaveProperty("R2_SESSIONS");
-		expect(containerEnvArg).not.toHaveProperty("OPENAI_API_KEY");
-		expect(containerEnvArg).not.toHaveProperty("SANDBOX_AUTH_TOKEN");
-		expect(containerEnvArg).not.toHaveProperty("TELEGRAM_BOT_TOKEN");
+		expect(containerEnvArg).toHaveProperty("SANDBOX_AUTH_TOKEN", "test-sandbox-token");
+		expect(containerEnvArg).toHaveProperty("WORKER_URL", "https://moltworker.example.com");
 
-		// Params: only sessionId, no googleReadOnlyToken
+		// Params include googleReadOnlyToken
 		expect(paramsArg).toHaveProperty("sessionId");
-		expect(paramsArg).not.toHaveProperty("googleReadOnlyToken");
+		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "ya29.mock-google-token");
 	});
 
-	// -------------------------------------------------------------------------
-	// Agent loop execution
-	// -------------------------------------------------------------------------
-
-	it("runs the Worker-driven agent loop with skill context and container", async () => {
+	it("does not expose OPENAI_API_KEY or other Worker-only secrets in container env", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
 
-		await handleScheduled(env, ctx);
-
-		expect(runAgentLoop).toHaveBeenCalledOnce();
-		expect(runAgentLoop).toHaveBeenCalledWith(
-			env,
-			mockSkillContext,
-			mockContainer,
-			expect.stringContaining("briefing-"),
-		);
-	});
-
-	it("sends agent loop output via Telegram", async () => {
-		const env = makeMockEnv();
-		const ctx = makeMockCtx();
-
-		await handleScheduled(env, ctx);
-
-		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("Here is your daily briefing"),
-			}),
-			env,
-		);
-	});
-
-	it("appends incomplete note when agent loop hits max iterations", async () => {
-		vi.mocked(runAgentLoop).mockResolvedValueOnce({
-			output: "Partial briefing...",
-			iterations: 15,
-			status: "max_iterations",
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
 		});
-		const env = makeMockEnv();
-		const ctx = makeMockCtx();
-
-		await handleScheduled(env, ctx);
-
-		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("hit iteration limit"),
-			}),
-			env,
-		);
-	});
-
-	it("sends error notification when agent loop returns error status", async () => {
-		vi.mocked(runAgentLoop).mockResolvedValueOnce({
-			output: "",
-			iterations: 1,
-			status: "error",
-			error: "AI Gateway error: 429",
-		});
-		const env = makeMockEnv();
-		const ctx = makeMockCtx();
-
-		await handleScheduled(env, ctx);
-
-		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("Briefing failed"),
-			}),
-			env,
-		);
-	});
-
-	it("does not expose OPENAI_API_KEY or other secrets in container env", async () => {
-		const env = makeMockEnv();
-		const ctx = makeMockCtx();
 
 		await handleScheduled(env, ctx);
 
@@ -302,9 +322,71 @@ describe("handleScheduled", () => {
 		expect(containerEnvArg).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
 	});
 
+	// -------------------------------------------------------------------------
+	// R2 polling for response
+	// -------------------------------------------------------------------------
+
+	it("sends response content via Telegram when OpenClaw writes response", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(
+				`sessions/${params.sessionId}/current/response.md`,
+				"Here is your daily briefing...",
+			);
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("Here is your daily briefing"),
+			}),
+			env,
+		);
+	});
+
+	it("sends timeout message when OpenClaw does not produce response", async () => {
+		vi.useFakeTimers();
+		try {
+			const env = makeMockEnv();
+			const ctx = makeMockCtx();
+
+			// Container spawns but never writes a response — R2 get always returns null
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			r2.get.mockResolvedValue(null);
+
+			// Start the handler (will block on polling)
+			const handlerPromise = handleScheduled(env, ctx);
+
+			// Advance past the 5-minute poll timeout
+			await vi.advanceTimersByTimeAsync(310_000);
+
+			await handlerPromise;
+
+			expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
+				expect.objectContaining({
+					text: expect.stringContaining("timed out"),
+				}),
+				env,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("cleans up container via ctx.waitUntil on success", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
 
 		await handleScheduled(env, ctx);
 
@@ -376,5 +458,50 @@ describe("handleScheduled", () => {
 		const telegramCall = vi.mocked(sendTelegramMessage.handler).mock.calls[0];
 		const sentText = (telegramCall?.[0] as { text: string }).text;
 		expect(sentText).not.toContain(fakeKey);
+	});
+
+	it("handles Google token refresh failure gracefully", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+		vi.mocked(refreshReadOnlyToken).mockRejectedValueOnce(
+			new Error("Google OAuth refresh failed: invalid_grant"),
+		);
+
+		await expect(handleScheduled(env, ctx)).resolves.not.toThrow();
+		expect(createOpenClawContainer).not.toHaveBeenCalled();
+		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("Scheduled briefing failed"),
+			}),
+			env,
+		);
+	});
+
+	it("audit-logs completion with timedOut and outputLength fields", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Briefing content");
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		const db = env.DB as unknown as ReturnType<typeof makeMockDb>;
+		const bindCalls = db.prepare.mock.results.flatMap(
+			(r: { value: { bind: ReturnType<typeof vi.fn> } }) => r.value.bind.mock.calls,
+		);
+		const boundActions = bindCalls.map((args: unknown[]) => args[1]);
+		expect(boundActions).toContain("scheduled_briefing_complete");
+
+		// Find the completion log entry details
+		const completionCall = bindCalls.find(
+			(args: unknown[]) => args[1] === "scheduled_briefing_complete",
+		);
+		const details = JSON.parse(completionCall?.[3] as string);
+		expect(details).toHaveProperty("timedOut", false);
+		expect(details).toHaveProperty("outputLength");
 	});
 });
