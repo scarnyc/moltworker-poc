@@ -16,6 +16,7 @@ export const jwtValidationMiddleware: MiddlewareHandler<{
 
 	if (!jwtHeader) {
 		if (c.env.ENVIRONMENT === "development") {
+			console.warn(`[${c.get("requestId")}] JWT validation BYPASSED — development mode`);
 			c.set("userId", "dev-user");
 			c.set("jwtClaims", null);
 			await next();
@@ -37,15 +38,21 @@ export const jwtValidationMiddleware: MiddlewareHandler<{
 		const payload = JSON.parse(atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/"))) as JwtClaims;
 
 		const now = Math.floor(Date.now() / 1000);
-		if (payload.exp && payload.exp < now) {
-			throw new AuthenticationError("JWT expired");
+		if (typeof payload.exp !== "number" || payload.exp < now) {
+			throw new AuthenticationError("JWT expired or missing expiration");
 		}
 
-		c.set("userId", payload.sub || payload.email || "unknown");
+		const userId = payload.sub || payload.email;
+		if (!userId) {
+			throw new AuthenticationError("JWT missing identity claim: neither 'sub' nor 'email' present");
+		}
+		c.set("userId", userId);
 		c.set("jwtClaims", payload);
 	} catch (err) {
 		if (err instanceof AuthenticationError) throw err;
-		throw new AuthenticationError("Invalid JWT");
+		const message = err instanceof Error ? err.message : String(err);
+		console.error(`[${c.get("requestId")}] JWT parse failure: ${message}`);
+		throw new AuthenticationError(`Invalid JWT: ${message}`);
 	}
 
 	await next();
