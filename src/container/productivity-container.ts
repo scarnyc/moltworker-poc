@@ -95,9 +95,7 @@ export async function createProductivityContainer(
 	params: ContainerSpawnParams,
 ): Promise<ContainerInstance> {
 	const workerBaseUrl =
-		env.ENVIRONMENT === "production"
-			? "https://moltworker.your-domain.workers.dev"
-			: "http://localhost:8787";
+		(env as unknown as { WORKER_URL?: string }).WORKER_URL || "http://localhost:8787";
 
 	if (!env.CONTAINERS) {
 		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
