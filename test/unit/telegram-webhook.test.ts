@@ -6,6 +6,8 @@ import type { Env } from "../../src/types";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
+const WEBHOOK_SECRET = "test-webhook-secret";
+
 function makeDb(firstResult: Record<string, unknown> | null = null) {
 	return {
 		prepare: vi.fn().mockReturnValue({
@@ -25,10 +27,21 @@ function createTestApp(db: ReturnType<typeof makeDb>, chatId = "12345") {
 		DB: db,
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: chatId,
-		TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+		TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
 	} as unknown as Env;
 
 	return { app, mockEnv };
+}
+
+function makeWebhookRequest(body: unknown) {
+	return new Request("http://localhost/api/telegram/webhook", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			"X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET,
+		},
+		body: JSON.stringify(body),
+	});
 }
 
 describe("Telegram Webhook Handler", () => {
@@ -46,19 +59,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		const res = await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				callback_query: {
+					id: "cq-001",
+					data: "approve:conf-001",
+					from: { id: 12345 },
 				},
-				body: JSON.stringify({
-					callback_query: {
-						id: "cq-001",
-						data: "approve:conf-001",
-						from: { id: 12345 },
-					},
-				}),
 			}),
 			mockEnv,
 		);
@@ -79,19 +85,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		const res = await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				callback_query: {
+					id: "cq-002",
+					data: "deny:conf-002",
+					from: { id: 12345 },
 				},
-				body: JSON.stringify({
-					callback_query: {
-						id: "cq-002",
-						data: "deny:conf-002",
-						from: { id: 12345 },
-					},
-				}),
 			}),
 			mockEnv,
 		);
@@ -107,19 +106,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		const res = await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				callback_query: {
+					id: "cq-003",
+					data: "approve:conf-001",
+					from: { id: 99999 }, // Wrong user
 				},
-				body: JSON.stringify({
-					callback_query: {
-						id: "cq-003",
-						data: "approve:conf-001",
-						from: { id: 99999 }, // Wrong user
-					},
-				}),
 			}),
 			mockEnv,
 		);
@@ -136,19 +128,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		const res = await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				message: {
+					message_id: 1,
+					text: "hello",
+					from: { id: 12345 },
 				},
-				body: JSON.stringify({
-					message: {
-						message_id: 1,
-						text: "hello",
-						from: { id: 12345 },
-					},
-				}),
 			}),
 			mockEnv,
 		);
@@ -161,19 +146,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		const res = await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				callback_query: {
+					id: "cq-bad",
+					data: "invalid-format",
+					from: { id: 12345 },
 				},
-				body: JSON.stringify({
-					callback_query: {
-						id: "cq-bad",
-						data: "invalid-format",
-						from: { id: 12345 },
-					},
-				}),
 			}),
 			mockEnv,
 		);
@@ -186,19 +164,12 @@ describe("Telegram Webhook Handler", () => {
 		const { app, mockEnv } = createTestApp(db);
 
 		await app.fetch(
-			new Request("http://localhost/api/telegram/webhook", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret",
+			makeWebhookRequest({
+				callback_query: {
+					id: "cq-spinner",
+					data: "approve:conf-999",
+					from: { id: 12345 },
 				},
-				body: JSON.stringify({
-					callback_query: {
-						id: "cq-spinner",
-						data: "approve:conf-999",
-						from: { id: 12345 },
-					},
-				}),
 			}),
 			mockEnv,
 		);

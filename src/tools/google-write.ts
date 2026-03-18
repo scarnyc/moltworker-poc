@@ -46,7 +46,11 @@ async function sendEmailHandler(
 		input.body,
 	].join("\r\n");
 
-	const encoded = btoa(rawMessage).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+	const encoded = Buffer.from(rawMessage, "utf-8")
+		.toString("base64")
+		.replace(/\+/g, "-")
+		.replace(/\//g, "_")
+		.replace(/=+$/, "");
 
 	const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
 		method: "POST",

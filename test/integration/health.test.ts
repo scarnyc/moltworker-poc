@@ -47,13 +47,18 @@ describe("Wave 2 routes — auth enforcement", () => {
 		expect(response.status).toBe(401);
 	});
 
-	it("POST /api/telegram/webhook accepts requests (no sandbox auth required)", async () => {
+	it("POST /api/telegram/webhook does not use sandbox Bearer auth", async () => {
 		const response = await SELF.fetch("https://worker.test/api/telegram/webhook", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		// Telegram webhook is open (no sandbox auth) — should not be 401
-		expect(response.status).not.toBe(401);
+		// Telegram webhook uses its own secret check (X-Telegram-Bot-Api-Secret-Token),
+		// NOT sandbox Bearer auth. The sandbox auth 401 has a specific error body.
+		if (response.status === 401) {
+			const body = (await response.json()) as { error?: string };
+			expect(body.error).not.toContain("Authorization");
+		}
+		// Either passes (non-401 response) or 401 from Telegram secret check (not sandbox auth)
 	});
 });

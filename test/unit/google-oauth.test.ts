@@ -80,10 +80,11 @@ describe("Google OAuth", () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: false,
 				status: 401,
-				json: async () => ({
-					error: "invalid_grant",
-					error_description: "Token has been revoked",
-				}),
+				text: async () =>
+					JSON.stringify({
+						error: "invalid_grant",
+						error_description: "Token has been revoked",
+					}),
 			});
 
 			await expect(

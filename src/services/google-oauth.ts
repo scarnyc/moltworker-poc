@@ -55,8 +55,15 @@ async function refreshToken(
 	});
 
 	if (!response.ok) {
-		const error = (await response.json()) as GoogleOAuthError;
-		throw new Error(`Google OAuth refresh failed: ${error.error}`);
+		const errorText = await response.text().catch(() => "unknown");
+		let errorCode = `HTTP ${response.status}`;
+		try {
+			const parsed = JSON.parse(errorText) as { error?: string; error_description?: string };
+			errorCode = parsed.error ?? errorCode;
+		} catch {
+			// Non-JSON error body (HTML 503, plain text, etc.)
+		}
+		throw new Error(`Google OAuth refresh failed: ${errorCode}`);
 	}
 
 	const data = (await response.json()) as GoogleOAuthResponse;
