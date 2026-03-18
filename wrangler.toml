@@ -15,10 +15,24 @@ database_id = "local"
 binding = "R2"
 bucket_name = "moltworker-storage"
 
+[[r2_buckets]]
+binding = "R2_SKILLS"
+bucket_name = "moltworker-skills"
+
+[[r2_buckets]]
+binding = "R2_SESSIONS"
+bucket_name = "moltworker-sessions"
+
 [[kv_namespaces]]
 binding = "KV"
 id = "local"
 
+[[containers]]
+binding = "CONTAINERS"
+class_name = "ProductivityContainer"
+image = "./container/Dockerfile"
+
 [vars]
 ENVIRONMENT = "development"
 TELEGRAM_CHAT_ID = ""
+AI_GATEWAY_URL = ""

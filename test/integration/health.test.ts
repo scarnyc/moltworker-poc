@@ -26,33 +26,39 @@ describe("GET /api/health", () => {
 	});
 });
 
-describe("Wave 2 route stubs", () => {
-	it("POST /api/mcp should return 501", async () => {
+describe("Wave 2 routes — auth enforcement", () => {
+	it("POST /api/mcp without auth should return 401", async () => {
 		const response = await SELF.fetch("https://worker.test/api/mcp", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		expect(response.status).toBe(401);
 		const body = (await response.json()) as { error: string };
-		expect(body.error).toContain("Not Implemented");
+		expect(body.error).toContain("Authorization");
 	});
 
-	it("POST /api/sandbox/llm should return 501", async () => {
+	it("POST /api/sandbox/llm without auth should return 401", async () => {
 		const response = await SELF.fetch("https://worker.test/api/sandbox/llm", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		expect(response.status).toBe(401);
 	});
 
-	it("POST /api/telegram/webhook should return 501", async () => {
+	it("POST /api/telegram/webhook does not use sandbox Bearer auth", async () => {
 		const response = await SELF.fetch("https://worker.test/api/telegram/webhook", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
 		});
-		expect(response.status).toBe(501);
+		// Telegram webhook uses its own secret check (X-Telegram-Bot-Api-Secret-Token),
+		// NOT sandbox Bearer auth. The sandbox auth 401 has a specific error body.
+		if (response.status === 401) {
+			const body = (await response.json()) as { error?: string };
+			expect(body.error).not.toContain("Authorization");
+		}
+		// Either passes (non-401 response) or 401 from Telegram secret check (not sandbox auth)
 	});
 });

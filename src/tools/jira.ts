@@ -1,0 +1,138 @@
+import { z } from "zod";
+import type { Env } from "../types";
+
+const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
+
+export const SearchJiraSchema = z.object({
+	jql: z.string().min(1, "JQL query is required"),
+	maxResults: z.number().int().min(1).max(50).default(20),
+});
+
+export const GetJiraIssueSchema = z.object({
+	key: z.string().regex(JIRA_ISSUE_KEY_REGEX, "Invalid Jira issue key format (e.g., PROJ-123)"),
+});
+
+export const CreateJiraIssueSchema = z.object({
+	project: z.string().min(1, "Project key is required"),
+	summary: z.string().min(1, "Summary is required"),
+	issueType: z.string().default("Task"),
+	description: z.string().optional(),
+});
+
+function jiraHeaders(
+	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN">,
+): Record<string, string> {
+	const encoded = btoa(`${env.ATLASSIAN_EMAIL}:${env.ATLASSIAN_API_TOKEN}`);
+	return {
+		Authorization: `Basic ${encoded}`,
+		Accept: "application/json",
+		"Content-Type": "application/json",
+	};
+}
+
+function jiraBaseUrl(env: Pick<Env, "ATLASSIAN_DOMAIN">): string {
+	return `https://${env.ATLASSIAN_DOMAIN}/rest/api/3`;
+}
+
+export async function searchJira(
+	args: z.infer<typeof SearchJiraSchema>,
+	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
+): Promise<{ content: string }> {
+	const input = SearchJiraSchema.parse(args);
+	const url = `${jiraBaseUrl(env)}/search?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}`;
+
+	const res = await fetch(url, { headers: jiraHeaders(env) });
+	if (!res.ok) {
+		throw new Error(`Jira search failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+export async function getJiraIssue(
+	args: z.infer<typeof GetJiraIssueSchema>,
+	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
+): Promise<{ content: string }> {
+	const input = GetJiraIssueSchema.parse(args);
+	const url = `${jiraBaseUrl(env)}/issue/${input.key}`;
+
+	const res = await fetch(url, { headers: jiraHeaders(env) });
+	if (!res.ok) {
+		throw new Error(`Jira fetch failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+async function createJiraIssueHandler(
+	args: z.infer<typeof CreateJiraIssueSchema>,
+	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
+): Promise<{ content: string }> {
+	const input = CreateJiraIssueSchema.parse(args);
+	const url = `${jiraBaseUrl(env)}/issue`;
+
+	const body: Record<string, unknown> = {
+		fields: {
+			project: { key: input.project },
+			summary: input.summary,
+			issuetype: { name: input.issueType },
+			...(input.description
+				? {
+						description: {
+							type: "doc",
+							version: 1,
+							content: [
+								{
+									type: "paragraph",
+									content: [{ type: "text", text: input.description }],
+								},
+							],
+						},
+					}
+				: {}),
+		},
+	};
+
+	const res = await fetch(url, {
+		method: "POST",
+		headers: jiraHeaders(env),
+		body: JSON.stringify(body),
+	});
+	if (!res.ok) {
+		throw new Error(`Jira create failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+export const createJiraIssue = {
+	requiresHitl: true as const,
+	handler: createJiraIssueHandler,
+};
+
+export const searchJiraTool = {
+	name: "search_jira",
+	description: "Search Jira issues using JQL",
+	inputSchema: SearchJiraSchema,
+	requiresHitl: false as const,
+	credentialKey: "ATLASSIAN_API_TOKEN",
+	handler: searchJira,
+};
+
+export const getJiraIssueTool = {
+	name: "get_jira_issue",
+	description: "Get a single Jira issue by key",
+	inputSchema: GetJiraIssueSchema,
+	requiresHitl: false as const,
+	credentialKey: "ATLASSIAN_API_TOKEN",
+	handler: getJiraIssue,
+};
+
+export const createJiraIssueTool = {
+	name: "create_jira_issue",
+	description: "Create a new Jira issue (requires approval)",
+	inputSchema: CreateJiraIssueSchema,
+	requiresHitl: true as const,
+	credentialKey: "ATLASSIAN_API_TOKEN",
+	handler: createJiraIssueHandler,
+};
