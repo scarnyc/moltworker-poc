@@ -1,11 +1,14 @@
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
-/** Read-only scopes — safe for container injection */
+/** Read-only scopes — used by Worker for Google API read tools */
 export const READONLY_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.readonly",
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events.readonly",
 	"https://www.googleapis.com/auth/drive.readonly",
+	// Keep API is restricted (requires Google approval). Scope included for
+	// forward-compatibility; token refresh will succeed even if unused.
+	"https://www.googleapis.com/auth/keep.readonly",
 ] as const;
 
 /** Full scopes — Worker-only, used for HITL-gated write operations */

@@ -1,17 +1,15 @@
 /**
- * OpenClawContainer — spawns a sandboxed OpenClaw container with R2 mounts.
+ * OpenClawContainer — spawns an offline sandbox container for Worker-driven execution.
  *
- * General-purpose agent container configurable at spawn time via env vars
- * and R2 skill mounts. Different agents/skills are injected per session,
- * not baked into the image.
+ * Equip Architecture: The Worker drives the agent loop. The container is an
+ * offline execution sandbox that runs shell commands and returns output.
  *
- * Security properties (Security Invariant #1 — no credentials in agent-visible output):
- * - Only short-lived, read-only Google token injected
- * - OPENAI_API_KEY set to "placeholder" — real key injected by Worker LLM proxy
- * - No long-lived API keys (ATLASSIAN_API_TOKEN, GRANOLA_API_KEY, etc.)
- * - OPENAI_BASE_URL points to Worker LLM proxy, not directly to OpenAI
- * - MCP_SERVER_URL points to Worker MCP server (the security boundary)
- * - R2 mounts for skills and session state (skills at /root/skills, sessions at /root/.sessions)
+ * Security properties:
+ * - enableInternet: false — container has zero outbound network
+ * - Only 2 env vars: SESSION_ID (audit tracking) and OPENCLAW_HOME (config path)
+ * - No credentials, no API keys, no auth tokens
+ * - All external API calls happen in the Worker, never in the container
+ * - R2 mounts for skills (read-only) and sessions (read-write)
  */
 
 // ---------------------------------------------------------------------------
@@ -27,9 +25,8 @@ export interface ContainerInstance {
 }
 
 /**
- * Bindings the container spawner needs — only fields it is allowed to use.
- * Worker-only secrets (OPENAI_API_KEY, TELEGRAM_BOT_TOKEN, etc.) are
- * deliberately excluded so they cannot be accidentally forwarded.
+ * Bindings the container spawner needs — only Cloudflare bindings and
+ * non-secret config. No Worker secrets appear here.
  */
 export interface OpenClawContainerEnv {
 	/** Cloudflare Containers API binding (typed as unknown until SDK types land). */
@@ -40,30 +37,12 @@ export interface OpenClawContainerEnv {
 
 	/** R2 bucket for session state — mounted read-write at /root/.sessions. */
 	R2_SESSIONS: R2Bucket;
-
-	/** Shared secret the container uses to authenticate requests to the Worker. */
-	SANDBOX_AUTH_TOKEN: string;
-
-	/** AI Gateway base URL — used to build the Worker-side proxy URL. */
-	AI_GATEWAY_URL: string;
-
-	/** Telegram chat ID for notifications. */
-	TELEGRAM_CHAT_ID: string;
-
-	/** Deployment environment. */
-	ENVIRONMENT: "production" | "development";
-
-	/** Public URL of the deployed Worker. */
-	WORKER_URL: string;
 }
 
 /** Parameters for spawning a single container session. */
 export interface ContainerSpawnParams {
-	/** Unique session identifier passed to the container for tracking. */
+	/** Unique session identifier passed to the container for audit tracking. */
 	sessionId: string;
-
-	/** Short-lived (1 h) Google read-only OAuth access token. */
-	googleReadOnlyToken: string;
 }
 
 // Internal shape of the Containers binding — not yet exported by the CF SDK.
@@ -89,19 +68,16 @@ interface ContainerMount {
 // ---------------------------------------------------------------------------
 
 /**
- * Spawns an OpenClaw Container configured for secure execution.
- * All inter-process communication routes through the Worker; the
- * container never receives long-lived credentials.
+ * Spawns an offline OpenClaw container for Worker-driven execution.
  *
- * The container is general-purpose — different skills/agents are
- * injected via env vars and R2 mounts at spawn time.
+ * The container receives NO credentials — only a session ID and config path.
+ * The Worker runs shell commands via container.exec() and reads/writes files
+ * via R2 mounts. The container never makes HTTP calls.
  */
 export async function createOpenClawContainer(
 	env: OpenClawContainerEnv,
 	params: ContainerSpawnParams,
 ): Promise<ContainerInstance> {
-	const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
-
 	if (!env.CONTAINERS) {
 		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
 	}
@@ -111,28 +87,12 @@ export async function createOpenClawContainer(
 	try {
 		const container = await binding.create({
 			image: "moltworker-openclaw:latest",
-			enableInternet: false, // Security: container is offline by default. All egress through Worker proxy.
+			enableInternet: false, // Security: container is fully offline. All external calls via Worker.
 			defaultSleepAfter: "10m",
 			env: {
-				// LLM routing: OpenClaw -> Worker LLM proxy -> AI Gateway -> model
-				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
-
-				// MCP: OpenClaw -> Worker MCP server (security boundary for tool calls)
-				MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
-
-				// Auth: container authenticates to Worker on every request
-				SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
-
-				// Placeholder — OpenClaw custom provider requires OPENAI_API_KEY to be set,
-				// but the real key is injected by the Worker LLM proxy. This value never
-				// reaches OpenAI directly (container has no internet).
-				OPENAI_API_KEY: "placeholder",
-
-				// Short-lived read-only Google token (expires in ~1 h)
-				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
-
-				// Session tracking for audit logs and loop-guard
+				// Only 2 env vars — no credentials, no URLs, no tokens
 				SESSION_ID: params.sessionId,
+				OPENCLAW_HOME: "/root/.openclaw",
 			},
 			mounts: [
 				{ bucket: env.R2_SKILLS, path: "/root/skills" },

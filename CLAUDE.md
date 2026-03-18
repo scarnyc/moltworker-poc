@@ -6,20 +6,22 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 2. **Cloudflare moltworker** — Entrypoint Worker + Sandbox container + AI Gateway + R2 persistence + Zero Trust Access. Source: [blog](https://blog.cloudflare.com/moltworker-self-hosted-ai-agent/) | [repo](https://github.com/cloudflare/moltworker)
 3. **OpenAI Equip** — Responses API agent loop, container isolation, sidecar egress proxy with placeholder secrets, skill registry/bundle/runtime pattern. Source: `openai_blog/` screenshots
 
-## Status: Waves 1-3 Complete — Ready to Deploy
+## Status: Equip Architecture (Wave 5 In Progress)
 
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
 | 1 | #1 | 66 | Merged |
 | 2 | #2 | 174 | Merged |
 | 3 | #3 | 285 | Merged |
+| 4 | #4 | 286 | Merged |
+| 5 | — | 286+ | In progress — Equip architecture (Worker-driven agent loop) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (285 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (286 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -32,65 +34,44 @@ pnpm deploy           # wrangler deploy (production)
 - Hono `app.request(input, requestInit, env, executionCtx)` — env is 3rd arg, not 2nd
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
+- R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 
 ---
 
 ## Architecture
 
-### Cloudflare Moltworker Stack
+### Equip Architecture on Cloudflare
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Cloudflare Edge                                             │
-│                                                              │
-│  ┌──────────────────┐    ┌──────────────────────────────┐   │
-│  │  ENTRYPOINT       │    │  AI GATEWAY                   │   │
-│  │  WORKER (Hono)    │───▶│  Rate limiting, logging,      │   │
-│  │                   │    │  model routing, caching        │   │
-│  │  Auth + routing   │    └──────────────────────────────┘   │
-│  │  Session mgmt     │                                       │
-│  │  Zero Trust gate  │    ┌──────────────────────────────┐   │
-│  └───────┬──────────┘    │  R2 BUCKET                     │   │
-│          │               │  Session state, audit logs,     │   │
-│          ▼               │  skill bundles                  │   │
-│  ┌──────────────────┐    └──────────────────────────────┘   │
-│  │  SANDBOX           │                                       │
-│  │  CONTAINER          │    Sandbox is OFFLINE by default.    │
-│  │  (OpenClaw agent)   │    All egress routes through the    │
-│  │                     │    entrypoint worker's proxy.        │
-│  │  - Agent reasoning  │                                      │
-│  │  - Tool execution   │    Placeholder secrets only —        │
-│  │  - Skill runtime    │    real creds injected at proxy.     │
-│  │                     │                                      │
-│  │  NO raw credentials │                                      │
-│  │  NO direct internet │                                      │
-│  └─────────────────────┘                                      │
-└─────────────────────────────────────────────────────────────┘
-```
+Worker drives the agent loop (like OpenAI Responses API). Container is an
+offline sandbox that only runs shell commands. All API calls happen in the Worker.
 
-### Mapping Sentinel → Cloudflare
+**Three layers:**
+1. **AI Gateway** — rate limiting, logging, caching, model routing
+2. **Worker** — agent loop orchestrator (`src/agent/loop.ts`), credential injection, audit, tool dispatch
+3. **Container** — offline sandbox (`enableInternet: false`), 2 env vars only (`SESSION_ID`, `OPENCLAW_HOME`)
+
+### Mapping Sentinel → Equip on Cloudflare
 
 | Sentinel Component | Cloudflare Equivalent | Notes |
 |--------------------|----------------------|-------|
-| Executor (trusted, Docker) | Entrypoint Worker (Hono) | Auth, classification, credential injection, audit |
-| Agent (untrusted, Docker `internal: true`) | Sandbox container (offline) | No internet, no raw creds |
-| `/proxy/llm/*` LLM proxy | AI Gateway | Model routing, rate limiting, prompt caching |
-| `/proxy/egress` egress proxy | Worker-side egress handler | Placeholder→credential swap, domain allowlist, SSRF block |
-| SQLite audit log + Merkle chain | R2 + D1 | Append-only audit persistence |
-| Encrypted vault (AES-256-GCM) | Workers Secrets + Vault KV | Credential storage, injected at proxy time |
-| Docker network isolation | Sandbox network policy | Container has no outbound route except through Worker |
-| Ed25519 manifest signing | (evaluate need) | May simplify if CF provides tamper-evidence |
-| TUI confirmation | Web confirmation UI + Zero Trust | Cloudflare Access gates the confirmation endpoint |
+| Executor (trusted, Docker) | Worker (Hono) — drives agent loop | Auth, credential injection, audit, tool dispatch |
+| Agent (untrusted, Docker `internal: true`) | Sandbox container (offline, 2 env vars) | No internet, no creds, only shell commands |
+| `/proxy/llm/*` LLM proxy | AI Gateway (Worker calls directly) | Model routing, rate limiting, prompt caching |
+| `/proxy/egress` egress proxy | Worker-side tool handlers | Google, Brave, Granola, Telegram tools in Worker |
+| SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
+| Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
+| Docker network isolation | Container `enableInternet: false` | Container has zero outbound network |
+| TUI confirmation | Telegram HITL + Zero Trust | Cloudflare Access gates confirmation endpoints |
 
-### OpenAI Equip Patterns to Adopt
+### OpenAI Equip Patterns (Adopted)
 
 | Equip Pattern | Our Implementation |
 |--------------|-------------------|
-| Responses API agent loop (model ↔ container feedback) | OpenClaw agent loop inside Sandbox |
-| Sidecar egress proxy with placeholder secrets | Entrypoint Worker egress handler (same as Sentinel's `/proxy/egress`) |
-| Skill Registry → Bundle Storage → Container Runtime | R2 skill bundles, Worker-side registry, Sandbox mounts at `/skills/` |
-| Session multiplexer (async command execution) | Sandbox session IDs for concurrent tool calls |
-| Streaming shell output (chunked model feedback) | Sandbox → Worker streaming via WebSocket or SSE |
+| Responses API agent loop (model ↔ container feedback) | `src/agent/loop.ts` — Worker drives Model ↔ Container loop |
+| Sidecar egress proxy with placeholder secrets | Worker-side tool handlers — credentials never leave Worker |
+| Skill Registry → Bundle Storage → Container Runtime | `src/skills/loader.ts` — KV metadata + R2 bundles + `/root/skills/` mount |
+| Session multiplexer (async command execution) | Session IDs per agent loop run |
+| Streaming shell output (chunked model feedback) | Container stdout/stderr via Sandbox SDK |
 
 ---
 
@@ -149,6 +130,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | `docs/specs/` | Phase 2 design specs (credential zeroization, pipeline state machine, E2E integration tests) |
 | `docs/plans/` | Implementation plans (Phase 1, memory store, pipeline phases, wave designs) |
 | `docs/security/gws-cli-audit.md` | Google Workspace CLI security audit |
+| `scripts/setup-cloudflare.sh` | Idempotent CF resource provisioning (D1, R2, KV, migrations, skill uploads) |
+| `scripts/verify-deployment.sh` | Post-deploy verification (health, D1 tables, R2 objects, KV access) |
 
 ---
 
@@ -178,6 +161,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - All egress from Sandbox through Worker proxy — no direct internet
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
+- Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
+- Container exec results: always check exitCode, call destroy() on failure
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
