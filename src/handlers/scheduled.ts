@@ -60,11 +60,10 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			R2_SKILLS: env.R2_SKILLS,
 			R2_SESSIONS: env.R2_SESSIONS,
 			SANDBOX_AUTH_TOKEN: sandboxToken,
-			OPENAI_API_KEY: env.OPENAI_API_KEY,
 			AI_GATEWAY_URL: env.AI_GATEWAY_URL,
-			TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN,
 			TELEGRAM_CHAT_ID: env.TELEGRAM_CHAT_ID,
-			ENVIRONMENT: env.ENVIRONMENT,
+			ENVIRONMENT: env.ENVIRONMENT as OpenClawContainerEnv["ENVIRONMENT"],
+			WORKER_URL: env.WORKER_URL,
 		};
 
 		// createOpenClawContainer builds OPENAI_BASE_URL and MCP_SERVER_URL

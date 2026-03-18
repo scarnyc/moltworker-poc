@@ -73,13 +73,6 @@ export interface CredentialBinding {
 	readonly authType: "bearer" | "basic" | "query_param";
 }
 
-export interface OpenClawContainerConfig {
-	readonly sleepAfter: string;
-	readonly env: {
-		readonly GOOGLE_WORKSPACE_CLI_TOKEN: string;
-	};
-}
-
 export interface CodeContainerConfig {
 	readonly sleepAfter: string;
 	// No credentials at all.

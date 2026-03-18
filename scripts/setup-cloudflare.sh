@@ -91,7 +91,7 @@ fi
 heading "R2 Buckets"
 
 R2_BUCKETS=("moltworker-storage" "moltworker-skills" "moltworker-sessions" "moltworker-workspace")
-EXISTING_BUCKETS=$(wrangler r2 bucket list 2>/dev/null | grep -oE 'moltworker-[a-z]+' || true)
+EXISTING_BUCKETS=$(wrangler r2 bucket list --json 2>/dev/null | jq -r '.[].name' || true)
 
 for bucket in "${R2_BUCKETS[@]}"; do
     if echo "$EXISTING_BUCKETS" | grep -qx "$bucket"; then

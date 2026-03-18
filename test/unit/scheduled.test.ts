@@ -258,10 +258,12 @@ describe("handleScheduled", () => {
 
 		expect(createOpenClawContainer).toHaveBeenCalledOnce();
 		const containerEnvArg = vi.mocked(createOpenClawContainer).mock.calls[0]?.[0];
-		// OpenClawContainerEnv must never forward the actual API key value into container env vars
-		// (createOpenClawContainer enforces this internally — verify we pass OpenClawContainerEnv correctly)
+		// OpenClawContainerEnv structurally excludes Worker-only secrets
+		expect(containerEnvArg).not.toHaveProperty("OPENAI_API_KEY");
 		expect(containerEnvArg).not.toHaveProperty("ATLASSIAN_API_TOKEN");
 		expect(containerEnvArg).not.toHaveProperty("BRAVE_SEARCH_KEY");
+		expect(containerEnvArg).not.toHaveProperty("TELEGRAM_BOT_TOKEN");
+		expect(containerEnvArg).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
 	});
 
 	// -------------------------------------------------------------------------
