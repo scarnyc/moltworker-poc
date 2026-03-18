@@ -47,4 +47,30 @@ describe("SSRF Guard", () => {
 	it("should block IPv6 loopback", () => {
 		expect(() => validateEgressDestination(new URL("https://[::1]/api"))).toThrow();
 	});
+
+	it("should block 172.31.x.x (upper boundary of private range)", () => {
+		expect(() => validateEgressDestination(new URL("https://172.31.255.255/api"))).toThrow();
+	});
+
+	it("should allow 172.32.0.1 (just outside private range)", () => {
+		expect(() => validateEgressDestination(new URL("https://172.32.0.1/api"))).not.toThrow();
+	});
+
+	it("should allow 172.15.0.1 (just below private range)", () => {
+		expect(() => validateEgressDestination(new URL("https://172.15.0.1/api"))).not.toThrow();
+	});
+
+	it("should block decimal-encoded localhost (2130706433)", () => {
+		// 2130706433 = 127.0.0.1 in decimal
+		expect(() => validateEgressDestination(new URL("https://2130706433/api"))).toThrow();
+	});
+
+	it("should block IPv6 private addresses", () => {
+		expect(() => validateEgressDestination(new URL("https://[fc00::1]/api"))).toThrow();
+		expect(() => validateEgressDestination(new URL("https://[fe80::1]/api"))).toThrow();
+	});
+
+	it("should block AWS ECS metadata endpoint", () => {
+		expect(() => validateEgressDestination(new URL("https://169.254.170.2/api"))).toThrow();
+	});
 });

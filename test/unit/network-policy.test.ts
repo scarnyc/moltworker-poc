@@ -84,4 +84,37 @@ describe("Network Policy", () => {
 			validateNetworkPolicy(new URL("https://api.telegram.org/bot/send"), customPolicy),
 		).toThrow("not in allowed domains");
 	});
+
+	it("should block explicitly denied domains", () => {
+		const policy = {
+			allowedDomains: ["example.com"],
+			deniedDomains: ["evil.example.com"],
+			deniedPatterns: [],
+		};
+		expect(() =>
+			validateNetworkPolicy(new URL("https://evil.example.com/api"), policy),
+		).toThrow("explicitly denied");
+	});
+
+	it("should block domains matching denied patterns", () => {
+		const policy = {
+			allowedDomains: ["example.com"],
+			deniedDomains: [],
+			deniedPatterns: [/^malware\./],
+		};
+		expect(() =>
+			validateNetworkPolicy(new URL("https://malware.example.com/api"), policy),
+		).toThrow("denied pattern");
+	});
+
+	it("should prioritize denied over allowed", () => {
+		const policy = {
+			allowedDomains: ["example.com"],
+			deniedDomains: ["example.com"],
+			deniedPatterns: [],
+		};
+		expect(() =>
+			validateNetworkPolicy(new URL("https://example.com/api"), policy),
+		).toThrow("explicitly denied");
+	});
 });

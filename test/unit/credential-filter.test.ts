@@ -69,6 +69,20 @@ describe("CredentialFilter", () => {
 		it("should handle empty string", () => {
 			expect(CredentialFilter.filter("")).toBe("");
 		});
+
+		it("should redact AWS access keys", () => {
+			const input = "key: AKIAIOSFODNN7EXAMPLE";
+			const result = CredentialFilter.filter(input);
+			expect(result).not.toContain("AKIA");
+			expect(result).toContain("[REDACTED]");
+		});
+
+		it("should redact GitHub fine-grained PATs", () => {
+			const input = "auth: github_pat_" + "a".repeat(82);
+			const result = CredentialFilter.filter(input);
+			expect(result).not.toContain("github_pat_");
+			expect(result).toContain("[REDACTED]");
+		});
 	});
 
 	describe("containsCredential", () => {
