@@ -1,0 +1,47 @@
+{
+	"email_summary": [
+		{
+			"sender": "boss@company.com",
+			"subject": "Q1 Report Review",
+			"snippet": "Please review the attached Q1 report by EOD",
+			"date": "2026-03-17T09:00:00Z",
+			"labels": ["INBOX", "IMPORTANT"]
+		}
+	],
+	"calendar_summary": [
+		{
+			"title": "Team Standup",
+			"start_time": "2026-03-17T10:00:00Z",
+			"end_time": "2026-03-17T10:30:00Z",
+			"location": "Zoom",
+			"attendees": ["alice@co.com", "bob@co.com"]
+		}
+	],
+	"jira_summary": [
+		{
+			"key": "DAO-142",
+			"summary": "Fix authentication timeout",
+			"status": "In Progress",
+			"assignee": "will",
+			"priority": "High"
+		}
+	],
+	"granola_summary": [
+		{
+			"title": "Product Sync",
+			"date": "2026-03-17",
+			"key_points": ["Decided on v2 API design", "Launch date: April 1"],
+			"action_items": ["Will: write API spec by Thursday"]
+		}
+	],
+	"news_summary": [
+		{
+			"title": "GPT-5 Released",
+			"source": "OpenAI Blog",
+			"url": "https://openai.com/blog/gpt-5",
+			"summary": "OpenAI releases GPT-5 with improved reasoning"
+		}
+	],
+	"task_updates": [],
+	"briefing_text": "Good morning! Here is your daily briefing..."
+}
