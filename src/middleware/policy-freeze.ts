@@ -1,6 +1,32 @@
 import type { MiddlewareHandler } from "hono";
 import { DEFAULT_NETWORK_POLICY } from "../security/network-policy";
-import type { Env, PolicyConfig } from "../types";
+import { DEFAULT_TOOL_POLICY } from "../security/tool-policy";
+import type { Env, PolicyConfig, ToolPolicyConfig } from "../types";
+
+/** Deep-freeze a ToolPolicyConfig so nested entries and conditionalRules are immutable */
+function deepFreezeToolPolicy(policy: ToolPolicyConfig): ToolPolicyConfig {
+	const frozen: Record<string, unknown> = {};
+	for (const [key, entry] of Object.entries(policy)) {
+		if (entry.conditionalRules) {
+			for (const rule of entry.conditionalRules) {
+				try {
+					new RegExp(rule.pattern, "i");
+				} catch (err) {
+					throw new Error(
+						`Invalid regex in tool policy conditional rule for "${key}": ${rule.pattern} — ${err instanceof Error ? err.message : "invalid pattern"}`,
+					);
+				}
+			}
+		}
+		frozen[key] = Object.freeze({
+			...entry,
+			conditionalRules: entry.conditionalRules
+				? Object.freeze(entry.conditionalRules.map((r) => Object.freeze(r)))
+				: undefined,
+		});
+	}
+	return Object.freeze(frozen) as ToolPolicyConfig;
+}
 
 export function createPolicyFreezeMiddleware() {
 	let frozen = false;
@@ -16,6 +42,8 @@ export function createPolicyFreezeMiddleware() {
 			confirmationPolicy: Object.freeze(config.confirmationPolicy),
 			credentialBindings: Object.freeze(config.credentialBindings),
 			blockedCategories: Object.freeze(config.blockedCategories),
+			toolPolicy: deepFreezeToolPolicy(config.toolPolicy),
+			injectionSensitivity: config.injectionSensitivity, // string primitive — immutable by nature
 		});
 		frozen = true;
 	}
@@ -31,6 +59,8 @@ export function createPolicyFreezeMiddleware() {
 				confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
 				credentialBindings: [],
 				blockedCategories: [],
+				toolPolicy: DEFAULT_TOOL_POLICY,
+				injectionSensitivity: "balanced" as const,
 			});
 		}
 		c.set("policy" as never, policyConfig);

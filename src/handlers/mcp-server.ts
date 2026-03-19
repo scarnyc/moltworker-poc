@@ -2,8 +2,11 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
-import { getTool, isToolSensitive, mcpToolsList } from "../tools/registry";
-import type { Env } from "../types";
+import { scanForInjection } from "../security/prompt-injection";
+import { evaluateToolPolicy } from "../security/tool-policy";
+import { AuditLogger } from "../services/audit-logger";
+import { getTool, mcpToolsList } from "../tools/registry";
+import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
 /** MCP JSON-RPC 2.0 request schema */
 const McpRequestSchema = z.object({
@@ -25,11 +28,12 @@ type McpRequest = z.infer<typeof McpRequestSchema>;
  * 1. Parse JSON-RPC 2.0 request (Zod)
  * 2. Look up tool in registry by name (JSON-RPC error if not found)
  * 3. Validate tool arguments with tool's Zod schema
- * 4. Audit log every call (Invariant #2)
- * 5. If tool.requiresHitl → call confirmation gate (Invariant #3)
- * 6. Execute tool handler with env
- * 7. Apply credential filter on response (Invariant #1)
- * 8. Return JSON-RPC 2.0 success response
+ * 4. Scan for prompt injection in tool args (high → block, medium → flag)
+ * 5. Audit log every call (Invariant #2)
+ * 6. Evaluate three-tier tool policy: deny → 403, ask → HITL gate, allow → proceed
+ * 7. Execute tool handler with env
+ * 8. Apply credential filter on response (Invariant #1)
+ * 9. Return JSON-RPC 2.0 success response
  */
 export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// Parse MCP request body
@@ -120,20 +124,80 @@ async function handleToolCall(
 		);
 	}
 
-	// Audit log every tool call (Invariant #2)
+	// Get AuditLogger from context (set by auditMiddleware) or create one
+	const auditLogger =
+		(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
 	const requestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
+	const sessionId = c.req.header("X-Session-ID") ?? requestId;
+
+	// Prompt injection scan on tool arguments (OWASP ASI01 — defense-in-depth)
+	const injectionSensitivity =
+		(c.get("policy" as never) as { injectionSensitivity?: string } | undefined)
+			?.injectionSensitivity ?? "balanced";
+	const injectionResult = scanForInjection(
+		(inputParsed.data ?? {}) as Record<string, unknown>,
+		injectionSensitivity as InjectionSensitivity,
+	);
+
+	if (injectionResult.detected && injectionResult.confidence === "high") {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "injection_blocked",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					patterns: injectionResult.patterns,
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit injection_blocked`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32602,
+					message: "Request blocked: potential prompt injection detected",
+				},
+			},
+			403,
+		);
+	}
+
+	if (injectionResult.detected && injectionResult.confidence === "medium") {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "injection_flagged",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					patterns: injectionResult.patterns,
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit injection_flagged`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+	}
+
+	// Audit log every tool call (Invariant #2) — uses AuditLogger for hash chain (Invariant #7)
 	try {
-		await c.env.DB.prepare(
-			"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-		)
-			.bind(
-				requestId,
-				"mcp_tool_call",
-				"sandbox",
-				JSON.stringify({ tool: toolName, args: inputParsed.data }),
-				new Date().toISOString(),
-			)
-			.run();
+		await auditLogger.log({
+			request_id: requestId,
+			action: "mcp_tool_call",
+			actor: "sandbox",
+			details: JSON.stringify({ tool: toolName, args: inputParsed.data }),
+		});
 	} catch (auditErr) {
 		console.error(
 			`[${requestId}] SECURITY: audit_log insert failed for tool="${toolName}"`,
@@ -152,8 +216,48 @@ async function handleToolCall(
 		);
 	}
 
-	// HITL gate for sensitive tools (Invariant #3)
-	if (isToolSensitive(toolName)) {
+	// Three-tier tool policy gate (Invariant #3 — Rampart-inspired)
+	const policy = c.get("policy" as never) as PolicyConfig | undefined;
+	if (!policy) {
+		console.error(
+			`[${requestId}] SECURITY: policy config missing — all tools will be denied (fail-closed)`,
+		);
+	}
+	const toolPolicy = policy?.toolPolicy ?? {};
+	const approval = evaluateToolPolicy(
+		toolPolicy,
+		toolName,
+		(inputParsed.data ?? {}) as Record<string, unknown>,
+	);
+
+	if (approval === "deny") {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "tool_denied",
+				actor: "sandbox",
+				details: JSON.stringify({ tool: toolName, reason: "policy_deny" }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit tool_denied`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32603,
+					message: filterCredentials(`Tool "${toolName}" is denied by security policy`),
+				},
+			},
+			403,
+		);
+	}
+
+	if (approval === "ask") {
 		const confirmation = await requestConfirmation(c.env as unknown as Record<string, unknown>, {
 			toolName,
 			args: inputParsed.data as Record<string, unknown>,
@@ -186,6 +290,8 @@ async function handleToolCall(
 
 		// status === "approved" — continue to execution
 	}
+
+	// approval === "allow" — proceed to execution
 
 	// Execute tool with env for credential injection
 	let result: { content: string };

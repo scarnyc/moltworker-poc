@@ -130,9 +130,7 @@ describe("spawnCodeContainer", () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Add feature", "org/repo");
 
-		expect(mockStub.start).toHaveBeenCalledWith(
-			expect.objectContaining({ enableInternet: true }),
-		);
+		expect(mockStub.start).toHaveBeenCalledWith(expect.objectContaining({ enableInternet: true }));
 	});
 
 	it("injects SESSION_ID into container env", async () => {

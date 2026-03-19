@@ -6,7 +6,69 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 2. **Cloudflare moltworker** — Entrypoint Worker + Sandbox container + AI Gateway + R2 persistence + Zero Trust Access. Source: [blog](https://blog.cloudflare.com/moltworker-self-hosted-ai-agent/) | [repo](https://github.com/cloudflare/moltworker)
 3. **OpenAI Equip** — Responses API agent loop, container isolation, sidecar egress proxy with placeholder secrets, skill registry/bundle/runtime pattern. Source: `openai_blog/` screenshots
 
-## Status: OpenClaw-Driven Architecture (Wave 5 In Progress)
+## Status: Deployed to Production
+
+Worker live at `https://moltworker.moltworkers.workers.dev`
+Container image in CF registry. Cron: `30 11 * * *` UTC.
+
+The Worker is live and healthy in production.
+
+Deployment Status
+
+  ┌───────┬───────────────────────────┐
+  │ Check │          Result           │
+  ├───────┼───────────────────────────┤
+  │ Worke │ https://moltworker.moltwo │
+  │ r dep │ rkers.workers.dev         │
+  │ loyed │                           │
+  ├───────┼───────────────────────────┤
+  │ Healt │ {"status":"ok","environme │
+  │ h end │ nt":"production"}         │
+  │ point │                           │
+  ├───────┼───────────────────────────┤
+  │ Conta │                           │
+  │ iner  │ Pushed to CF registry     │
+  │ image │                           │
+  ├───────┼───────────────────────────┤
+  │ Teleg │                           │
+  │ ram   │ Set successfully          │
+  │ webho │                           │
+  │ ok    │                           │
+  ├───────┼───────────────────────────┤
+  │ D1    │                           │
+  │ datab │ 6 tables migrated         │
+  │ ase   │                           │
+  ├───────┼───────────────────────────┤
+  │ R2 bu │                           │
+  │ ckets │ Created + skills uploaded │
+  │  (×4) │                           │
+  ├───────┼───────────────────────────┤
+  │ KV    │                           │
+  │ names │ Created                   │
+  │ pace  │                           │
+  ├───────┼───────────────────────────┤
+  │ Secre │ OPENAI_API_KEY,           │
+  │ ts    │ TELEGRAM_BOT_TOKEN,       │
+  │ set   │ SANDBOX_AUTH_TOKEN,       │
+  │       │ TELEGRAM_WEBHOOK_SECRET   │
+  └───────┴───────────────────────────┘
+
+What's working now:
+
+  - Health endpoint (public)
+  - Telegram webhook receiving
+  - Cron trigger (30 11 * * * UTC daily)
+  - Container infrastructure ready
+
+Remaining to complete later:
+
+- Google OAuth credentials (needed for calendar/Gmail tools)
+- Granola, Brave Search API keys (needed for those specific tools)
+- Openclaw onboarding
+- CODE_DEPLOY_KEY GitHub PAT (needed for code container git push)
+- Zero Trust Access setup (to protect human-facing routes)
+- Smoke test: Send / briefing to your Telegram bot to test the full agent loop (will need Google OAuth to fully work)
+- Sending a message to the Telegram bot to test the webhook
 
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
@@ -14,7 +76,7 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 | 2 | #2 | 174 | Merged |
 | 3 | #3 | 285 | Merged |
 | 4 | #4 | 286 | Merged |
-| 5 | — | 286+ | In progress — restore OpenClaw-driven agent loop |
+| 5 | — | 286+ | Merged — deployed to production |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -26,7 +88,7 @@ pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
 pnpm dev              # wrangler dev (local)
-pnpm deploy           # wrangler deploy (production)
+pnpm deploy           # wrangler deploy (production) — if Docker path issues: WRANGLER_DOCKER_BIN=/usr/local/bin/docker npx wrangler deploy
 ```
 
 ### Testing Gotchas
@@ -83,17 +145,27 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | # | Invariant | CF Mechanism |
 |---|-----------|-------------|
 | 1 | **No credentials in agent-visible output** — credential patterns stripped before results reach Sandbox | Worker MCP server filters tool results before returning to container |
-| 2 | **All tool calls audited** — every action logged with session/agent ID before execution | R2 append-only log or D1 audit table |
-| 3 | **Blocked tool categories enforced** — dangerous operations denied unless allowlisted | Worker-side policy classifier (port of `packages/policy/`) |
+| 2 | **All tool calls audited** — every action logged with session/agent ID before execution | D1 `audit_log` table via `AuditLogger` (SHA-256 hash chain) |
+| 3 | **Blocked tool categories enforced** — dangerous operations denied unless allowlisted | Three-tier tool policy engine (`src/security/tool-policy.ts`) — deny/ask/allow with conditional rules |
 | 4 | **Memory size caps** — agent memory capped per-entry and per-session | Worker-enforced limits on R2/KV writes |
 | 5 | **No credentials in memory** — entries scanned for credential patterns before persistence | Worker-side scan before R2/KV write |
 | 6 | **Policy frozen at startup** — config immutable after Worker initialization | `Object.freeze()` in Worker `fetch()` handler init |
 | 7 | **Tamper-evident audit** — hash chain over audit entries | SHA-256 chain in D1/R2; evaluate Ed25519 necessity |
-| 8 | **SSRF blocked** — private IPs, localhost, metadata endpoints rejected | Worker egress handler validates destinations |
+| 8 | **SSRF blocked** — private IPs, localhost, metadata endpoints rejected | Worker egress handler validates destinations + exfiltration domain blocklist in `network-policy.ts` |
 | 9 | **Per-session rate limiting** — GCRA or token bucket per session | AI Gateway rate limiting + Worker-side per-session tracking |
 | 10 | **PII scrubbed from outbound** — SSN, phone, email patterns redacted | Worker-side redaction before Sandbox sees results |
 | 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | Container `defaultSleepAfter: 10m` + poll timeout (5 min) bound total execution time |
 | 12 | **Path whitelist** — file access restricted to allowed roots in Sandbox | Sandbox filesystem policy |
+
+### Rampart-Inspired Security Hardening (Wave 6)
+
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| Tool policy engine | `src/security/tool-policy.ts` | Three-tier deny/ask/allow with conditional rules per tool. Default-deny for unknown tools. |
+| Prompt injection scanner | `src/security/prompt-injection.ts` | Scans MCP tool args for injection patterns (system prompt override, role injection, tool manipulation, base64 evasion). |
+| Exfiltration domain blocklist | `src/security/network-policy.ts` | Blocks known exfil domains (ngrok, requestbin, webhook.site, etc.) — defense-in-depth behind CF Gateway. |
+| SIEM audit export | `src/handlers/audit-export.ts` | `GET /api/admin/audit/export` — JSONL/CEF export of D1 audit log. Admin auth via `ADMIN_API_KEY`. |
+| Guardrails error handling | `src/handlers/llm-proxy.ts` | Handles AI Gateway Guardrails blocks (2016/2017) with audit logging. |
 
 ---
 
@@ -102,7 +174,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | Layer | Technology |
 |-------|-----------|
 | Runtime | Cloudflare Workers |
-| Sandbox | Cloudflare Sandbox SDK (container API) |
+| Sandbox | @cloudflare/containers (DO-based container lifecycle) |
 | Framework | Hono (same as Sentinel — portable) |
 | Language | TypeScript (strict mode) |
 | LLM Routing | Cloudflare AI Gateway |
@@ -121,7 +193,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | Location | Contents |
 |----------|---------|
 | `docs/sentinel_claude_md.md` | Full Sentinel architecture, 12 security invariants, 60+ gotchas, build progress (1100+ tests), project layout, conventions |
-| `openai_blog/` | 13 screenshots from OpenAI "Equip" blog — tool types, Responses API agent loop, streaming output, session multiplexing, container capabilities, egress proxy with placeholder secrets, skill registry/bundle/runtime pattern, agent task orchestration phases |
+| `openai_blog/` | OpenAI "Equip" blog reference (screenshots removed — patterns documented in Architecture section above) |
 | `docs/guides/openclaw-sentinel-setup.md` | OpenClaw + Sentinel deployment guide — egress proxy, placeholder tokens, Docker networking, hardening checklist |
 | `docs/superpowers/specs/2026-03-16-execution-delegation-design.md` | Design for closing the execution plane gap — `before_tool_call` hook returning `result` field for delegated execution |
 | `docs/superpowers/specs/2026-03-15-telegram-single-bot-design.md` | Telegram single-bot confirmation via egress proxy interception — `getUpdates` response rewriting |
@@ -141,9 +213,10 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | Decision | Resolution |
 |----------|-----------|
 | Audit storage | D1 (`audit_log` table with `prev_hash`/`entry_hash` columns for hash chain) |
-| Credential management | Workers Secrets (13 secrets via `wrangler secret put`) |
+| Credential management | Workers Secrets (14 secrets via `wrangler secret put` — includes `ADMIN_API_KEY` for audit export) |
 | Skill bundle format | R2 bucket `moltworker-skills/` mounted at `/root/skills/` |
 | Sentinel invariant simplification | Ed25519 dropped; SHA-256 hash chain columns in D1 schema |
+| Container SDK | @cloudflare/containers DO pattern — class extends Container, exported from worker.ts, wrangler.toml needs [[containers]] + [[durable_objects.bindings]] + [[migrations]] |
 
 ---
 
@@ -163,7 +236,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
-- Container exec results: always check exitCode, call destroy() on failure
+- Container runCommand results: always check exitCode, call destroy() on failure
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`

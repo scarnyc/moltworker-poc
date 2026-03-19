@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AuditLogger } from "../../src/services/audit-logger";
 
 describe("AuditLogger", () => {
@@ -37,5 +37,79 @@ describe("AuditLogger", () => {
 			.first<{ timestamp: string }>();
 
 		expect(row?.timestamp).toBeTruthy();
+	});
+
+	describe("log() — throwing behavior", () => {
+		it("should propagate errors from D1 failures", async () => {
+			// Create a logger with a broken DB stub
+			const brokenDb = {
+				prepare: () => ({
+					first: () => Promise.resolve(null),
+					bind: () => ({
+						run: () => Promise.reject(new Error("D1 write failed")),
+					}),
+				}),
+				batch: () => Promise.reject(new Error("D1 batch failed")),
+			} as unknown as D1Database;
+
+			const logger = new AuditLogger(brokenDb);
+			await expect(
+				logger.log({
+					request_id: "test-throw",
+					action: "test",
+					actor: "test",
+					details: "{}",
+				}),
+			).rejects.toThrow("D1 batch failed");
+		});
+	});
+
+	describe("logBestEffort() — non-throwing behavior", () => {
+		it("should not throw on D1 failures", async () => {
+			const brokenDb = {
+				prepare: () => ({
+					first: () => Promise.resolve(null),
+					bind: () => ({
+						run: () => Promise.reject(new Error("D1 write failed")),
+					}),
+				}),
+				batch: () => Promise.reject(new Error("D1 batch failed")),
+			} as unknown as D1Database;
+
+			const logger = new AuditLogger(brokenDb);
+			const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+			// Should not throw
+			await logger.logBestEffort({
+				request_id: "test-best-effort",
+				action: "test",
+				actor: "test",
+				details: "{}",
+			});
+
+			expect(consoleSpy).toHaveBeenCalledWith(
+				expect.stringContaining("AUDIT_LOG_FAILURE"),
+				expect.any(String),
+			);
+
+			consoleSpy.mockRestore();
+		});
+
+		it("should still insert successfully when D1 is healthy", async () => {
+			const logger = new AuditLogger(env.DB);
+			await logger.logBestEffort({
+				request_id: "test-best-effort-ok",
+				action: "info_log",
+				actor: "worker",
+				details: "{}",
+			});
+
+			const row = await env.DB.prepare("SELECT * FROM audit_log WHERE request_id = ?")
+				.bind("test-best-effort-ok")
+				.first();
+
+			expect(row).toBeTruthy();
+			expect(row?.action).toBe("info_log");
+		});
 	});
 });
