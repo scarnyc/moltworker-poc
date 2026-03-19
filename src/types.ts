@@ -90,6 +90,15 @@ export interface AuditEntry {
 
 export type ToolApprovalMode = "deny" | "ask" | "allow";
 
+export type OwaspCategory =
+	| "data-read"
+	| "data-write"
+	| "data-write-destructive"
+	| "web-search"
+	| "notification"
+	| "code-execution"
+	| "uncategorized";
+
 export interface ConditionalRule {
 	readonly field: string;
 	readonly pattern: string;
@@ -98,7 +107,7 @@ export interface ConditionalRule {
 
 export interface ToolPolicyEntry {
 	readonly approvalMode: ToolApprovalMode;
-	readonly owaspCategory: string;
+	readonly owaspCategory: OwaspCategory;
 	readonly conditionalRules?: readonly ConditionalRule[];
 }
 

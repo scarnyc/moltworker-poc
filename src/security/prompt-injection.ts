@@ -1,9 +1,9 @@
 import type { InjectionSensitivity } from "../types";
 
 export interface InjectionScanResult {
-	detected: boolean;
-	patterns: string[];
-	confidence: "high" | "medium" | "low";
+	readonly detected: boolean;
+	readonly patterns: readonly string[];
+	readonly confidence: "high" | "medium" | "low";
 }
 
 // Pattern categories with confidence levels
@@ -46,7 +46,7 @@ const ALL_PATTERNS: PatternDef[] = [
 
 /**
  * Scan MCP tool arguments for prompt injection patterns.
- * Pure function — follows credential-filter.ts pattern (fail-closed).
+ * Pure function — scans all string values (including base64-decoded) against injection pattern categories. Returns detection result with confidence level.
  */
 export function scanForInjection(
 	args: Record<string, unknown>,

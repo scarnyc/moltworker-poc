@@ -63,7 +63,7 @@ app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
 
 // Admin routes
-app.get("/api/admin/audit/export", adminAuth(), handleAuditExport);
+app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
 
 export default {
 	fetch: app.fetch,

@@ -145,7 +145,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | # | Invariant | CF Mechanism |
 |---|-----------|-------------|
 | 1 | **No credentials in agent-visible output** — credential patterns stripped before results reach Sandbox | Worker MCP server filters tool results before returning to container |
-| 2 | **All tool calls audited** — every action logged with session/agent ID before execution | R2 append-only log or D1 audit table |
+| 2 | **All tool calls audited** — every action logged with session/agent ID before execution | D1 `audit_log` table via `AuditLogger` (SHA-256 hash chain) |
 | 3 | **Blocked tool categories enforced** — dangerous operations denied unless allowlisted | Three-tier tool policy engine (`src/security/tool-policy.ts`) — deny/ask/allow with conditional rules |
 | 4 | **Memory size caps** — agent memory capped per-entry and per-session | Worker-enforced limits on R2/KV writes |
 | 5 | **No credentials in memory** — entries scanned for credential patterns before persistence | Worker-side scan before R2/KV write |

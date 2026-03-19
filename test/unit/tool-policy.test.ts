@@ -132,7 +132,7 @@ describe("Tool Policy Engine", () => {
 			const policy = {
 				dangerous_tool: {
 					approvalMode: "deny" as const,
-					owaspCategory: "test",
+					owaspCategory: "uncategorized",
 					conditionalRules: [{ field: "safe", pattern: "true", action: "allow" as const }],
 				},
 			};
@@ -143,7 +143,7 @@ describe("Tool Policy Engine", () => {
 			const policy = {
 				test_tool: {
 					approvalMode: "allow" as const,
-					owaspCategory: "test",
+					owaspCategory: "uncategorized",
 					conditionalRules: [
 						{ field: "cmd", pattern: "danger", action: "deny" as const },
 						{ field: "cmd", pattern: "danger", action: "ask" as const },
@@ -153,11 +153,23 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(policy, "test_tool", { cmd: "danger" })).toBe("deny");
 		});
 
+		it("conditional allow cannot de-escalate base ask (security clamp)", () => {
+			const policy = {
+				test_tool: {
+					approvalMode: "ask" as const,
+					owaspCategory: "uncategorized",
+					conditionalRules: [{ field: "safe", pattern: "true", action: "allow" as const }],
+				},
+			};
+			// Even though conditional rule says "allow", base "ask" should not be de-escalated
+			expect(evaluateToolPolicy(policy, "test_tool", { safe: "true" })).toBe("ask");
+		});
+
 		it("should handle invalid regex patterns as deny (fail-closed)", () => {
 			const policy = {
 				test_tool: {
 					approvalMode: "allow" as const,
-					owaspCategory: "test",
+					owaspCategory: "uncategorized",
 					conditionalRules: [{ field: "cmd", pattern: "[invalid", action: "allow" as const }],
 				},
 			};
@@ -199,6 +211,7 @@ describe("Tool Policy Engine", () => {
 				"web-search",
 				"notification",
 				"code-execution",
+				"uncategorized",
 			];
 			for (const [, entry] of Object.entries(DEFAULT_TOOL_POLICY)) {
 				expect(validCategories).toContain(entry.owaspCategory);

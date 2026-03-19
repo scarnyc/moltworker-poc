@@ -86,8 +86,10 @@ export function evaluateToolPolicy(
 	if (entry.conditionalRules && entry.conditionalRules.length > 0) {
 		const conditionalResult = evaluateConditionalRules(entry.conditionalRules, args);
 		if (conditionalResult !== null) {
-			// Deny always wins — a conditional 'allow' cannot override a base 'deny'
-			// (already handled above), but a conditional 'deny' can override base 'ask'/'allow'
+			// Conditional rules can only escalate (ask→deny), never de-escalate (ask→allow)
+			if (conditionalResult === "allow" && entry.approvalMode === "ask") {
+				return entry.approvalMode; // Ignore the de-escalation
+			}
 			return conditionalResult;
 		}
 	}
