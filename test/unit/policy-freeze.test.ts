@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPolicyFreezeMiddleware } from "../../src/middleware/policy-freeze";
+import { DEFAULT_TOOL_POLICY } from "../../src/security/tool-policy";
 import type { PolicyConfig } from "../../src/types";
 
 describe("Policy Freeze", () => {
@@ -17,6 +18,8 @@ describe("Policy Freeze", () => {
 			},
 			credentialBindings: [],
 			blockedCategories: ["filesystem_write"],
+			toolPolicy: DEFAULT_TOOL_POLICY,
+			injectionSensitivity: "balanced",
 		};
 
 		freeze(config);
@@ -37,6 +40,8 @@ describe("Policy Freeze", () => {
 			confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
 			credentialBindings: [],
 			blockedCategories: [],
+			toolPolicy: DEFAULT_TOOL_POLICY,
+			injectionSensitivity: "balanced",
 		});
 
 		const policy = getPolicy();
@@ -57,6 +62,8 @@ describe("Policy Freeze", () => {
 			confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
 			credentialBindings: [],
 			blockedCategories: [],
+			toolPolicy: DEFAULT_TOOL_POLICY,
+			injectionSensitivity: "balanced",
 		};
 
 		freeze(config);
@@ -71,6 +78,8 @@ describe("Policy Freeze", () => {
 			confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
 			credentialBindings: [],
 			blockedCategories: ["everything"],
+			toolPolicy: DEFAULT_TOOL_POLICY,
+			injectionSensitivity: "strict",
 		});
 		const second = getPolicy();
 

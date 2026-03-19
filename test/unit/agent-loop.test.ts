@@ -373,7 +373,11 @@ describe("Agent Loop Orchestrator", () => {
 
 			await runAgentLoop(makeEnv(), makeSkill(), container, "s-exec");
 
-			expect(container.runCommand).toHaveBeenCalledWith(["bash", "-c", "cat /root/skills/prompt.md"]);
+			expect(container.runCommand).toHaveBeenCalledWith([
+				"bash",
+				"-c",
+				"cat /root/skills/prompt.md",
+			]);
 		});
 
 		it("handles non-zero exit code from container", async () => {

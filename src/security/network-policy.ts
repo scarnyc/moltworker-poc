@@ -11,7 +11,16 @@ export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
 		"api.telegram.org",
 		"gateway.ai.cloudflare.com",
 	],
-	deniedDomains: [],
+	deniedDomains: [
+		"ngrok-free.app",
+		"ngrok.io",
+		"requestbin.com",
+		"webhook.site",
+		"pipedream.net",
+		"burpcollaborator.net",
+		"interact.sh",
+		"oastify.com",
+	],
 	deniedPatterns: [],
 };
 

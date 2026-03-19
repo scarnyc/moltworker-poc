@@ -1,0 +1,147 @@
+import type {
+	ConditionalRule,
+	ToolApprovalMode,
+	ToolPolicyConfig,
+	ToolPolicyEntry,
+} from "../types";
+
+/**
+ * Default tool policy — three-tier approval model (Rampart-inspired).
+ *
+ * Every registered MCP tool has an explicit entry. Unknown tools default to 'deny' (fail-closed).
+ * Conditional rules allow per-argument overrides (e.g., blocking destructive commands).
+ */
+export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
+	// Jira
+	search_jira: { approvalMode: "allow", owaspCategory: "data-read" },
+	get_jira_issue: { approvalMode: "allow", owaspCategory: "data-read" },
+	create_jira_issue: { approvalMode: "ask", owaspCategory: "data-write" },
+
+	// Granola
+	list_granola_meetings: { approvalMode: "allow", owaspCategory: "data-read" },
+	get_granola_meeting: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Brave Search
+	brave_search: { approvalMode: "allow", owaspCategory: "web-search" },
+
+	// Google Read
+	google_gmail_list: { approvalMode: "allow", owaspCategory: "data-read" },
+	google_calendar_events: { approvalMode: "allow", owaspCategory: "data-read" },
+	google_drive_list: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Google Write
+	send_email: { approvalMode: "ask", owaspCategory: "data-write" },
+	create_calendar_event: { approvalMode: "ask", owaspCategory: "data-write" },
+
+	// Telegram
+	send_telegram_message: { approvalMode: "allow", owaspCategory: "notification" },
+
+	// Code Container — conditional rules block destructive commands and credential file access
+	delegate_code_task: {
+		approvalMode: "ask",
+		owaspCategory: "code-execution",
+		conditionalRules: [
+			// Destructive command patterns (Rampart)
+			{ field: "command", pattern: "rm\\s+-rf\\s+/", action: "deny" },
+			{ field: "command", pattern: "mkfs\\.", action: "deny" },
+			{ field: "command", pattern: "dd\\s+if=", action: "deny" },
+			{ field: "command", pattern: ":\\(\\)\\{\\s*:\\|:\\s*&\\s*\\};:", action: "deny" }, // fork bomb
+			// Credential file access patterns (Rampart)
+			{ field: "command", pattern: "\\.ssh/id_", action: "deny" },
+			{ field: "command", pattern: "\\.aws/credentials", action: "deny" },
+			{ field: "command", pattern: "\\.env\\b", action: "deny" },
+		],
+	},
+
+	// Task Manager
+	list_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
+	create_task: { approvalMode: "ask", owaspCategory: "data-write" },
+	update_task: { approvalMode: "ask", owaspCategory: "data-write" },
+	delete_task: { approvalMode: "deny", owaspCategory: "data-write-destructive" },
+};
+
+/**
+ * Evaluate tool policy — pure function.
+ *
+ * 1. Missing tool → 'deny' (fail-closed, default-deny)
+ * 2. Check conditional rules (first match wins, deny always wins)
+ * 3. Return entry.approvalMode
+ */
+export function evaluateToolPolicy(
+	policy: ToolPolicyConfig,
+	toolName: string,
+	args: Record<string, unknown>,
+): ToolApprovalMode {
+	const entry = policy[toolName];
+	if (!entry) {
+		return "deny"; // Fail-closed: unknown tools are denied
+	}
+
+	// Base mode is deny → no conditional rule can override it
+	if (entry.approvalMode === "deny") {
+		return "deny";
+	}
+
+	// Check conditional rules
+	if (entry.conditionalRules && entry.conditionalRules.length > 0) {
+		const conditionalResult = evaluateConditionalRules(entry.conditionalRules, args);
+		if (conditionalResult !== null) {
+			// Deny always wins — a conditional 'allow' cannot override a base 'deny'
+			// (already handled above), but a conditional 'deny' can override base 'ask'/'allow'
+			return conditionalResult;
+		}
+	}
+
+	return entry.approvalMode;
+}
+
+function evaluateConditionalRules(
+	rules: readonly ConditionalRule[],
+	args: Record<string, unknown>,
+): ToolApprovalMode | null {
+	for (const rule of rules) {
+		const fieldValue = getNestedField(args, rule.field);
+		if (fieldValue === undefined) continue;
+
+		const strValue = String(fieldValue);
+		try {
+			const regex = new RegExp(rule.pattern, "i");
+			if (regex.test(strValue)) {
+				return rule.action;
+			}
+		} catch {
+			// Invalid regex pattern — fail-closed, treat as deny
+			return "deny";
+		}
+	}
+	return null; // No rule matched
+}
+
+function getNestedField(obj: Record<string, unknown>, path: string): unknown {
+	const parts = path.split(".");
+	let current: unknown = obj;
+	for (const part of parts) {
+		if (current === null || current === undefined || typeof current !== "object") {
+			return undefined;
+		}
+		current = (current as Record<string, unknown>)[part];
+	}
+	return current;
+}
+
+/**
+ * Migration helper: build policy from existing requiresHitl flags.
+ * Maps requiresHitl=true → 'ask', requiresHitl=false → 'allow'.
+ */
+export function buildDefaultPolicy(
+	tools: ReadonlyArray<{ name: string; requiresHitl: boolean }>,
+): ToolPolicyConfig {
+	const policy: Record<string, ToolPolicyEntry> = {};
+	for (const tool of tools) {
+		policy[tool.name] = {
+			approvalMode: tool.requiresHitl ? "ask" : "allow",
+			owaspCategory: "uncategorized",
+		};
+	}
+	return policy;
+}

@@ -44,6 +44,49 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			body: JSON.stringify(body),
 		});
 
+		// Handle AI Gateway Guardrails blocks (2016 = prompt blocked, 2017 = response blocked)
+		if (response.status === 400 || response.status === 403) {
+			const cloned = response.clone();
+			try {
+				const errorBody = (await cloned.json()) as Record<string, unknown>;
+				const errCode = Number(errorBody.err_code ?? errorBody.code ?? 0);
+				if (errCode === 2016 || errCode === 2017) {
+					const blockType = errCode === 2016 ? "prompt_blocked" : "response_blocked";
+					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
+
+					// Audit the guardrails block
+					try {
+						await c.env.DB.prepare(
+							"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+						)
+							.bind(
+								requestId,
+								`guardrails_${blockType}`,
+								"ai_gateway",
+								JSON.stringify({ code: errCode, path: pathSuffix }),
+								new Date().toISOString(),
+							)
+							.run();
+					} catch (auditErr) {
+						console.error(`[${requestId}] Failed to audit guardrails block:`, auditErr);
+					}
+
+					return c.json(
+						{
+							error: {
+								message: `Request blocked by AI Gateway guardrails (${blockType})`,
+								type: "guardrails_block",
+								code: errCode,
+							},
+						},
+						403,
+					);
+				}
+			} catch {
+				// Not JSON or no error code — fall through to return original response
+			}
+		}
+
 		// Stream the response back to the container
 		return new Response(response.body, {
 			status: response.status,
