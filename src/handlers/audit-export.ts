@@ -21,7 +21,8 @@ export function adminAuth(): MiddlewareHandler<{ Bindings: Env }> {
 			return c.json({ error: "Authorization required" }, 401);
 		}
 		const token = authHeader.slice(7);
-		if (token !== adminKey) {
+		// Constant-time comparison to prevent timing-based token extraction
+		if (!timingSafeCompare(token, adminKey)) {
 			return c.json({ error: "Invalid admin token" }, 401);
 		}
 		await next();
@@ -114,4 +115,30 @@ export async function handleAuditExport(c: Context<{ Bindings: Env }>): Promise<
 			"X-Export-Count": String(rows.length),
 		},
 	});
+}
+
+/** Constant-time string comparison — prevents timing-based token extraction */
+function timingSafeCompare(a: string, b: string): boolean {
+	const encoder = new TextEncoder();
+	const bufA = encoder.encode(a);
+	const bufB = encoder.encode(b);
+	if (bufA.byteLength !== bufB.byteLength) {
+		// Still do a comparison to avoid leaking length via timing
+		const dummy = new Uint8Array(bufA.byteLength);
+		try {
+			crypto.subtle.timingSafeEqual?.(bufA, dummy);
+		} catch {
+			// Ignore — just burning time
+		}
+		return false;
+	}
+	if (typeof crypto.subtle.timingSafeEqual === "function") {
+		return crypto.subtle.timingSafeEqual(bufA, bufB);
+	}
+	// Fallback: manual constant-time XOR comparison
+	let result = 0;
+	for (let i = 0; i < bufA.byteLength; i++) {
+		result |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
+	}
+	return result === 0;
 }

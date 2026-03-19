@@ -4,6 +4,7 @@ import { requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
 import { scanForInjection } from "../security/prompt-injection";
 import { evaluateToolPolicy } from "../security/tool-policy";
+import { AuditLogger } from "../services/audit-logger";
 import { getTool, mcpToolsList } from "../tools/registry";
 import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
@@ -123,6 +124,12 @@ async function handleToolCall(
 		);
 	}
 
+	// Get AuditLogger from context (set by auditMiddleware) or create one
+	const auditLogger =
+		(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+	const requestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
+	const sessionId = c.req.header("X-Session-ID") ?? requestId;
+
 	// Prompt injection scan on tool arguments (OWASP ASI01 — defense-in-depth)
 	const injectionSensitivity =
 		(c.get("policy" as never) as { injectionSensitivity?: string } | undefined)
@@ -133,23 +140,16 @@ async function handleToolCall(
 	);
 
 	if (injectionResult.detected && injectionResult.confidence === "high") {
-		// Block high-confidence injection attempts
-		const requestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
-		try {
-			await c.env.DB.prepare(
-				"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-			)
-				.bind(
-					requestId,
-					"injection_blocked",
-					"sandbox",
-					JSON.stringify({ tool: toolName, patterns: injectionResult.patterns }),
-					new Date().toISOString(),
-				)
-				.run();
-		} catch {
-			// Best-effort audit
-		}
+		await auditLogger.log({
+			request_id: requestId,
+			action: "injection_blocked",
+			actor: "sandbox",
+			details: JSON.stringify({
+				tool: toolName,
+				patterns: injectionResult.patterns,
+				sessionId,
+			}),
+		});
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -164,39 +164,26 @@ async function handleToolCall(
 	}
 
 	if (injectionResult.detected && injectionResult.confidence === "medium") {
-		// Flag medium-confidence — audit but proceed
-		const flagRequestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
-		try {
-			await c.env.DB.prepare(
-				"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-			)
-				.bind(
-					flagRequestId,
-					"injection_flagged",
-					"sandbox",
-					JSON.stringify({ tool: toolName, patterns: injectionResult.patterns }),
-					new Date().toISOString(),
-				)
-				.run();
-		} catch {
-			// Best-effort audit
-		}
+		await auditLogger.log({
+			request_id: requestId,
+			action: "injection_flagged",
+			actor: "sandbox",
+			details: JSON.stringify({
+				tool: toolName,
+				patterns: injectionResult.patterns,
+				sessionId,
+			}),
+		});
 	}
 
-	// Audit log every tool call (Invariant #2)
-	const requestId = c.req.header("X-Request-ID") ?? crypto.randomUUID();
+	// Audit log every tool call (Invariant #2) — uses AuditLogger for hash chain (Invariant #7)
 	try {
-		await c.env.DB.prepare(
-			"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-		)
-			.bind(
-				requestId,
-				"mcp_tool_call",
-				"sandbox",
-				JSON.stringify({ tool: toolName, args: inputParsed.data }),
-				new Date().toISOString(),
-			)
-			.run();
+		await auditLogger.log({
+			request_id: requestId,
+			action: "mcp_tool_call",
+			actor: "sandbox",
+			details: JSON.stringify({ tool: toolName, args: inputParsed.data }),
+		});
 	} catch (auditErr) {
 		console.error(
 			`[${requestId}] SECURITY: audit_log insert failed for tool="${toolName}"`,
@@ -225,22 +212,12 @@ async function handleToolCall(
 	);
 
 	if (approval === "deny") {
-		// Audit the denial
-		try {
-			await c.env.DB.prepare(
-				"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-			)
-				.bind(
-					requestId,
-					"tool_denied",
-					"sandbox",
-					JSON.stringify({ tool: toolName, reason: "policy_deny" }),
-					new Date().toISOString(),
-				)
-				.run();
-		} catch {
-			// Best-effort audit for denials — primary audit already logged above
-		}
+		await auditLogger.log({
+			request_id: requestId,
+			action: "tool_denied",
+			actor: "sandbox",
+			details: JSON.stringify({ tool: toolName, reason: "policy_deny" }),
+		});
 		return c.json(
 			{
 				jsonrpc: "2.0",
