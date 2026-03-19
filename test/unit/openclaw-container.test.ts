@@ -111,9 +111,7 @@ describe("OpenClawContainer", () => {
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
-			expect(startCall.env.OPENAI_BASE_URL).toBe(
-				"https://moltworker.example.com/api/sandbox/llm",
-			);
+			expect(startCall.env.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
 			expect(startCall.env.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
 		});
 

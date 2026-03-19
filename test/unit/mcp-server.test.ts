@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { handleMcpRequest } from "../../src/handlers/mcp-server";
+import { DEFAULT_TOOL_POLICY } from "../../src/security/tool-policy";
 import { TOOL_REGISTRY, registerTool } from "../../src/tools/registry";
-import type { Env } from "../../src/types";
+import type { Env, PolicyConfig } from "../../src/types";
 
 // Mock credential filter and confirmation gate
 vi.mock("../../src/security/credential-filter", () => ({
@@ -51,6 +52,24 @@ const sendEmailHandler = vi.fn().mockResolvedValue({ content: "email sent" });
 
 function createTestApp() {
 	const app = new Hono<{ Bindings: Env }>();
+	// Inject policy context — mirrors what policy-freeze middleware does in production
+	app.use("*", async (c, next) => {
+		const testPolicy: PolicyConfig = {
+			networkPolicy: { allowedDomains: [], deniedDomains: [], deniedPatterns: [] },
+			confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
+			credentialBindings: [],
+			blockedCategories: [],
+			toolPolicy: {
+				...DEFAULT_TOOL_POLICY,
+				// Test tools: echo is allowed, send_email requires ask
+				echo: { approvalMode: "allow", owaspCategory: "test" },
+				send_email: { approvalMode: "ask", owaspCategory: "data-write" },
+			},
+			injectionSensitivity: "balanced",
+		};
+		c.set("policy" as never, testPolicy);
+		await next();
+	});
 	app.post("/api/mcp", handleMcpRequest);
 	return app;
 }

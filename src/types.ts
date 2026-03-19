@@ -29,6 +29,7 @@ export type Env = {
 	TELEGRAM_BOT_TOKEN: string;
 	BRAVE_SEARCH_KEY: string;
 	CODE_DEPLOY_KEY: string;
+	ADMIN_API_KEY: string;
 
 	// Environment variables (wrangler.toml [vars])
 	ENVIRONMENT: string;
@@ -51,6 +52,8 @@ export interface PolicyConfig {
 	readonly confirmationPolicy: Readonly<ConfirmationPolicy>;
 	readonly credentialBindings: readonly CredentialBinding[];
 	readonly blockedCategories: readonly string[];
+	readonly toolPolicy: ToolPolicyConfig;
+	readonly injectionSensitivity: InjectionSensitivity;
 }
 
 export interface NetworkPolicyConfig {
@@ -82,3 +85,22 @@ export interface AuditEntry {
 	actor: string;
 	details: string;
 }
+
+// --- Tool Policy Engine (Rampart-inspired) ---
+
+export type ToolApprovalMode = "deny" | "ask" | "allow";
+
+export interface ConditionalRule {
+	readonly field: string;
+	readonly pattern: string;
+	readonly action: ToolApprovalMode;
+}
+
+export interface ToolPolicyEntry {
+	readonly approvalMode: ToolApprovalMode;
+	readonly owaspCategory: string;
+	readonly conditionalRules?: readonly ConditionalRule[];
+}
+
+export type ToolPolicyConfig = Readonly<Record<string, ToolPolicyEntry>>;
+export type InjectionSensitivity = "strict" | "balanced" | "permissive";

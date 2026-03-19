@@ -10,6 +10,7 @@ export interface ToolDefinition {
 	description: string;
 	inputSchema: z.ZodType;
 	handler: (args: unknown, env: unknown) => Promise<ToolResult>;
+	/** @deprecated Use toolPolicy in PolicyConfig instead. Kept for migration compatibility. */
 	requiresHitl: boolean;
 	service: string;
 	credentialKey?: string; // Key in Env for credential injection
@@ -30,6 +31,7 @@ export function listTools(): ToolDefinition[] {
 	return Array.from(TOOL_REGISTRY.values());
 }
 
+/** @deprecated Use evaluateToolPolicy() from security/tool-policy.ts instead. */
 export function isToolSensitive(name: string): boolean {
 	const tool = TOOL_REGISTRY.get(name);
 	return tool?.requiresHitl ?? false;

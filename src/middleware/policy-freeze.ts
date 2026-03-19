@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { DEFAULT_NETWORK_POLICY } from "../security/network-policy";
+import { DEFAULT_TOOL_POLICY } from "../security/tool-policy";
 import type { Env, PolicyConfig } from "../types";
 
 export function createPolicyFreezeMiddleware() {
@@ -16,6 +17,8 @@ export function createPolicyFreezeMiddleware() {
 			confirmationPolicy: Object.freeze(config.confirmationPolicy),
 			credentialBindings: Object.freeze(config.credentialBindings),
 			blockedCategories: Object.freeze(config.blockedCategories),
+			toolPolicy: Object.freeze(config.toolPolicy),
+			injectionSensitivity: config.injectionSensitivity,
 		});
 		frozen = true;
 	}
@@ -31,6 +34,8 @@ export function createPolicyFreezeMiddleware() {
 				confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
 				credentialBindings: [],
 				blockedCategories: [],
+				toolPolicy: DEFAULT_TOOL_POLICY,
+				injectionSensitivity: "balanced" as const,
 			});
 		}
 		c.set("policy" as never, policyConfig);
