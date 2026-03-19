@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 /**
@@ -54,22 +55,14 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					const blockType = errCode === 2016 ? "prompt_blocked" : "response_blocked";
 					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
 
-					// Audit the guardrails block
-					try {
-						await c.env.DB.prepare(
-							"INSERT INTO audit_log (request_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
-						)
-							.bind(
-								requestId,
-								`guardrails_${blockType}`,
-								"ai_gateway",
-								JSON.stringify({ code: errCode, path: pathSuffix }),
-								new Date().toISOString(),
-							)
-							.run();
-					} catch (auditErr) {
-						console.error(`[${requestId}] Failed to audit guardrails block:`, auditErr);
-					}
+					// Audit the guardrails block via AuditLogger (Invariant #7 — hash chain)
+					const auditLogger = new AuditLogger(c.env.DB);
+					await auditLogger.log({
+						request_id: requestId,
+						action: `guardrails_${blockType}`,
+						actor: "ai_gateway",
+						details: JSON.stringify({ code: errCode, path: pathSuffix }),
+					});
 
 					return c.json(
 						{

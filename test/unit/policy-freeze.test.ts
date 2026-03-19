@@ -85,4 +85,41 @@ describe("Policy Freeze", () => {
 
 		expect(first).toBe(second);
 	});
+
+	it("should deep-freeze toolPolicy entries and conditionalRules (Invariant #6)", () => {
+		const { freeze, getPolicy } = createPolicyFreezeMiddleware();
+		freeze({
+			networkPolicy: { allowedDomains: [], deniedDomains: [], deniedPatterns: [] },
+			confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
+			credentialBindings: [],
+			blockedCategories: [],
+			toolPolicy: DEFAULT_TOOL_POLICY,
+			injectionSensitivity: "balanced",
+		});
+
+		const policy = getPolicy();
+		expect(policy).toBeTruthy();
+
+		// Top-level toolPolicy is frozen
+		expect(Object.isFrozen(policy?.toolPolicy)).toBe(true);
+
+		// Nested entry is frozen (e.g., delete_task)
+		const deleteEntry = policy?.toolPolicy.delete_task;
+		expect(deleteEntry).toBeDefined();
+		expect(Object.isFrozen(deleteEntry)).toBe(true);
+
+		// Attempting to mutate a nested entry throws
+		expect(() => {
+			(deleteEntry as Record<string, unknown>).approvalMode = "allow";
+		}).toThrow();
+
+		// Conditional rules array is frozen (e.g., delegate_code_task)
+		const delegateEntry = policy?.toolPolicy.delegate_code_task;
+		expect(delegateEntry?.conditionalRules).toBeDefined();
+		expect(Object.isFrozen(delegateEntry?.conditionalRules)).toBe(true);
+
+		// Individual conditional rules are frozen
+		const firstRule = delegateEntry?.conditionalRules?.[0];
+		expect(Object.isFrozen(firstRule)).toBe(true);
+	});
 });

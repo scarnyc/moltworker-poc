@@ -13,6 +13,7 @@ import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
+import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
 import { registerAllTools } from "./tools/register-all";
@@ -39,6 +40,10 @@ app.onError((err, c) => {
 
 // Global middleware
 app.use("*", requestIdMiddleware);
+
+// Policy freeze — must run before any route that reads c.get("policy") (Invariant #6)
+const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
+app.use("*", policyFreezeMiddleware);
 
 // Health check — public (returns only {"status":"ok"}, no sensitive data)
 app.get("/api/health", healthHandler);

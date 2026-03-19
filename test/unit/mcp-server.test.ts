@@ -50,9 +50,12 @@ const sendEmailSchema = z.object({
 });
 const sendEmailHandler = vi.fn().mockResolvedValue({ content: "email sent" });
 
+// Mock AuditLogger — satisfies the log() interface used by mcp-server
+const mockAuditLogger = { log: vi.fn().mockResolvedValue(undefined) };
+
 function createTestApp() {
 	const app = new Hono<{ Bindings: Env }>();
-	// Inject policy context — mirrors what policy-freeze middleware does in production
+	// Inject policy context and auditLogger — mirrors production middleware
 	app.use("*", async (c, next) => {
 		const testPolicy: PolicyConfig = {
 			networkPolicy: { allowedDomains: [], deniedDomains: [], deniedPatterns: [] },
@@ -68,6 +71,7 @@ function createTestApp() {
 			injectionSensitivity: "balanced",
 		};
 		c.set("policy" as never, testPolicy);
+		c.set("auditLogger" as never, mockAuditLogger);
 		await next();
 	});
 	app.post("/api/mcp", handleMcpRequest);
@@ -132,6 +136,7 @@ describe("MCP Server Handler", () => {
 		mockDbPrepare.mockReturnValue({
 			bind: vi.fn().mockReturnValue({ run: mockDbRun }),
 		});
+		mockAuditLogger.log.mockResolvedValue(undefined);
 	});
 
 	// --- tools/call ---
@@ -177,14 +182,13 @@ describe("MCP Server Handler", () => {
 			testEnv,
 		);
 
-		expect(mockDbPrepare).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO audit_log"));
-		const bindCall = mockDbPrepare.mock.results[0]?.value.bind;
-		expect(bindCall).toHaveBeenCalledWith(
-			expect.any(String), // request_id
-			"mcp_tool_call",
-			"sandbox",
-			expect.stringContaining("echo"),
-			expect.any(String), // created_at
+		// Uses AuditLogger (via context) to maintain hash chain (Invariant #7)
+		expect(mockAuditLogger.log).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: "mcp_tool_call",
+				actor: "sandbox",
+				details: expect.stringContaining("echo"),
+			}),
 		);
 	});
 

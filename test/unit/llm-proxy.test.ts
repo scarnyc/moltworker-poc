@@ -238,10 +238,12 @@ describe("LLM Proxy", () => {
 		expect(body.error).toBe("bad request");
 	});
 
-	it("audits guardrails block to D1", async () => {
-		mockDB._bind.mockClear();
-		mockDB._run.mockClear();
-		mockDB.prepare.mockClear();
+	it("audits guardrails block to D1 via AuditLogger", async () => {
+		// AuditLogger uses db.prepare with prev_hash/entry_hash columns
+		const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+		const auditDB = createMockDB();
+		(auditDB as Record<string, unknown>).batch = batchFn;
+		const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
 
 		mockFetch.mockResolvedValueOnce(
 			new Response(JSON.stringify({ err_code: 2016, message: "Prompt blocked" }), {
@@ -261,18 +263,13 @@ describe("LLM Proxy", () => {
 				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "bad" }] }),
 			}),
 			undefined,
-			testEnv,
+			auditEnv,
 		);
 
-		expect(mockDB.prepare).toHaveBeenCalledOnce();
-		expect(mockDB._bind).toHaveBeenCalledWith(
-			expect.any(String), // requestId
-			"guardrails_prompt_blocked",
-			"ai_gateway",
-			expect.stringContaining('"code":2016'),
-			expect.any(String), // ISO timestamp
-		);
-		expect(mockDB._run).toHaveBeenCalledOnce();
+		// AuditLogger calls db.batch() which wraps the INSERT with hash chain
+		expect(batchFn).toHaveBeenCalled();
+		// The prepare call should include prev_hash and entry_hash columns
+		expect(auditDB.prepare).toHaveBeenCalledWith(expect.stringContaining("prev_hash"));
 	});
 
 	it("rejects malformed request body", async () => {
