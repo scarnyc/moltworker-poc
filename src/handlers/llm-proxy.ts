@@ -41,6 +41,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			headers: {
 				"Content-Type": "application/json",
 				Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
+				"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
 			},
 			body: JSON.stringify(body),
 		});

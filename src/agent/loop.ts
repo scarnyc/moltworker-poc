@@ -305,6 +305,7 @@ async function callModel(env: Env, messages: AgentMessage[], model: string): Pro
 		headers: {
 			"Content-Type": "application/json",
 			Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+			"cf-aig-authorization": `Bearer ${env.CF_AIG_TOKEN}`,
 		},
 		body: JSON.stringify({
 			model,

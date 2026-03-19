@@ -30,6 +30,7 @@ export type Env = {
 	BRAVE_SEARCH_KEY: string;
 	CODE_DEPLOY_KEY: string;
 	ADMIN_API_KEY: string;
+	CF_AIG_TOKEN: string;
 
 	// Environment variables (wrangler.toml [vars])
 	ENVIRONMENT: string;
