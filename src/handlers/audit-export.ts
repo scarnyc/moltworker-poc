@@ -92,10 +92,17 @@ export async function handleAuditExport(c: Context<{ Bindings: Env }>): Promise<
 	sql += " ORDER BY created_at ASC LIMIT ?";
 	params.push(String(limit));
 
-	const result = await c.env.DB.prepare(sql)
-		.bind(...params)
-		.all();
-	const rows = result.results as Record<string, unknown>[];
+	let rows: Record<string, unknown>[];
+	try {
+		const result = await c.env.DB.prepare(sql)
+			.bind(...params)
+			.all();
+		rows = result.results as Record<string, unknown>[];
+	} catch (err) {
+		const message = err instanceof Error ? err.message : "Unknown error";
+		console.error(`audit_export: D1 query failed: ${message}`);
+		return c.json({ error: "Audit database unavailable" }, 503);
+	}
 
 	if (format === "cef") {
 		const cefLines = rows.map(toCefLine).join("\n");

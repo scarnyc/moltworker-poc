@@ -140,16 +140,23 @@ async function handleToolCall(
 	);
 
 	if (injectionResult.detected && injectionResult.confidence === "high") {
-		await auditLogger.log({
-			request_id: requestId,
-			action: "injection_blocked",
-			actor: "sandbox",
-			details: JSON.stringify({
-				tool: toolName,
-				patterns: injectionResult.patterns,
-				sessionId,
-			}),
-		});
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "injection_blocked",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					patterns: injectionResult.patterns,
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit injection_blocked`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -164,16 +171,23 @@ async function handleToolCall(
 	}
 
 	if (injectionResult.detected && injectionResult.confidence === "medium") {
-		await auditLogger.log({
-			request_id: requestId,
-			action: "injection_flagged",
-			actor: "sandbox",
-			details: JSON.stringify({
-				tool: toolName,
-				patterns: injectionResult.patterns,
-				sessionId,
-			}),
-		});
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "injection_flagged",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					patterns: injectionResult.patterns,
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit injection_flagged`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
 	}
 
 	// Audit log every tool call (Invariant #2) — uses AuditLogger for hash chain (Invariant #7)
@@ -204,6 +218,11 @@ async function handleToolCall(
 
 	// Three-tier tool policy gate (Invariant #3 — Rampart-inspired)
 	const policy = c.get("policy" as never) as PolicyConfig | undefined;
+	if (!policy) {
+		console.error(
+			`[${requestId}] SECURITY: policy config missing — all tools will be denied (fail-closed)`,
+		);
+	}
 	const toolPolicy = policy?.toolPolicy ?? {};
 	const approval = evaluateToolPolicy(
 		toolPolicy,
@@ -212,19 +231,26 @@ async function handleToolCall(
 	);
 
 	if (approval === "deny") {
-		await auditLogger.log({
-			request_id: requestId,
-			action: "tool_denied",
-			actor: "sandbox",
-			details: JSON.stringify({ tool: toolName, reason: "policy_deny" }),
-		});
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "tool_denied",
+				actor: "sandbox",
+				details: JSON.stringify({ tool: toolName, reason: "policy_deny" }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit tool_denied`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
 		return c.json(
 			{
 				jsonrpc: "2.0",
 				id: request.id,
 				error: {
 					code: -32603,
-					message: `Tool "${toolName}" is denied by security policy`,
+					message: filterCredentials(`Tool "${toolName}" is denied by security policy`),
 				},
 			},
 			403,

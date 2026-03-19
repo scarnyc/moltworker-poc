@@ -6,7 +6,7 @@ import type { Env } from "../types";
  * POST /api/sandbox/llm/* — LLM Proxy to AI Gateway
  *
  * OpenClaw's OPENAI_BASE_URL points here. This handler:
- * 1. Validates SANDBOX_AUTH_TOKEN (also enforced by sandboxAuth middleware)
+ * 1. Auth pre-validated by sandboxAuth() middleware (see worker.ts)
  * 2. Strips sandbox auth, injects OPENAI_API_KEY
  * 3. Forwards to AI Gateway (which routes to GPT 4.5)
  * 4. Returns response to container
@@ -56,13 +56,18 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
 
 					// Audit the guardrails block via AuditLogger (Invariant #7 — hash chain)
-					const auditLogger = new AuditLogger(c.env.DB);
-					await auditLogger.log({
-						request_id: requestId,
-						action: `guardrails_${blockType}`,
-						actor: "ai_gateway",
-						details: JSON.stringify({ code: errCode, path: pathSuffix }),
-					});
+					const auditLogger =
+						(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+					try {
+						await auditLogger.log({
+							request_id: requestId,
+							action: `guardrails_${blockType}`,
+							actor: "ai_gateway",
+							details: JSON.stringify({ code: errCode, path: pathSuffix }),
+						});
+					} catch (auditErr) {
+						console.error(`[${requestId}] Failed to audit guardrails block:`, auditErr);
+					}
 
 					return c.json(
 						{

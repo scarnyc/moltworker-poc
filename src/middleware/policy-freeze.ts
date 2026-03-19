@@ -7,6 +7,17 @@ import type { Env, PolicyConfig, ToolPolicyConfig } from "../types";
 function deepFreezeToolPolicy(policy: ToolPolicyConfig): ToolPolicyConfig {
 	const frozen: Record<string, unknown> = {};
 	for (const [key, entry] of Object.entries(policy)) {
+		if (entry.conditionalRules) {
+			for (const rule of entry.conditionalRules) {
+				try {
+					new RegExp(rule.pattern, "i");
+				} catch (err) {
+					throw new Error(
+						`Invalid regex in tool policy conditional rule for "${key}": ${rule.pattern} — ${err instanceof Error ? err.message : "invalid pattern"}`,
+					);
+				}
+			}
+		}
 		frozen[key] = Object.freeze({
 			...entry,
 			conditionalRules: entry.conditionalRules

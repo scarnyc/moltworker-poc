@@ -9,7 +9,7 @@ export const auditMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, n
 	// Expose AuditLogger to downstream handlers for hash-chain-consistent writes
 	c.set("auditLogger" as never, logger);
 
-	await logger.log({
+	await logger.logBestEffort({
 		request_id: requestId,
 		action: "request",
 		actor: "worker",
