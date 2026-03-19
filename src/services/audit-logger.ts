@@ -16,30 +16,35 @@ export class AuditLogger {
 	constructor(private db: D1Database) {}
 
 	async log(entry: AuditEntry): Promise<void> {
+		// Use cached hash from previous call in this session, or fetch from DB
+		const prevHash = this.lastHash ?? (await this.fetchPrevHash());
+
+		// Compute entry hash: SHA-256(prev_hash + fields)
+		const entryHash = await computeHash(prevHash, entry);
+
+		// D1 batch() runs statements in a single implicit transaction,
+		// preventing concurrent appends from forking the hash chain.
+		const insertStmt = this.db
+			.prepare(
+				"INSERT INTO audit_log (request_id, action, actor, details, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?, ?)",
+			)
+			.bind(entry.request_id, entry.action, entry.actor, entry.details, prevHash, entryHash);
+
+		await this.db.batch([insertStmt]);
+
+		this.lastHash = entryHash;
+		// Errors propagate — callers decide whether to block or continue
+	}
+
+	/** Best-effort audit logging — catches and logs errors. Use for informational entries. */
+	async logBestEffort(entry: AuditEntry): Promise<void> {
 		try {
-			// Use cached hash from previous call in this session, or fetch from DB
-			const prevHash = this.lastHash ?? (await this.fetchPrevHash());
-
-			// Compute entry hash: SHA-256(prev_hash + fields)
-			const entryHash = await computeHash(prevHash, entry);
-
-			// D1 batch() runs statements in a single implicit transaction,
-			// preventing concurrent appends from forking the hash chain.
-			const insertStmt = this.db
-				.prepare(
-					"INSERT INTO audit_log (request_id, action, actor, details, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?, ?)",
-				)
-				.bind(entry.request_id, entry.action, entry.actor, entry.details, prevHash, entryHash);
-
-			await this.db.batch([insertStmt]);
-
-			this.lastHash = entryHash;
+			await this.log(entry);
 		} catch (err) {
 			console.error(
 				`[${entry.request_id}] AUDIT_LOG_FAILURE: action="${entry.action}"`,
 				err instanceof Error ? err.message : err,
 			);
-			// Do NOT re-throw — audit failure must not block the request
 		}
 	}
 
@@ -49,7 +54,11 @@ export class AuditLogger {
 				.prepare("SELECT entry_hash FROM audit_log ORDER BY id DESC LIMIT 1")
 				.first<{ entry_hash: string | null }>();
 			return row?.entry_hash ?? "GENESIS";
-		} catch {
+		} catch (err) {
+			console.error(
+				"SECURITY: audit hash chain fetch failed — falling back to GENESIS (potential chain fork)",
+				err instanceof Error ? err.message : err,
+			);
 			return "GENESIS";
 		}
 	}

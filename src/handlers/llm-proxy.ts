@@ -1,11 +1,12 @@
 import type { Context } from "hono";
+import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 /**
  * POST /api/sandbox/llm/* — LLM Proxy to AI Gateway
  *
  * OpenClaw's OPENAI_BASE_URL points here. This handler:
- * 1. Validates SANDBOX_AUTH_TOKEN (also enforced by sandboxAuth middleware)
+ * 1. Auth pre-validated by sandboxAuth() middleware (see worker.ts)
  * 2. Strips sandbox auth, injects OPENAI_API_KEY
  * 3. Forwards to AI Gateway (which routes to GPT 4.5)
  * 4. Returns response to container
@@ -43,6 +44,46 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			},
 			body: JSON.stringify(body),
 		});
+
+		// Handle AI Gateway Guardrails blocks (2016 = prompt blocked, 2017 = response blocked)
+		if (response.status === 400 || response.status === 403) {
+			const cloned = response.clone();
+			try {
+				const errorBody = (await cloned.json()) as Record<string, unknown>;
+				const errCode = Number(errorBody.err_code ?? errorBody.code ?? 0);
+				if (errCode === 2016 || errCode === 2017) {
+					const blockType = errCode === 2016 ? "prompt_blocked" : "response_blocked";
+					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
+
+					// Audit the guardrails block via AuditLogger (Invariant #7 — hash chain)
+					const auditLogger =
+						(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+					try {
+						await auditLogger.log({
+							request_id: requestId,
+							action: `guardrails_${blockType}`,
+							actor: "ai_gateway",
+							details: JSON.stringify({ code: errCode, path: pathSuffix }),
+						});
+					} catch (auditErr) {
+						console.error(`[${requestId}] Failed to audit guardrails block:`, auditErr);
+					}
+
+					return c.json(
+						{
+							error: {
+								message: `Request blocked by AI Gateway guardrails (${blockType})`,
+								type: "guardrails_block",
+								code: errCode,
+							},
+						},
+						403,
+					);
+				}
+			} catch {
+				// Not JSON or no error code — fall through to return original response
+			}
+		}
 
 		// Stream the response back to the container
 		return new Response(response.body, {

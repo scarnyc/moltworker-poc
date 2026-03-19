@@ -6,12 +6,14 @@ import type { Env } from "./types";
 export { OpenClawContainer } from "./container/openclaw-do";
 
 import { handleAguiEvents } from "./handlers/agui-events";
+import { adminAuth, handleAuditExport } from "./handlers/audit-export";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
+import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
 import { registerAllTools } from "./tools/register-all";
@@ -39,6 +41,10 @@ app.onError((err, c) => {
 // Global middleware
 app.use("*", requestIdMiddleware);
 
+// Policy freeze — must run before any route that reads c.get("policy") (Invariant #6)
+const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
+app.use("*", policyFreezeMiddleware);
+
 // Health check — public (returns only {"status":"ok"}, no sensitive data)
 app.get("/api/health", healthHandler);
 
@@ -55,6 +61,9 @@ app.use("/api/sandbox/*", sandboxAuth());
 app.post("/api/mcp", auditMiddleware, handleMcpRequest);
 app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
+
+// Admin routes
+app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
 
 export default {
 	fetch: app.fetch,

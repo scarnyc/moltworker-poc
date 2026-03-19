@@ -15,10 +15,20 @@ function createTestApp() {
 	return app;
 }
 
+function createMockDB() {
+	const runFn = vi.fn().mockResolvedValue({ success: true });
+	const bindFn = vi.fn().mockReturnValue({ run: runFn });
+	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn });
+	return { prepare: prepareFn, _bind: bindFn, _run: runFn };
+}
+
+const mockDB = createMockDB();
+
 const testEnv = {
 	OPENAI_API_KEY: "sk-test-openai-key-123456",
 	AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct/gw",
 	SANDBOX_AUTH_TOKEN: "valid-sandbox-token",
+	DB: mockDB,
 } as unknown as Env;
 
 describe("LLM Proxy", () => {
@@ -141,6 +151,125 @@ describe("LLM Proxy", () => {
 			testEnv,
 		);
 		expect(res.status).toBe(502);
+	});
+
+	it("returns 403 for guardrails prompt block (code 2016)", async () => {
+		mockFetch.mockResolvedValueOnce(
+			new Response(JSON.stringify({ err_code: 2016, message: "Prompt blocked" }), {
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "bad" }] }),
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(403);
+		const body = (await res.json()) as { error: { type: string; code: number; message: string } };
+		expect(body.error.type).toBe("guardrails_block");
+		expect(body.error.code).toBe(2016);
+		expect(body.error.message).toContain("prompt_blocked");
+	});
+
+	it("returns 403 for guardrails response block (code 2017)", async () => {
+		mockFetch.mockResolvedValueOnce(
+			new Response(JSON.stringify({ err_code: 2017, message: "Response blocked" }), {
+				status: 403,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "test" }] }),
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(403);
+		const body = (await res.json()) as { error: { type: string; code: number; message: string } };
+		expect(body.error.type).toBe("guardrails_block");
+		expect(body.error.code).toBe(2017);
+		expect(body.error.message).toContain("response_blocked");
+	});
+
+	it("passes through non-guardrails 400 errors unchanged", async () => {
+		mockFetch.mockResolvedValueOnce(
+			new Response(JSON.stringify({ error: "bad request" }), {
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string };
+		expect(body.error).toBe("bad request");
+	});
+
+	it("audits guardrails block to D1 via AuditLogger", async () => {
+		// AuditLogger uses db.prepare with prev_hash/entry_hash columns
+		const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+		const auditDB = createMockDB();
+		(auditDB as Record<string, unknown>).batch = batchFn;
+		const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+		mockFetch.mockResolvedValueOnce(
+			new Response(JSON.stringify({ err_code: 2016, message: "Prompt blocked" }), {
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const app = createTestApp();
+		await app.request(
+			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "bad" }] }),
+			}),
+			undefined,
+			auditEnv,
+		);
+
+		// AuditLogger calls db.batch() which wraps the INSERT with hash chain
+		expect(batchFn).toHaveBeenCalled();
+		// The prepare call should include prev_hash and entry_hash columns
+		expect(auditDB.prepare).toHaveBeenCalledWith(expect.stringContaining("prev_hash"));
 	});
 
 	it("rejects malformed request body", async () => {
