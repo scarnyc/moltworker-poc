@@ -21,6 +21,8 @@ You wake up fresh each session. Your workspace files are your continuity:
 - **Workspace mount:** `/root/.openclaw/workspace/` — R2-backed, persists across sessions
 - **Session data:** Written by the Worker to R2 before your container starts
 
+All files referenced in Session Startup (`SOUL.md`, `USER.md`, `TOOLS.md`, `TASKS.md`) live in your workspace at `/root/.openclaw/workspace/`. Read and write them by full path.
+
 Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
 
 ### Write It Down — No "Mental Notes"
