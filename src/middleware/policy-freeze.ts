@@ -57,7 +57,44 @@ export function createPolicyFreezeMiddleware() {
 			freeze({
 				networkPolicy: DEFAULT_NETWORK_POLICY,
 				confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
-				credentialBindings: [],
+				credentialBindings: [
+					{
+						service: "jira",
+						boundDomains: ["atlassian.net"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_ATLASSIAN_TOKEN",
+						authType: "basic" as const,
+					},
+					{
+						service: "granola",
+						boundDomains: ["api.granola.ai"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_GRANOLA_KEY",
+						authType: "bearer" as const,
+					},
+					{
+						service: "brave",
+						boundDomains: ["api.search.brave.com"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_BRAVE_KEY",
+						authType: "bearer" as const,
+					},
+					{
+						service: "telegram",
+						boundDomains: ["api.telegram.org"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_TELEGRAM_TOKEN",
+						authType: "bearer" as const,
+					},
+					{
+						service: "google",
+						boundDomains: ["googleapis.com"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_GOOGLE_TOKEN",
+						authType: "bearer" as const,
+					},
+					{
+						service: "openai",
+						boundDomains: ["gateway.ai.cloudflare.com"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_OPENAI_KEY",
+						authType: "bearer" as const,
+					},
+				],
 				blockedCategories: [],
 				toolPolicy: DEFAULT_TOOL_POLICY,
 				injectionSensitivity: "balanced" as const,

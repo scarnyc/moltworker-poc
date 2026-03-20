@@ -26,6 +26,21 @@ const PII_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
 	// Credit card numbers: 4 groups of 4 digits with separators (requires separators
 	// to avoid matching 16-digit numeric IDs)
 	{ name: "credit_card", pattern: /\b\d{4}[-\s]\d{4}[-\s]\d{4}[-\s]\d{4}\b/g },
+	// International phone with country code: +44 20 1234 5678, +49-30-12345678, +33.1.23.45.67.89
+	{
+		name: "intl_phone",
+		pattern: /\+\d{1,3}[-.\s]?\(?\d{1,4}\)?[-.\s]?\d{2,4}[-.\s]?\d{2,4}(?:[-.\s]?\d{2,4}){0,3}\b/g,
+	},
+	// IBAN: GB29 NWBK 6016 1331 9268 19
+	{
+		name: "iban",
+		pattern: /\b[A-Z]{2}\d{2}[\s]?[A-Z0-9]{4}[\s]?(?:[A-Z0-9]{4}[\s]?){2,7}[A-Z0-9]{0,4}\b/g,
+	},
+	// Date of birth in context: "DOB: 01/15/1990" or "date of birth: 1990-01-15"
+	{
+		name: "dob",
+		pattern: /\b(?:DOB|date of birth|born)\s*[:\-]?\s*\d{1,4}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/gi,
+	},
 ];
 
 export function scrubPii(text: string): string {
