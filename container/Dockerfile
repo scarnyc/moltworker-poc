@@ -7,11 +7,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install tigrisfs (S3-compatible FUSE adapter for R2 mounts)
 RUN ARCH=$(dpkg --print-architecture) && \
-    curl -L -o /tmp/tigrisfs.tar.gz \
-    "https://github.com/tigrisdata/tigrisfs/releases/latest/download/tigrisfs-linux-${ARCH}.tar.gz" && \
-    tar -xzf /tmp/tigrisfs.tar.gz -C /usr/local/bin/ && \
-    chmod +x /usr/local/bin/tigrisfs && \
-    rm /tmp/tigrisfs.tar.gz
+    curl -L -o /tmp/tigrisfs.deb \
+    "https://github.com/tigrisdata/tigrisfs/releases/latest/download/tigrisfs_1.2.1_linux_${ARCH}.deb" && \
+    dpkg -i /tmp/tigrisfs.deb && \
+    rm /tmp/tigrisfs.deb
 
 # OpenClaw (skill framework + shell environment)
 RUN npm install -g openclaw
