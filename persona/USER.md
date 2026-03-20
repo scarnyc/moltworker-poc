@@ -18,10 +18,10 @@
 ## Professional
 
 - **Role:** AI Product Lead at Verizon Consumer Group — Contact Center Gen AI ("Project Turing")
-- **Scale:** 40,000+ agents, 100M+ subscribers, $116M+ measurable business impact
+- **Scale:** 40,000+ agents, 100M+ subscribers, $168M+ measurable business impact
 - **Job search:** Actively targeting Sr IC-level AI PM roles (Staff/Principal/Senior), remote or NYC hybrid
-- **Publishing:** "AI PM BY DESIGN" Substack (6,000+ subscribers), 7,000+ LinkedIn following
-- **Certifications:** AWS ML certified, 72+ DataCamp courses
+- **Publishing:** "AI PM BY DESIGN" Substack, 7,000+ LinkedIn following
+- **Certifications:** AWS SAA certified, 72+ DataCamp courses
 - **Philosophy:** 10/20/70 rule (10% algorithms, 20% tech/data, 70% people/processes), build first learn by doing
 
 ## Side Projects
@@ -30,6 +30,7 @@
 - **Job Hunter CC** — automated job application pipeline
 - **Productivity Hub** — scripts + daily Slack briefing automation
 - **Financial Agent** — budget, expenses, retirement planning (design phase)
+- **Learning AI Agent** — courses, concepts, latest news + trends in AI
 
 ## Current Priorities
 
@@ -44,6 +45,5 @@
 - TDD workflow, commit early/often
 - Parallel agents over sequential work
 - Uses Obsidian for notes, Gmail, Google Calendar, Granola for meeting notes
-- envchain for secrets management
 - Batch non-urgent updates into briefings
 - Immediate notification for: calendar conflicts, urgent emails, time-sensitive items
