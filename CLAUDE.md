@@ -64,7 +64,7 @@ Remaining to complete later:
 
 - Google OAuth credentials — SET (Gmail, Calendar, Drive working; Keep scopes require Workspace service account)
 - Brave Search API key — SET
-- Granola API key — not yet set
+- Granola API key — SET (enterprise-only; verify Workspaces → API tab access)
 - Openclaw onboarding
 - CODE_DEPLOY_KEY GitHub PAT (needed for code container git push)
 - Zero Trust Access setup (to protect human-facing routes)
@@ -78,13 +78,15 @@ Remaining to complete later:
 | 3 | #3 | 285 | Merged |
 | 4 | #4 | 286 | Merged |
 | 5 | — | 286+ | Merged — deployed to production |
+| 6 | #10 | 554 | Merged — Granola rewrite + security hardening |
+| 7 | #11 | 660 | Merged — MVP backlog: skills, security invariants, infra, docs |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (389 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (660 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -98,7 +100,8 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
-- Tool policy completeness test (`tool-policy.test.ts`) hardcodes expected tool count — update when adding/removing tools
+- Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
+- Tool policy completeness test (`tool-policy.test.ts`) hardcodes expected tool count (currently 22) — update when adding/removing tools
 
 ---
 
@@ -122,7 +125,7 @@ The Worker remains the security boundary — all real credentials live there.
 | Executor (trusted, Docker) | Worker (Hono) — security boundary | MCP server, LLM proxy, credential injection, audit |
 | Agent (untrusted, Docker `internal: true`) | Container (OpenClaw, `enableInternet: true`) | Calls Worker MCP + LLM proxy; no real API keys |
 | `/proxy/llm/*` LLM proxy | Worker LLM proxy (`/api/sandbox/llm`) | Injects real OPENAI_API_KEY, routes to AI Gateway |
-| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 18 tools with Zod validation, credential injection |
+| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 22 tools with Zod validation, credential injection |
 | SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
 | Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
 | Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container has internet but no real credentials — OPENAI_API_KEY is 'placeholder' |
@@ -159,7 +162,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | 11 | **Loop guard** — identical tool calls tracked; warn at 3, block at 5 | Container `defaultSleepAfter: 10m` + poll timeout (5 min) bound total execution time |
 | 12 | **Path whitelist** — file access restricted to allowed roots in Sandbox | Sandbox filesystem policy |
 
-### Rampart-Inspired Security Hardening (Wave 6)
+### Rampart-Inspired Security Hardening (Waves 6–7)
 
 | Component | Location | Purpose |
 |-----------|----------|---------|
@@ -167,6 +170,15 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | Prompt injection scanner | `src/security/prompt-injection.ts` | Scans MCP tool args for injection patterns (system prompt override, role injection, tool manipulation, base64 evasion). |
 | Exfiltration domain blocklist | `src/security/network-policy.ts` | Blocks known exfil domains (ngrok, requestbin, webhook.site, etc.) — defense-in-depth behind CF Gateway. |
 | SIEM audit export | `src/handlers/audit-export.ts` | `GET /api/admin/audit/export` — JSONL/CEF export of D1 audit log. Admin auth via `ADMIN_API_KEY`. |
+| Memory caps | `src/security/memory-caps.ts` | Per-entry (256KB) and per-session (10MB) R2 write limits (Invariant #4). |
+| Rate limiter | `src/security/rate-limiter.ts` | Sliding-window per-session rate limiting, 60 req/min (Invariant #9). |
+| Loop guard | `src/security/loop-guard.ts` | SHA-256 fingerprint dedup, warn@3 block@5 in 60s window (Invariant #11). |
+| Path whitelist | `src/security/path-whitelist.ts` | Container path validation with traversal/encoding protection (Invariant #12). |
+| Credential scope | `src/security/credential-scope.ts` | Domain-scoped credential binding validation. |
+| PII filter (expanded) | `src/security/pii-filter.ts` | International phone, IBAN, DOB patterns added (Invariant #10). |
+| Entropy detection | `src/security/credential-filter.ts` | Shannon entropy second pass for unknown credential formats. |
+| Output size caps | `src/handlers/mcp-server.ts` | 512KB max tool result with truncation + audit. |
+| Per-tool timeouts | `src/handlers/mcp-server.ts` | Promise.race timeout per tool (10s–120s, default 30s). |
 | Guardrails error handling | `src/handlers/llm-proxy.ts` | Handles AI Gateway Guardrails blocks (2016/2017) with audit logging. |
 
 ---
@@ -208,6 +220,11 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | `scripts/setup-cloudflare.sh` | Idempotent CF resource provisioning (D1, R2, KV, migrations, skill uploads) |
 | `scripts/verify-deployment.sh` | Post-deploy verification (health, D1 tables, R2 objects, KV access) |
 | `scripts/google-oauth-setup.ts` | Interactive OAuth consent flow — obtains read-only + full-scope refresh tokens |
+| `docs/QUICKSTART.md` | Quick start guide — prerequisites through Obsidian sync setup |
+| `docs/state-machine-v0.md` | 12-phase request pipeline state machine (Mermaid) |
+| `scripts/sync-obsidian-to-r2.sh` | Incremental Obsidian vault sync to R2 (daily via launchd) |
+| `scripts/sync-productivity-hub-to-r2.sh` | Upload productivity-hub memory/ and data/ to R2 |
+| `scripts/scan-skills.sh` | Cisco skill-scanner security gate for skill uploads |
 
 ---
 
@@ -239,6 +256,9 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Tool egress goes through Worker MCP server — container has internet but no real API keys
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
+- All `fetch()` in tool files must call `validateEgressDestination(new URL(url))` first (Invariant #8, defense-in-depth)
+- All IDs used in URL path segments need `.regex(/^[a-zA-Z0-9_-]+$/)` in Zod schema (prevents path traversal)
+- Date/time inputs: use `.regex(ISO_DATETIME_REGEX)` or `.datetime()`, never bare `z.string()`
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
 - Container DO `envVars`: assign in `onStart()`, not via getter override (`override get envVars()` causes TS2611)
 - Container runCommand results: always check exitCode, call destroy() on failure
