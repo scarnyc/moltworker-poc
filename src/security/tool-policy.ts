@@ -51,6 +51,8 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 			{ field: "command", pattern: "mkfs\\.", action: "deny" },
 			{ field: "command", pattern: "dd\\s+if=", action: "deny" },
 			{ field: "command", pattern: ":\\(\\)\\{\\s*:\\|:\\s*&\\s*\\};:", action: "deny" }, // fork bomb
+			// Path traversal (Invariant #12)
+			{ field: "command", pattern: "\\.\\./", action: "deny" },
 			// Credential file access patterns (Rampart)
 			{ field: "command", pattern: "\\.ssh/id_", action: "deny" },
 			{ field: "command", pattern: "\\.aws/credentials", action: "deny" },

@@ -113,7 +113,9 @@ export async function loadSkillMetadata(
 	if (kvData) {
 		const parsed = SkillMetadataSchema.safeParse(kvData);
 		if (parsed.success) return parsed.data;
-		console.warn(`[skill-loader] Invalid KV metadata for "${skillName}", falling back to defaults`);
+		console.warn(
+			`[skill-loader] Invalid KV metadata for "${skillName}" — falling back to defaults. Validation errors: ${JSON.stringify(parsed.error.issues)}`,
+		);
 	}
 
 	// Fall back to built-in defaults

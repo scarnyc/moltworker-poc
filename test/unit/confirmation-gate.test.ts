@@ -196,5 +196,121 @@ describe("Confirmation Gate", () => {
 				pollConfirmation(mockEnv as unknown as Record<string, unknown>, "missing-id"),
 			).rejects.toThrow("not found");
 		});
+
+		it("expires a pending confirmation after TTL", async () => {
+			// Insert a pending confirmation with created_at far in the past (>5 minutes ago)
+			const sixMinutesAgo = new Date(Date.now() - 6 * 60 * 1000).toISOString();
+			const mockRun = vi.fn().mockResolvedValue({});
+			mockDb.prepare.mockReturnValueOnce({
+				bind: vi.fn().mockReturnValue({
+					first: vi.fn().mockResolvedValue({
+						id: "conf-expired",
+						status: "pending",
+						created_at: sixMinutesAgo,
+					}),
+				}),
+			});
+			// Second prepare call is for the UPDATE to set status = 'expired'
+			mockDb.prepare.mockReturnValueOnce({
+				bind: vi.fn().mockReturnValue({
+					run: mockRun,
+				}),
+			});
+
+			const result = await pollConfirmation(
+				mockEnv as unknown as Record<string, unknown>,
+				"conf-expired",
+			);
+			expect(result.status).toBe("expired");
+			// Should have updated the record in D1
+			expect(mockDb.prepare).toHaveBeenCalledWith(
+				expect.stringContaining("UPDATE pending_confirmations"),
+			);
+		});
+	});
+
+	describe("HITL enrichment", () => {
+		it("includes OWASP category in Telegram message", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ ok: true, result: { message_id: 50 } }),
+			});
+
+			await requestConfirmation(mockEnv as unknown as Record<string, unknown>, {
+				toolName: "send_email",
+				args: { to: "user@example.com", subject: "Test" },
+				requestId: "req-010",
+				sessionId: "session-010",
+			});
+
+			const body = JSON.parse((mockFetch.mock.calls[0]?.[1] as RequestInit).body as string);
+			// send_email has owaspCategory: "data-write" in DEFAULT_TOOL_POLICY
+			expect(body.text).toContain("data-write");
+		});
+
+		it("shows WRITE direction for write tools", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ ok: true, result: { message_id: 51 } }),
+			});
+
+			await requestConfirmation(mockEnv as unknown as Record<string, unknown>, {
+				toolName: "send_email",
+				args: { to: "user@example.com", body: "content" },
+				requestId: "req-011",
+				sessionId: "session-011",
+			});
+
+			const body = JSON.parse((mockFetch.mock.calls[0]?.[1] as RequestInit).body as string);
+			expect(body.text).toContain("WRITE");
+		});
+
+		it("truncates args to 100 chars per value", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ ok: true, result: { message_id: 52 } }),
+			});
+
+			const longValue = "X".repeat(200);
+			await requestConfirmation(mockEnv as unknown as Record<string, unknown>, {
+				toolName: "send_email",
+				args: { to: "user@example.com", body: longValue },
+				requestId: "req-012",
+				sessionId: "session-012",
+			});
+
+			const body = JSON.parse((mockFetch.mock.calls[0]?.[1] as RequestInit).body as string);
+			// The full 200-char value should NOT appear in the message
+			expect(body.text).not.toContain(longValue);
+			// But the first 100 chars should
+			expect(body.text).toContain(longValue.slice(0, 100));
+		});
+
+		it("limits displayed args to 5 entries", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ ok: true, result: { message_id: 53 } }),
+			});
+
+			const manyArgs: Record<string, string> = {};
+			for (let i = 0; i < 10; i++) {
+				manyArgs[`arg_${i}`] = `value_${i}`;
+			}
+
+			await requestConfirmation(mockEnv as unknown as Record<string, unknown>, {
+				toolName: "send_email",
+				args: manyArgs,
+				requestId: "req-013",
+				sessionId: "session-013",
+			});
+
+			const body = JSON.parse((mockFetch.mock.calls[0]?.[1] as RequestInit).body as string);
+			// First 5 args should be present
+			expect(body.text).toContain("arg_0");
+			expect(body.text).toContain("arg_4");
+			// Args beyond 5 should NOT be present
+			expect(body.text).not.toContain("arg_5");
+			expect(body.text).not.toContain("arg_9");
+		});
 	});
 });

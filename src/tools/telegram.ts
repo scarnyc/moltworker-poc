@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
 import type { Env } from "../types";
 
 export const SendTelegramMessageSchema = z.object({
@@ -13,8 +14,10 @@ async function sendTelegramMessageHandler(
 	const input = SendTelegramMessageSchema.parse(args);
 	const botToken = env.TELEGRAM_BOT_TOKEN;
 	const chatId = env.TELEGRAM_CHAT_ID;
+	const telegramUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+	validateEgressDestination(new URL(telegramUrl));
 
-	const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+	const res = await fetch(telegramUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({

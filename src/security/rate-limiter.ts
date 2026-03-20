@@ -25,6 +25,7 @@ export interface RateLimitResult {
 export class SessionRateLimiter {
 	private readonly windows = new Map<string, number[]>();
 	private readonly config: RateLimiterConfig;
+	private readonly MAX_SESSIONS = 1000;
 
 	constructor(config: RateLimiterConfig = DEFAULT_RATE_LIMIT) {
 		this.config = config;
@@ -33,6 +34,11 @@ export class SessionRateLimiter {
 	check(sessionId: string): RateLimitResult {
 		const now = Date.now();
 		const windowStart = now - this.config.windowMs;
+
+		// Evict stale sessions to prevent unbounded memory growth
+		if (this.windows.size > this.MAX_SESSIONS) {
+			this.pruneStale(windowStart);
+		}
 
 		// Get or create window
 		let timestamps = this.windows.get(sessionId);
@@ -60,6 +66,15 @@ export class SessionRateLimiter {
 			allowed: true,
 			remaining: this.config.maxRequestsPerMinute - active.length,
 		};
+	}
+
+	private pruneStale(windowStart: number): void {
+		for (const [id, timestamps] of this.windows) {
+			const active = timestamps.filter((t) => t > windowStart);
+			if (active.length === 0) {
+				this.windows.delete(id);
+			}
+		}
 	}
 
 	/** Reset a session's rate limit (for testing) */

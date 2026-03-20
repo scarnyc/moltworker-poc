@@ -8,17 +8,19 @@
 export interface LoopGuardConfig {
 	readonly warnThreshold: number;
 	readonly blockThreshold: number;
+	readonly windowMs?: number;
 }
 
 export const DEFAULT_LOOP_GUARD: Readonly<LoopGuardConfig> = Object.freeze({
 	warnThreshold: 3,
 	blockThreshold: 5,
+	windowMs: 60_000,
 });
 
 export type LoopGuardResult = "allow" | "warn" | "block";
 
 export class LoopGuard {
-	private readonly counters = new Map<string, Map<string, number>>();
+	private readonly counters = new Map<string, Map<string, number[]>>();
 	private readonly config: LoopGuardConfig;
 
 	constructor(config: LoopGuardConfig = DEFAULT_LOOP_GUARD) {
@@ -30,6 +32,9 @@ export class LoopGuard {
 		toolName: string,
 		args: Record<string, unknown>,
 	): Promise<LoopGuardResult> {
+		const now = Date.now();
+		const windowMs = this.config.windowMs ?? 60_000;
+		const windowStart = now - windowMs;
 		const fingerprint = await LoopGuard.fingerprint(toolName, args);
 		const key = `${sessionId}:${fingerprint}`;
 
@@ -39,8 +44,13 @@ export class LoopGuard {
 			this.counters.set(sessionId, sessionCounters);
 		}
 
-		const count = (sessionCounters.get(key) ?? 0) + 1;
-		sessionCounters.set(key, count);
+		// Get timestamps for this fingerprint, prune old ones
+		let timestamps = sessionCounters.get(key) ?? [];
+		timestamps = timestamps.filter((t) => t > windowStart);
+		timestamps.push(now);
+		sessionCounters.set(key, timestamps);
+
+		const count = timestamps.length;
 
 		if (count >= this.config.blockThreshold) {
 			return "block";

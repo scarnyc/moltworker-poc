@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
 import type { Env } from "../types";
 
 const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
@@ -40,6 +41,7 @@ export async function searchJira(
 ): Promise<{ content: string }> {
 	const input = SearchJiraSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/search?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}`;
+	validateEgressDestination(new URL(url));
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	if (!res.ok) {
@@ -55,6 +57,7 @@ export async function getJiraIssue(
 ): Promise<{ content: string }> {
 	const input = GetJiraIssueSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/issue/${input.key}`;
+	validateEgressDestination(new URL(url));
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	if (!res.ok) {
@@ -70,6 +73,7 @@ async function createJiraIssueHandler(
 ): Promise<{ content: string }> {
 	const input = CreateJiraIssueSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/issue`;
+	validateEgressDestination(new URL(url));
 
 	const body: Record<string, unknown> = {
 		fields: {

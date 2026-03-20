@@ -438,4 +438,83 @@ describe("MCP Server Handler", () => {
 
 		expect(res.status).toBe(400);
 	});
+
+	// --- MCP pipeline security steps ---
+
+	it("applies PII scrubbing to tool output (Invariant #10)", async () => {
+		const app = createTestApp();
+		// Tool returns content with SSN-like PII
+		echoHandler.mockResolvedValueOnce({
+			content: "User SSN is 123-45-6789 and phone (555) 123-4567",
+		});
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "get info" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as { content: string };
+		expect(result.content).toContain("[PII_REDACTED]");
+		expect(result.content).not.toContain("123-45-6789");
+		expect(result.content).not.toContain("(555) 123-4567");
+	});
+
+	it("truncates oversized tool output (>512KB)", async () => {
+		const app = createTestApp();
+		// Generate content larger than 512KB
+		const largeContent = "A".repeat(600 * 1024);
+		echoHandler.mockResolvedValueOnce({ content: largeContent });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "big" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const text = await res.text();
+		// Response should be smaller than the original 600KB content
+		expect(text.length).toBeLessThan(600 * 1024);
+		expect(text).toContain("[TRUNCATED]");
+		// Audit logger should have logged the truncation
+		expect(mockAuditLogger.log).toHaveBeenCalledWith(
+			expect.objectContaining({ action: "output_truncated" }),
+		);
+	});
+
+	it("returns 504 on tool timeout (simulated via DOMException)", async () => {
+		const app = createTestApp();
+		// Simulate the timeout by throwing the same DOMException that Promise.race produces
+		echoHandler.mockRejectedValueOnce(new DOMException("Tool timeout", "TimeoutError"));
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "slow" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(504);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect((json.error as { message: string }).message).toContain("timed out");
+	});
+
+	it("returns 500 on general tool execution error", async () => {
+		const app = createTestApp();
+		echoHandler.mockRejectedValueOnce(new Error("Upstream service unavailable"));
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "fail" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(500);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect((json.error as { message: string }).message).toContain("Tool execution failed");
+	});
 });
