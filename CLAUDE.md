@@ -97,6 +97,7 @@ pnpm deploy           # wrangler deploy (production) — if Docker path issues: 
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
+- Tool policy completeness test (`tool-policy.test.ts`) hardcodes expected tool count — update when adding/removing tools
 
 ---
 
@@ -111,7 +112,7 @@ The Worker remains the security boundary — all real credentials live there.
 **Three layers:**
 1. **AI Gateway** — rate limiting, logging, caching, model routing
 2. **Worker** — security boundary (Hono), MCP server, LLM proxy, credential injection, audit
-3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 7 env vars (no real API keys)
+3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 10 env vars (no LLM keys; R2 FUSE credentials scoped to storage only)
 
 ### Mapping Sentinel → Cloudflare
 
@@ -217,6 +218,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | Skill bundle format | R2 bucket `moltworker-skills/` mounted at `/root/skills/` |
 | Sentinel invariant simplification | Ed25519 dropped; SHA-256 hash chain columns in D1 schema |
 | Container SDK | @cloudflare/containers DO pattern — class extends Container, exported from worker.ts, wrangler.toml needs [[containers]] + [[durable_objects.bindings]] + [[migrations]] |
+| R2 FUSE mounts | tigrisfs (S3-compatible FUSE) in container — skills (ro), sessions (rw), workspace (rw). Credentials via `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` env vars set in `onStart()`. |
 
 ---
 
@@ -236,6 +238,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
+- Container DO `envVars`: assign in `onStart()`, not via getter override (`override get envVars()` causes TS2611)
 - Container runCommand results: always check exitCode, call destroy() on failure
 
 ### Git
