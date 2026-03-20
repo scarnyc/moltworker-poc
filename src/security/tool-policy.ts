@@ -20,6 +20,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Granola
 	list_granola_meetings: { approvalMode: "allow", owaspCategory: "data-read" },
 	get_granola_meeting: { approvalMode: "allow", owaspCategory: "data-read" },
+	query_granola_meetings: { approvalMode: "allow", owaspCategory: "data-read" },
 
 	// Brave Search
 	brave_search: { approvalMode: "allow", owaspCategory: "web-search" },

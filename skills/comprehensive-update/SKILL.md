@@ -33,11 +33,20 @@ Call the `google_calendar_events` tool:
 This returns today's events by default.
 
 ### 3. Meeting Notes
-Call `list_granola_meetings` to get today's meetings:
+Call `list_granola_meetings` to get yesterday's and today's meetings:
 ```json
-{"tool": "list_granola_meetings", "args": {"date": "TODAY"}}
+{"tool": "list_granola_meetings", "args": {"created_after": "YESTERDAY_ISO", "created_before": "NOW_ISO", "limit": 20}}
 ```
-For each meeting with notes, call `get_granola_meeting` with the meeting ID.
+For each meeting, call `get_granola_meeting` with the note ID to get the full transcript:
+```json
+{"tool": "get_granola_meeting", "args": {"id": "NOTE_ID", "include_transcript": true}}
+```
+Extract key decisions and action items from each transcript.
+
+For follow-up topic queries, use `query_granola_meetings`:
+```json
+{"tool": "query_granola_meetings", "args": {"query": "TOPIC", "created_after": "LAST_WEEK_ISO"}}
+```
 
 ### 4. AI/Tech News
 Call the `brave_search` tool:
