@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
 import type { Env } from "../types";
+
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 const GRANOLA_BASE_URL = "https://api.granola.ai/v0";
 const MAX_QUERY_PAGES = 3;
@@ -8,19 +11,34 @@ const PAGE_SIZE = 50;
 export const ListGranolaMeetingsSchema = z.object({
 	limit: z.number().int().min(1).max(50).default(10).optional(),
 	cursor: z.string().optional(),
-	created_after: z.string().optional(),
-	created_before: z.string().optional(),
+	created_after: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
+		.optional(),
+	created_before: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
+		.optional(),
 });
 
 export const GetGranolaMeetingSchema = z.object({
-	id: z.string().min(1, "Note ID is required"),
+	id: z
+		.string()
+		.min(1, "Note ID is required")
+		.regex(/^[a-zA-Z0-9_-]+$/, "Note ID must be alphanumeric"),
 	include_transcript: z.boolean().default(true).optional(),
 });
 
 export const QueryGranolaMeetingsSchema = z.object({
 	query: z.string().min(2, "Query must be at least 2 characters"),
-	created_after: z.string().optional(),
-	created_before: z.string().optional(),
+	created_after: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
+		.optional(),
+	created_before: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
+		.optional(),
 	limit: z.number().int().min(1).max(30).default(10).optional(),
 });
 
@@ -50,6 +68,8 @@ export async function listGranolaMeetings(
 	if (input.created_before) params.set("created_before", input.created_before);
 
 	const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
+	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+	validateEgressDestination(new URL(url));
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
 		handleGranolaError(res);
@@ -68,6 +88,8 @@ export async function getGranolaMeeting(
 			? `${GRANOLA_BASE_URL}/notes/${input.id}?include=transcript`
 			: `${GRANOLA_BASE_URL}/notes/${input.id}`;
 
+	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+	validateEgressDestination(new URL(url));
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
 		handleGranolaError(res);
@@ -97,22 +119,25 @@ export async function queryGranolaMeetings(
 		if (input.created_before) params.set("created_before", input.created_before);
 
 		const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
+		// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+		validateEgressDestination(new URL(url));
 		const res = await fetch(url, { headers: granolaHeaders(env) });
 		if (!res.ok) {
 			handleGranolaError(res);
 		}
 
 		const data = (await res.json()) as {
-			notes: Array<{ title?: string; transcript?: string }>;
+			notes: Array<{ title?: string }>;
 			next_cursor: string | null;
 		};
 		pagesSearched++;
 
+		// Note: list endpoint returns summaries only (no transcripts).
+		// Use get_granola_meeting with include_transcript for full text.
 		for (const note of data.notes) {
 			totalScanned++;
 			const title = (note.title ?? "").toLowerCase();
-			const transcript = (note.transcript ?? "").toLowerCase();
-			if (title.includes(queryLower) || transcript.includes(queryLower)) {
+			if (title.includes(queryLower)) {
 				matches.push(note);
 				if (matches.length >= maxMatches) break;
 			}
@@ -152,7 +177,8 @@ export const getGranolaMeetingTool = {
 
 export const queryGranolaMeetingsTool = {
 	name: "query_granola_meetings",
-	description: "Search Granola meeting notes by keyword across titles and transcripts",
+	description:
+		"Search Granola meeting notes by keyword in titles. Use get_granola_meeting for full transcript search.",
 	inputSchema: QueryGranolaMeetingsSchema,
 	requiresHitl: false as const,
 	credentialKey: "GRANOLA_API_KEY",

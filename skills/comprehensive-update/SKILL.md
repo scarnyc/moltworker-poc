@@ -43,10 +43,11 @@ For each meeting, call `get_granola_meeting` with the note ID to get the full tr
 ```
 Extract key decisions and action items from each transcript.
 
-For follow-up topic queries, use `query_granola_meetings`:
+For follow-up topic queries, use `query_granola_meetings` (searches titles only):
 ```json
 {"tool": "query_granola_meetings", "args": {"query": "TOPIC", "created_after": "LAST_WEEK_ISO"}}
 ```
+For full transcript search on matching notes, call `get_granola_meeting` with each result's ID.
 
 ### 4. AI/Tech News
 Call the `brave_search` tool:

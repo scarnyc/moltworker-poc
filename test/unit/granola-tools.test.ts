@@ -89,6 +89,16 @@ describe("Granola Tools", () => {
 			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00Z");
 		});
 
+		it("rejects non-ISO datetime strings for created_after", async () => {
+			await expect(listGranolaMeetings({ created_after: "not-a-date" }, mockEnv)).rejects.toThrow();
+		});
+
+		it("rejects non-ISO datetime strings for created_before", async () => {
+			await expect(
+				listGranolaMeetings({ created_before: "03/20/2026" }, mockEnv),
+			).rejects.toThrow();
+		});
+
 		it("returns notes and next_cursor in content", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
@@ -112,9 +122,14 @@ describe("Granola Tools", () => {
 		it("throws on generic API error without leaking credentials", async () => {
 			mockFetch.mockResolvedValueOnce(errorResponse(403, "Forbidden"));
 
-			const err = listGranolaMeetings({}, mockEnv);
-			await expect(err).rejects.toThrow("Granola API error: 403 Forbidden");
-			await expect(err).rejects.not.toThrow(/grnl-test-key/);
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(
+				"Granola API error: 403 Forbidden",
+			);
+			try {
+				await listGranolaMeetings({}, mockEnv);
+			} catch (e) {
+				expect(String(e)).not.toContain("grnl-test-key");
+			}
 		});
 	});
 
@@ -156,6 +171,28 @@ describe("Granola Tools", () => {
 			await expect(getGranolaMeeting({ id: "" }, mockEnv)).rejects.toThrow();
 		});
 
+		it("rejects path traversal in ID (../)", async () => {
+			await expect(getGranolaMeeting({ id: "../../../admin" }, mockEnv)).rejects.toThrow(
+				/alphanumeric/,
+			);
+		});
+
+		it("rejects query string injection in ID (?)", async () => {
+			await expect(getGranolaMeeting({ id: "n1?injected=true" }, mockEnv)).rejects.toThrow(
+				/alphanumeric/,
+			);
+		});
+
+		it("rejects slash in ID", async () => {
+			await expect(getGranolaMeeting({ id: "abc/def" }, mockEnv)).rejects.toThrow(/alphanumeric/);
+		});
+
+		it("rejects hash in ID", async () => {
+			await expect(getGranolaMeeting({ id: "abc#section" }, mockEnv)).rejects.toThrow(
+				/alphanumeric/,
+			);
+		});
+
 		it("handles 404 with descriptive error", async () => {
 			mockFetch.mockResolvedValueOnce(errorResponse(404, "Not Found"));
 
@@ -169,6 +206,16 @@ describe("Granola Tools", () => {
 
 			await expect(getGranolaMeeting({ id: "n1" }, mockEnv)).rejects.toThrow(/rate limit/i);
 		});
+
+		it("does not leak credentials in error messages", async () => {
+			mockFetch.mockResolvedValueOnce(errorResponse(500, "Internal Server Error"));
+
+			try {
+				await getGranolaMeeting({ id: "n1" }, mockEnv);
+			} catch (e) {
+				expect(String(e)).not.toContain("grnl-test-key");
+			}
+		});
 	});
 
 	describe("queryGranolaMeetings", () => {
@@ -180,8 +227,8 @@ describe("Granola Tools", () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
 					notes: [
-						{ id: "n1", title: "Sprint Planning", transcript: "" },
-						{ id: "n2", title: "Standup", transcript: "" },
+						{ id: "n1", title: "Sprint Planning" },
+						{ id: "n2", title: "Standup" },
 					],
 					next_cursor: null,
 				}),
@@ -196,7 +243,7 @@ describe("Granola Tools", () => {
 		it("matches case-insensitively on title", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "SPRINT Planning", transcript: "" }],
+					notes: [{ id: "n1", title: "SPRINT Planning" }],
 					next_cursor: null,
 				}),
 			);
@@ -206,38 +253,38 @@ describe("Granola Tools", () => {
 			expect(parsed.matches).toHaveLength(1);
 		});
 
-		it("matches on transcript content", async () => {
+		it("does not match on transcript (list endpoint does not return transcripts)", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "Meeting", transcript: "Discussed sprint velocity" }],
+					notes: [{ id: "n1", title: "Meeting" }],
 					next_cursor: null,
 				}),
 			);
 
 			const result = await queryGranolaMeetings({ query: "velocity" }, mockEnv);
 			const parsed = JSON.parse(result.content);
-			expect(parsed.matches).toHaveLength(1);
+			expect(parsed.matches).toHaveLength(0);
 		});
 
 		it("paginates up to 3 pages", async () => {
 			// Page 1
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "Other", transcript: "" }],
+					notes: [{ id: "n1", title: "Other" }],
 					next_cursor: "cursor1",
 				}),
 			);
 			// Page 2
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n2", title: "Other", transcript: "" }],
+					notes: [{ id: "n2", title: "Other" }],
 					next_cursor: "cursor2",
 				}),
 			);
 			// Page 3
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n3", title: "Target Meeting", transcript: "" }],
+					notes: [{ id: "n3", title: "Target Meeting" }],
 					next_cursor: "cursor3",
 				}),
 			);
@@ -254,7 +301,7 @@ describe("Granola Tools", () => {
 			for (let i = 0; i < 3; i++) {
 				mockFetch.mockResolvedValueOnce(
 					okResponse({
-						notes: [{ id: `n${i}`, title: "Other", transcript: "" }],
+						notes: [{ id: `n${i}`, title: "Other" }],
 						next_cursor: `cursor${i + 1}`,
 					}),
 				);
@@ -270,7 +317,6 @@ describe("Granola Tools", () => {
 			const notes = Array.from({ length: 20 }, (_, i) => ({
 				id: `n${i}`,
 				title: `Sprint ${i}`,
-				transcript: "",
 			}));
 			mockFetch.mockResolvedValueOnce(okResponse({ notes, next_cursor: null }));
 
@@ -283,7 +329,6 @@ describe("Granola Tools", () => {
 			const notes = Array.from({ length: 20 }, (_, i) => ({
 				id: `n${i}`,
 				title: `Sprint ${i}`,
-				transcript: "",
 			}));
 			mockFetch.mockResolvedValueOnce(okResponse({ notes, next_cursor: null }));
 
@@ -299,7 +344,7 @@ describe("Granola Tools", () => {
 		it("includes metadata in response", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "Sprint", transcript: "" }],
+					notes: [{ id: "n1", title: "Sprint" }],
 					next_cursor: null,
 				}),
 			);
@@ -328,10 +373,16 @@ describe("Granola Tools", () => {
 			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00Z");
 		});
 
+		it("rejects non-ISO datetime strings for date filters", async () => {
+			await expect(
+				queryGranolaMeetings({ query: "test", created_after: "yesterday" }, mockEnv),
+			).rejects.toThrow();
+		});
+
 		it("fails entire operation on 429 mid-pagination (no partial results)", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "Sprint 1", transcript: "" }],
+					notes: [{ id: "n1", title: "Sprint 1" }],
 					next_cursor: "cursor1",
 				}),
 			);
@@ -345,7 +396,7 @@ describe("Granola Tools", () => {
 		it("stops early when next_cursor is null", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
-					notes: [{ id: "n1", title: "Sprint", transcript: "" }],
+					notes: [{ id: "n1", title: "Sprint" }],
 					next_cursor: null,
 				}),
 			);
@@ -354,6 +405,16 @@ describe("Granola Tools", () => {
 			const parsed = JSON.parse(result.content);
 			expect(parsed.pages_searched).toBe(1);
 			expect(mockFetch).toHaveBeenCalledTimes(1);
+		});
+
+		it("does not leak credentials in error messages", async () => {
+			mockFetch.mockResolvedValueOnce(errorResponse(500, "Internal Server Error"));
+
+			try {
+				await queryGranolaMeetings({ query: "test" }, mockEnv);
+			} catch (e) {
+				expect(String(e)).not.toContain("grnl-test-key");
+			}
 		});
 	});
 });

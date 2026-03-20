@@ -22,7 +22,7 @@ describe("Network Policy", () => {
 
 	it("should allow api.granola.ai", () => {
 		expect(() =>
-			validateNetworkPolicy(new URL("https://api.granola.ai/v1/meetings"), DEFAULT_NETWORK_POLICY),
+			validateNetworkPolicy(new URL("https://api.granola.ai/v0/notes"), DEFAULT_NETWORK_POLICY),
 		).not.toThrow();
 	});
 
