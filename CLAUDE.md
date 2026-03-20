@@ -112,7 +112,7 @@ The Worker remains the security boundary — all real credentials live there.
 **Three layers:**
 1. **AI Gateway** — rate limiting, logging, caching, model routing
 2. **Worker** — security boundary (Hono), MCP server, LLM proxy, credential injection, audit
-3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 7 env vars (no real API keys)
+3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 10 env vars (no LLM keys; R2 FUSE credentials scoped to storage only)
 
 ### Mapping Sentinel → Cloudflare
 

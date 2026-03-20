@@ -2,8 +2,9 @@
 // Worker = security boundary (Hono) — MCP server, LLM proxy, credential injection.
 // OpenClaw drives the agent loop inside the container (enableInternet: true).
 // Container calls Worker's /api/mcp for tools and /api/sandbox/llm for LLM.
-// Real credentials never enter the container — OPENAI_API_KEY is "placeholder".
-// Container gets 7 env vars: SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth, placeholder key, Google read-only token.
+// Container receives no LLM/SaaS API keys — OPENAI_API_KEY is "placeholder".
+// Container gets 10 env vars: SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth,
+// placeholder key, Google read-only token, R2 FUSE credentials (3).
 
 export type Env = {
 	// Cloudflare bindings

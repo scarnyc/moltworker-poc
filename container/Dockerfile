@@ -24,7 +24,7 @@ ENV OPENCLAW_STATE_DIR=/root/.openclaw
 RUN mkdir -p /root/.openclaw
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
-# Entrypoint keeps container alive for Worker-driven exec commands
+# Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
 COPY entrypoint.sh /root/entrypoint.sh
 RUN chmod +x /root/entrypoint.sh
 

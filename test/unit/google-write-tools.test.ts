@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createCalendarEvent,
 	createKeepNote,
+	createKeepNoteTool,
 	deleteKeepNote,
+	deleteKeepNoteTool,
 	sendEmail,
 } from "../../src/tools/google-write";
 
@@ -235,6 +237,20 @@ describe("Google Write Tools", () => {
 		});
 	});
 
+	describe("Keep tool metadata", () => {
+		it("createKeepNoteTool has correct name and credentialKey", () => {
+			expect(createKeepNoteTool.name).toBe("google_keep_create");
+			expect(createKeepNoteTool.credentialKey).toBe("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
+			expect(createKeepNoteTool.requiresHitl).toBe(true);
+		});
+
+		it("deleteKeepNoteTool has correct name and credentialKey", () => {
+			expect(deleteKeepNoteTool.name).toBe("google_keep_delete");
+			expect(deleteKeepNoteTool.credentialKey).toBe("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
+			expect(deleteKeepNoteTool.requiresHitl).toBe(true);
+		});
+	});
+
 	describe("createKeepNote", () => {
 		it("is marked as requiring HITL", () => {
 			expect(createKeepNote.requiresHitl).toBe(true);
@@ -294,17 +310,25 @@ describe("Google Write Tools", () => {
 			).rejects.toThrow();
 		});
 
-		it("returns content field on success", async () => {
+		it("returns filtered response fields (Invariant #1)", async () => {
 			mockTokenRefresh();
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ name: "notes/result1", title: "Created" }),
+				json: async () => ({
+					name: "notes/result1",
+					title: "Created",
+					createTime: "2026-03-20T10:00:00Z",
+				}),
 			});
 
 			const result = await createKeepNote.handler({ title: "New Note", body: "Body" }, mockEnv);
 			expect(result).toHaveProperty("content");
 			const parsed = JSON.parse(result.content);
-			expect(parsed).toHaveProperty("name");
+			expect(parsed).toEqual({
+				noteId: "result1",
+				title: "Created",
+				createTime: "2026-03-20T10:00:00Z",
+			});
 		});
 
 		it("throws on Keep API error", async () => {

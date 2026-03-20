@@ -1,4 +1,14 @@
+/**
+ * Google Write Tools — Worker-side write Google API access.
+ *
+ * These tools run in the Worker (not the container). All write operations
+ * require HITL approval. Uses full-scope OAuth (not read-only).
+ *
+ * Tools: send_email, create_calendar_event, google_keep_create, google_keep_delete
+ */
+
 import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
 import { refreshFullScopeToken } from "../services/google-oauth";
 import type { Env } from "../types";
 
@@ -51,7 +61,11 @@ async function sendEmailHandler(
 		.replace(/\//g, "_")
 		.replace(/=+$/, "");
 
-	const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+	const sendUrl = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
+	// Invariant #8: SSRF guard even for hardcoded Google API URLs (defense-in-depth)
+	validateEgressDestination(new URL(sendUrl));
+
+	const res = await fetch(sendUrl, {
 		method: "POST",
 		headers: {
 			Authorization: `Bearer ${token}`,
@@ -74,7 +88,10 @@ async function createCalendarEventHandler(
 	const input = CreateCalendarEventSchema.parse(args);
 	const token = await getWriteToken(env);
 
-	const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+	const calUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+	validateEgressDestination(new URL(calUrl));
+
+	const res = await fetch(calUrl, {
 		method: "POST",
 		headers: {
 			Authorization: `Bearer ${token}`,
@@ -134,7 +151,10 @@ export const CreateKeepNoteSchema = z.object({
 });
 
 export const DeleteKeepNoteSchema = z.object({
-	noteId: z.string().min(1),
+	noteId: z
+		.string()
+		.min(1)
+		.regex(/^[a-zA-Z0-9_-]+$/, "noteId must be alphanumeric"),
 });
 
 async function createKeepNoteHandler(
@@ -144,7 +164,10 @@ async function createKeepNoteHandler(
 	const input = CreateKeepNoteSchema.parse(args);
 	const token = await getWriteToken(env);
 
-	const res = await fetch("https://keep.googleapis.com/v1/notes", {
+	const createUrl = "https://keep.googleapis.com/v1/notes";
+	validateEgressDestination(new URL(createUrl));
+
+	const res = await fetch(createUrl, {
 		method: "POST",
 		headers: {
 			Authorization: `Bearer ${token}`,
@@ -159,8 +182,14 @@ async function createKeepNoteHandler(
 	if (!res.ok) {
 		throw new Error(`Keep create failed: ${res.status} ${res.statusText}`);
 	}
-	const data = await res.json();
-	return { content: JSON.stringify(data) };
+	const data = (await res.json()) as { name: string; title: string; createTime?: string };
+	return {
+		content: JSON.stringify({
+			noteId: data.name.replace("notes/", ""),
+			title: data.title,
+			createTime: data.createTime,
+		}),
+	};
 }
 
 async function deleteKeepNoteHandler(
@@ -170,7 +199,10 @@ async function deleteKeepNoteHandler(
 	const input = DeleteKeepNoteSchema.parse(args);
 	const token = await getWriteToken(env);
 
-	const res = await fetch(`https://keep.googleapis.com/v1/notes/${input.noteId}`, {
+	const deleteUrl = `https://keep.googleapis.com/v1/notes/${input.noteId}`;
+	validateEgressDestination(new URL(deleteUrl));
+
+	const res = await fetch(deleteUrl, {
 		method: "DELETE",
 		headers: {
 			Authorization: `Bearer ${token}`,

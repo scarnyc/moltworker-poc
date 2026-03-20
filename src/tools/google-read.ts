@@ -303,7 +303,10 @@ export const keepListTool = {
 // ---------------------------------------------------------------------------
 
 export const KeepGetSchema = z.object({
-	noteId: z.string().min(1),
+	noteId: z
+		.string()
+		.min(1)
+		.regex(/^[a-zA-Z0-9_-]+$/, "noteId must be alphanumeric"),
 });
 
 async function keepGetHandler(

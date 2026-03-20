@@ -102,6 +102,27 @@ describe("Keep Zod schemas", () => {
 			const result = KeepGetSchema.parse({ noteId: "abc123" });
 			expect(result.noteId).toBe("abc123");
 		});
+
+		it("accepts noteId with hyphens and underscores", () => {
+			const result = KeepGetSchema.parse({ noteId: "abc-123_def" });
+			expect(result.noteId).toBe("abc-123_def");
+		});
+
+		it("rejects noteId with path traversal characters", () => {
+			expect(() => KeepGetSchema.parse({ noteId: "../../../admin" })).toThrow();
+		});
+
+		it("rejects noteId with query string characters", () => {
+			expect(() => KeepGetSchema.parse({ noteId: "abc?foo=bar" })).toThrow();
+		});
+
+		it("rejects noteId with slashes", () => {
+			expect(() => KeepGetSchema.parse({ noteId: "abc/def" })).toThrow();
+		});
+
+		it("rejects noteId with hash", () => {
+			expect(() => KeepGetSchema.parse({ noteId: "abc#section" })).toThrow();
+		});
 	});
 });
 
