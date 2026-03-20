@@ -1,17 +1,46 @@
 import { z } from "zod";
+import { validateEgressDestination } from "../security/ssrf-guard";
 import type { Env } from "../types";
 
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+const GRANOLA_BASE_URL = "https://api.granola.ai/v0";
+const MAX_QUERY_PAGES = 3;
+const PAGE_SIZE = 50;
 
 export const ListGranolaMeetingsSchema = z.object({
-	date: z.string().regex(ISO_DATE_REGEX, "Date must be YYYY-MM-DD format"),
+	limit: z.number().int().min(1).max(50).default(10).optional(),
+	cursor: z.string().optional(),
+	created_after: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
+		.optional(),
+	created_before: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
+		.optional(),
 });
 
 export const GetGranolaMeetingSchema = z.object({
-	id: z.string().min(1, "Meeting ID is required"),
+	id: z
+		.string()
+		.min(1, "Note ID is required")
+		.regex(/^[a-zA-Z0-9_-]+$/, "Note ID must be alphanumeric"),
+	include_transcript: z.boolean().default(true).optional(),
 });
 
-const GRANOLA_BASE_URL = "https://api.granola.ai/v1";
+export const QueryGranolaMeetingsSchema = z.object({
+	query: z.string().min(2, "Query must be at least 2 characters"),
+	created_after: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
+		.optional(),
+	created_before: z
+		.string()
+		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
+		.optional(),
+	limit: z.number().int().min(1).max(30).default(10).optional(),
+});
 
 function granolaHeaders(env: Pick<Env, "GRANOLA_API_KEY">): Record<string, string> {
 	return {
@@ -20,16 +49,30 @@ function granolaHeaders(env: Pick<Env, "GRANOLA_API_KEY">): Record<string, strin
 	};
 }
 
+function handleGranolaError(res: Response): never {
+	if (res.status === 429) {
+		throw new Error("Granola rate limit exceeded — retry after a brief delay");
+	}
+	throw new Error(`Granola API error: ${res.status} ${res.statusText}`);
+}
+
 export async function listGranolaMeetings(
 	args: z.infer<typeof ListGranolaMeetingsSchema>,
 	env: Pick<Env, "GRANOLA_API_KEY">,
 ): Promise<{ content: string }> {
 	const input = ListGranolaMeetingsSchema.parse(args);
-	const url = `${GRANOLA_BASE_URL}/meetings?date=${input.date}`;
+	const params = new URLSearchParams();
+	params.set("limit", String(input.limit ?? 10));
+	if (input.cursor) params.set("cursor", input.cursor);
+	if (input.created_after) params.set("created_after", input.created_after);
+	if (input.created_before) params.set("created_before", input.created_before);
 
+	const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
+	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+	validateEgressDestination(new URL(url));
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
-		throw new Error(`Granola list failed: ${res.status} ${res.statusText}`);
+		handleGranolaError(res);
 	}
 	const data = await res.json();
 	return { content: JSON.stringify(data) };
@@ -40,19 +83,83 @@ export async function getGranolaMeeting(
 	env: Pick<Env, "GRANOLA_API_KEY">,
 ): Promise<{ content: string }> {
 	const input = GetGranolaMeetingSchema.parse(args);
-	const url = `${GRANOLA_BASE_URL}/meetings/${input.id}`;
+	const url =
+		input.include_transcript !== false
+			? `${GRANOLA_BASE_URL}/notes/${input.id}?include=transcript`
+			: `${GRANOLA_BASE_URL}/notes/${input.id}`;
 
+	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+	validateEgressDestination(new URL(url));
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
-		throw new Error(`Granola fetch failed: ${res.status} ${res.statusText}`);
+		handleGranolaError(res);
 	}
 	const data = await res.json();
 	return { content: JSON.stringify(data) };
 }
 
+export async function queryGranolaMeetings(
+	args: z.infer<typeof QueryGranolaMeetingsSchema>,
+	env: Pick<Env, "GRANOLA_API_KEY">,
+): Promise<{ content: string }> {
+	const input = QueryGranolaMeetingsSchema.parse(args);
+	const maxMatches = input.limit ?? 10;
+	const queryLower = input.query.toLowerCase();
+
+	const matches: unknown[] = [];
+	let pagesSearched = 0;
+	let totalScanned = 0;
+	let cursor: string | undefined;
+
+	for (let page = 0; page < MAX_QUERY_PAGES; page++) {
+		const params = new URLSearchParams();
+		params.set("limit", String(PAGE_SIZE));
+		if (cursor) params.set("cursor", cursor);
+		if (input.created_after) params.set("created_after", input.created_after);
+		if (input.created_before) params.set("created_before", input.created_before);
+
+		const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
+		// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
+		validateEgressDestination(new URL(url));
+		const res = await fetch(url, { headers: granolaHeaders(env) });
+		if (!res.ok) {
+			handleGranolaError(res);
+		}
+
+		const data = (await res.json()) as {
+			notes: Array<{ title?: string }>;
+			next_cursor: string | null;
+		};
+		pagesSearched++;
+
+		// Note: list endpoint returns summaries only (no transcripts).
+		// Use get_granola_meeting with include_transcript for full text.
+		for (const note of data.notes) {
+			totalScanned++;
+			const title = (note.title ?? "").toLowerCase();
+			if (title.includes(queryLower)) {
+				matches.push(note);
+				if (matches.length >= maxMatches) break;
+			}
+		}
+
+		if (matches.length >= maxMatches) break;
+		if (!data.next_cursor) break;
+		cursor = data.next_cursor;
+	}
+
+	return {
+		content: JSON.stringify({
+			matches,
+			pages_searched: pagesSearched,
+			total_scanned: totalScanned,
+		}),
+	};
+}
+
 export const listGranolaMeetingsTool = {
 	name: "list_granola_meetings",
-	description: "List Granola meetings for a specific date",
+	description: "List Granola meeting notes with optional date filtering and pagination",
 	inputSchema: ListGranolaMeetingsSchema,
 	requiresHitl: false as const,
 	credentialKey: "GRANOLA_API_KEY",
@@ -61,9 +168,19 @@ export const listGranolaMeetingsTool = {
 
 export const getGranolaMeetingTool = {
 	name: "get_granola_meeting",
-	description: "Get a single Granola meeting with transcript",
+	description: "Get a single Granola meeting note with optional transcript",
 	inputSchema: GetGranolaMeetingSchema,
 	requiresHitl: false as const,
 	credentialKey: "GRANOLA_API_KEY",
 	handler: getGranolaMeeting,
+};
+
+export const queryGranolaMeetingsTool = {
+	name: "query_granola_meetings",
+	description:
+		"Search Granola meeting notes by keyword in titles. Use get_granola_meeting for full transcript search.",
+	inputSchema: QueryGranolaMeetingsSchema,
+	requiresHitl: false as const,
+	credentialKey: "GRANOLA_API_KEY",
+	handler: queryGranolaMeetings,
 };

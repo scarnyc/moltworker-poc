@@ -18,7 +18,11 @@ import {
 	deleteKeepNoteTool,
 	sendEmailTool,
 } from "./google-write";
-import { getGranolaMeetingTool, listGranolaMeetingsTool } from "./granola";
+import {
+	getGranolaMeetingTool,
+	listGranolaMeetingsTool,
+	queryGranolaMeetingsTool,
+} from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
 import { listTasksTool } from "./list-tasks";
 import { sendTelegramMessageTool } from "./telegram";
@@ -56,9 +60,10 @@ const ALL_TOOLS: ToolDefinition[] = [
 	asToolDef(getJiraIssueTool, "jira"),
 	asToolDef(createJiraIssueTool, "jira"),
 
-	// Granola (2 tools)
+	// Granola (3 tools)
 	asToolDef(listGranolaMeetingsTool, "granola"),
 	asToolDef(getGranolaMeetingTool, "granola"),
+	asToolDef(queryGranolaMeetingsTool, "granola"),
 
 	// Brave Search (1 tool)
 	asToolDef(braveSearchTool, "brave"),
