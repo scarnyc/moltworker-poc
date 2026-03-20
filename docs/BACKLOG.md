@@ -1,7 +1,8 @@
 # Backlog
 
 ## MVP
-- [x] Move TASKS.md into the correct bucket / mount in CF — uploaded to moltworker-workspace R2 bucket via setup script
+- [ ] Complete remaining gaps for productivity hub and schedule job: 
+- [ ] Integrate Granola & JIRA
 - [ ] Pen test, JWT, OWASP Top 10
 - [ ] PII hardening + remaining invariants
 - [ ] Cherry pick security patterns from security article: https://claude.ai/code/session_01CTmsU2g4bTWxH7R6PSuBqP

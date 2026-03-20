@@ -21,6 +21,7 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_drive_list", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_list", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_get", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "query_granola_meetings", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
 		});
 
@@ -184,13 +185,14 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 21 registered tools", () => {
+		it("should have entries for all 22 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
 				"create_jira_issue",
 				"list_granola_meetings",
 				"get_granola_meeting",
+				"query_granola_meetings",
 				"brave_search",
 				"google_gmail_list",
 				"google_calendar_events",
