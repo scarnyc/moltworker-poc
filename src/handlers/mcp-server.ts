@@ -290,12 +290,31 @@ async function handleToolCall(
 		);
 	}
 
-	// Loop guard (Invariant #11)
-	const loopResult = await loopGuard.check(
-		sessionId,
-		toolName,
-		(inputParsed.data ?? {}) as Record<string, unknown>,
-	);
+	// Loop guard (Invariant #11) — fail-closed on crypto errors
+	let loopResult: Awaited<ReturnType<typeof loopGuard.check>>;
+	try {
+		loopResult = await loopGuard.check(
+			sessionId,
+			toolName,
+			(inputParsed.data ?? {}) as Record<string, unknown>,
+		);
+	} catch (loopErr) {
+		console.error(
+			`[${requestId}] SECURITY: loop guard failed for tool="${toolName}"`,
+			loopErr instanceof Error ? loopErr.message : loopErr,
+		);
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32000,
+					message: "Loop guard unavailable — tool execution blocked for security",
+				},
+			},
+			503,
+		);
+	}
 	if (loopResult === "block") {
 		try {
 			await auditLogger.log({
@@ -487,7 +506,10 @@ async function handleToolCall(
 	let filteredResult: unknown;
 	try {
 		filteredResult = JSON.parse(finalOutput);
-	} catch {
+	} catch (parseErr) {
+		console.warn(
+			`[${requestId}] tool_result_json_broken: tool="${toolName}" — credential/PII filter likely broke JSON structure, wrapping as raw content`,
+		);
 		filteredResult = { content: finalOutput, isError: false };
 	}
 
