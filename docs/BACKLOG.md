@@ -1,10 +1,11 @@
 # Backlog
 
 ## MVP
-- [ ] Create a google workspace account for /oc
+- [ ] Create a google workspace account for OC
 - [ ] Pen test, JWT, OWASP Top 10
 - [ ] PII hardening + remaining invariants
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md`
+- [ ] Cherry pick security patterns from security article: https://claude.ai/code/session_01CTmsU2g4bTWxH7R6PSuBqP 
 - [ ] v0 State Machine diagram & quick start guide
 
 ## v.1
@@ -20,7 +21,8 @@
 ## v.2
 - [ ] SSH into claude code via android app (set up remote access)
 - [ ] Write-action HITL via ag-ui — replace TUI confirmation with rich ag-ui frontend
-- [ ] Promptfoo for evals and red teaming (pen testing, adversarial attacks) https://github.com/promptfoo/promptfoo
+- [ ] In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ 
+- [ ] Promptfoo for evals and red teaming (pen testing, adversarial attacks): https://github.com/promptfoo/promptfoo
 - [ ] Posthog for app analytics: https://posthog.com/
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] UCP integration — unified commerce protocol with x402 & Stripe MCP tools for shopping
@@ -37,3 +39,5 @@
 - [ ] Build support for Claude API, Langchain, Pydantic, and Responses API
 - [ ] Build for CF workers support
 - [ ] Build for OSS (HF), deepseek, qwen and kimi as the top models
+- [ ] Build rampart-style LLM-based classification via workers: https://github.com/peg/rampart | Pattern matching handles 95%+ of decisions instantly. The optional rampart-verify sidecar adds LLM-based classification for ambiguous commands. All decisions go to a hash-chained audit trail.
+- Enable DLP in CF (requires upgrade of zero trust account)

@@ -6,8 +6,6 @@ export const READONLY_SCOPES = [
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events.readonly",
 	"https://www.googleapis.com/auth/drive.readonly",
-	// Keep API is restricted (requires Google approval). Scope included for
-	// forward-compatibility; token refresh will succeed even if unused.
 	"https://www.googleapis.com/auth/keep.readonly",
 ] as const;
 
@@ -15,6 +13,7 @@ export const READONLY_SCOPES = [
 export const FULL_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.send",
 	"https://www.googleapis.com/auth/calendar.events",
+	"https://www.googleapis.com/auth/keep",
 ] as const;
 
 interface OAuthCredentials {

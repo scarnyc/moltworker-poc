@@ -123,3 +123,90 @@ export const createCalendarEventTool = {
 	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
 	handler: createCalendarEventHandler,
 };
+
+// ---------------------------------------------------------------------------
+// Google Keep — create + delete
+// ---------------------------------------------------------------------------
+
+export const CreateKeepNoteSchema = z.object({
+	title: z.string().min(1).max(1000),
+	body: z.string().max(20000),
+});
+
+export const DeleteKeepNoteSchema = z.object({
+	noteId: z.string().min(1),
+});
+
+async function createKeepNoteHandler(
+	args: z.infer<typeof CreateKeepNoteSchema>,
+	env: GoogleWriteEnv,
+): Promise<{ content: string }> {
+	const input = CreateKeepNoteSchema.parse(args);
+	const token = await getWriteToken(env);
+
+	const res = await fetch("https://keep.googleapis.com/v1/notes", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			title: input.title,
+			body: { text: { text: input.body } },
+		}),
+	});
+
+	if (!res.ok) {
+		throw new Error(`Keep create failed: ${res.status} ${res.statusText}`);
+	}
+	const data = await res.json();
+	return { content: JSON.stringify(data) };
+}
+
+async function deleteKeepNoteHandler(
+	args: z.infer<typeof DeleteKeepNoteSchema>,
+	env: GoogleWriteEnv,
+): Promise<{ content: string }> {
+	const input = DeleteKeepNoteSchema.parse(args);
+	const token = await getWriteToken(env);
+
+	const res = await fetch(`https://keep.googleapis.com/v1/notes/${input.noteId}`, {
+		method: "DELETE",
+		headers: {
+			Authorization: `Bearer ${token}`,
+		},
+	});
+
+	if (!res.ok) {
+		throw new Error(`Keep delete failed: ${res.status} ${res.statusText}`);
+	}
+	return { content: JSON.stringify({ deleted: true, noteId: input.noteId }) };
+}
+
+export const createKeepNote = {
+	requiresHitl: true as const,
+	handler: createKeepNoteHandler,
+};
+
+export const deleteKeepNote = {
+	requiresHitl: true as const,
+	handler: deleteKeepNoteHandler,
+};
+
+export const createKeepNoteTool = {
+	name: "google_keep_create",
+	description: "Create a Google Keep note (requires approval)",
+	inputSchema: CreateKeepNoteSchema,
+	requiresHitl: true as const,
+	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
+	handler: createKeepNoteHandler,
+};
+
+export const deleteKeepNoteTool = {
+	name: "google_keep_delete",
+	description: "Delete a Google Keep note (blocked by default — destructive)",
+	inputSchema: DeleteKeepNoteSchema,
+	requiresHitl: true as const,
+	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
+	handler: deleteKeepNoteHandler,
+};

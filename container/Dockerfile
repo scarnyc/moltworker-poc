@@ -1,9 +1,17 @@
 FROM node:24-bookworm
 
-# System dependencies
+# System dependencies + FUSE support for R2 mounts
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip bash curl \
+    python3 python3-pip bash curl fuse libfuse2 \
     && rm -rf /var/lib/apt/lists/*
+
+# Install tigrisfs (S3-compatible FUSE adapter for R2 mounts)
+RUN ARCH=$(dpkg --print-architecture) && \
+    curl -L -o /tmp/tigrisfs.tar.gz \
+    "https://github.com/tigrisdata/tigrisfs/releases/latest/download/tigrisfs-linux-${ARCH}.tar.gz" && \
+    tar -xzf /tmp/tigrisfs.tar.gz -C /usr/local/bin/ && \
+    chmod +x /usr/local/bin/tigrisfs && \
+    rm /tmp/tigrisfs.tar.gz
 
 # OpenClaw (skill framework + shell environment)
 RUN npm install -g openclaw

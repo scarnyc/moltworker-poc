@@ -16,6 +16,38 @@ echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
 
+# ---------------------------------------------------------------------------
+# R2 FUSE mounts — backed by Cloudflare R2 via tigrisfs (S3-compatible)
+# ---------------------------------------------------------------------------
+if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+    R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+    # Mount skills (read-only)
+    mkdir -p /root/skills
+    tigrisfs --endpoint "$R2_ENDPOINT" -o ro -f moltworker-skills /root/skills &
+
+    # Mount sessions (read-write)
+    mkdir -p /root/.sessions
+    tigrisfs --endpoint "$R2_ENDPOINT" -f moltworker-sessions /root/.sessions &
+
+    # Mount OpenClaw workspace (read-write) — persona + memory persistence
+    mkdir -p /root/.openclaw/workspace
+    tigrisfs --endpoint "$R2_ENDPOINT" --prefix workspace/ -f moltworker-storage /root/.openclaw/workspace &
+
+    sleep 3  # Wait for FUSE mounts to initialize
+
+    # Verify mounts
+    for mnt in /root/skills /root/.sessions /root/.openclaw/workspace; do
+        if mountpoint -q "$mnt" 2>/dev/null; then
+            echo "  OK Mounted: $mnt"
+        else
+            echo "  WARN Mount not ready: $mnt (may still be initializing)" >&2
+        fi
+    done
+else
+    echo "  SKIP R2 FUSE mounts (CF_ACCOUNT_ID or AWS_ACCESS_KEY_ID not set)"
+fi
+
 # Session-scoped paths — R2 key maps to container path via mount at /root/.sessions
 SESSION_DIR="/root/.sessions/sessions/${SESSION_ID:-unknown}/current"
 PROMPT_FILE="${SESSION_DIR}/prompt.md"

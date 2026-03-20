@@ -19,6 +19,8 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_gmail_list", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_calendar_events", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_drive_list", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_list", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_get", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
 		});
 
@@ -26,12 +28,16 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_calendar_event", {})).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_create", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_task", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "update_task", {})).toBe("ask");
 		});
 
-		it("should return 'deny' for delete_task", () => {
+		it("should return 'deny' for destructive tools", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", { id: "1" })).toBe("deny");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_delete", { noteId: "x" })).toBe(
+				"deny",
+			);
 		});
 
 		it("should return 'deny' for unknown tools (fail-closed)", () => {
@@ -178,7 +184,7 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 17 registered tools", () => {
+		it("should have entries for all 21 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -189,8 +195,12 @@ describe("Tool Policy Engine", () => {
 				"google_gmail_list",
 				"google_calendar_events",
 				"google_drive_list",
+				"google_keep_list",
+				"google_keep_get",
 				"send_email",
 				"create_calendar_event",
+				"google_keep_create",
+				"google_keep_delete",
 				"send_telegram_message",
 				"delegate_code_task",
 				"list_tasks",

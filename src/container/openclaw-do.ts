@@ -17,6 +17,13 @@ export class OpenClawContainer extends Container<Env> {
 	sleepAfter = "10m";
 
 	override onStart() {
+		// Set R2 FUSE mount credentials as container env vars.
+		// These are S3-compatible credentials scoped to R2 only — no LLM keys.
+		this.envVars = {
+			AWS_ACCESS_KEY_ID: this.env.R2_ACCESS_KEY_ID,
+			AWS_SECRET_ACCESS_KEY: this.env.R2_SECRET_ACCESS_KEY,
+			CF_ACCOUNT_ID: this.env.CF_ACCOUNT_ID,
+		};
 		console.log("OpenClaw container started");
 	}
 

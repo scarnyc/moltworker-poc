@@ -32,11 +32,16 @@ export type Env = {
 	ADMIN_API_KEY: string;
 	CF_AIG_TOKEN: string;
 
+	// R2 FUSE mount credentials (S3-compatible, scoped to R2 only)
+	R2_ACCESS_KEY_ID: string;
+	R2_SECRET_ACCESS_KEY: string;
+
 	// Environment variables (wrangler.toml [vars])
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
 	AI_GATEWAY_URL: string;
 	WORKER_URL: string;
+	CF_ACCOUNT_ID: string;
 };
 
 export interface JwtClaims {
