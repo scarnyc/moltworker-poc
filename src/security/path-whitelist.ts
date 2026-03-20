@@ -24,10 +24,17 @@ export function isPathAllowed(
 }
 
 function normalizePath(path: string): string {
-	// Decode URL encoding to catch %2e%2e and %2f evasion
+	// Decode URL encoding recursively to catch double/triple-encoded evasion
+	// e.g., %252e%252e → %2e%2e → .. (needs two decode passes)
 	let decoded: string;
 	try {
-		decoded = decodeURIComponent(path);
+		decoded = path;
+		const MAX_DECODE_PASSES = 5;
+		for (let i = 0; i < MAX_DECODE_PASSES; i++) {
+			const next = decodeURIComponent(decoded);
+			if (next === decoded) break; // Stable — no more encoding
+			decoded = next;
+		}
 	} catch {
 		return "/__INVALID_PATH__/"; // Malformed encoding — deny
 	}

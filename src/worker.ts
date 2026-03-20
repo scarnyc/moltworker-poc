@@ -16,6 +16,7 @@ import { auditMiddleware } from "./middleware/audit";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
+import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { registerAllTools } from "./tools/register-all";
 
 // Register all MCP tools before route handling
@@ -62,7 +63,8 @@ app.post("/api/mcp", auditMiddleware, handleMcpRequest);
 app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
 
-// Admin routes
+// Admin routes (JWT + API key auth)
+app.use("/api/admin/*", jwtValidationMiddleware);
 app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
 
 export default {
