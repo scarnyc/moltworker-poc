@@ -26,6 +26,8 @@ export const SkillMetadataSchema = z.object({
 	r2PromptKey: z.string(),
 	/** Tool names this skill can use (subset of registered tools) */
 	tools: z.array(z.string()).default([]),
+	/** SHA-256 hash of SKILL.md content for integrity verification */
+	promptHash: z.string().optional(),
 });
 
 export type SkillMetadata = z.infer<typeof SkillMetadataSchema>;
@@ -35,6 +37,17 @@ export interface SkillContext {
 	metadata: SkillMetadata;
 	prompt: string;
 	availableTools: ToolDefinition[];
+}
+
+// ---------------------------------------------------------------------------
+// Skill integrity verification
+// ---------------------------------------------------------------------------
+
+export async function computeSkillHash(content: string): Promise<string> {
+	const encoded = new TextEncoder().encode(content);
+	const hashBuffer = await crypto.subtle.digest("SHA-256", encoded);
+	const hashArray = Array.from(new Uint8Array(hashBuffer));
+	return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +147,16 @@ export async function loadSkillContext(
 	const prompt = await loadSkillPrompt(metadata.r2PromptKey, r2Skills);
 	if (!prompt) {
 		throw new Error(`Skill prompt not found in R2: ${metadata.r2PromptKey}`);
+	}
+
+	// Verify prompt integrity if hash is specified (Invariant: skill bundle integrity)
+	if (metadata.promptHash) {
+		const actualHash = await computeSkillHash(prompt);
+		if (actualHash !== metadata.promptHash) {
+			throw new Error(
+				`Skill "${skillName}" integrity check failed: hash mismatch (expected ${metadata.promptHash.slice(0, 8)}..., got ${actualHash.slice(0, 8)}...)`,
+			);
+		}
 	}
 
 	// Filter registered tools to only those the skill declares
