@@ -206,7 +206,52 @@ for skill_file in "${SKILL_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 8. Manual steps checklist
+# 8. Upload persona files to R2 workspace
+# ---------------------------------------------------------------------------
+heading "Uploading persona files to R2 workspace"
+
+PERSONA_FILES=(
+    "persona/SOUL.md"
+    "persona/AGENTS.md"
+    "persona/USER.md"
+    "persona/TOOLS.md"
+)
+
+for persona_file in "${PERSONA_FILES[@]}"; do
+    filename=$(basename "$persona_file")
+    r2_key="moltworker-workspace/${filename}"
+    if [[ -f "$persona_file" ]]; then
+        if wrangler r2 object put "$r2_key" --file "$persona_file" &>/dev/null; then
+            info "Uploaded workspace/${filename}"
+        else
+            err "Failed to upload workspace/${filename}"
+            exit 1
+        fi
+    else
+        err "File not found: $persona_file"
+        exit 1
+    fi
+done
+
+# ---------------------------------------------------------------------------
+# 9. Upload TASKS.md from productivity-hub (if available)
+# ---------------------------------------------------------------------------
+heading "Uploading TASKS.md to R2 workspace"
+
+TASKS_FILE="${HOME}/Code/productivity-hub/TASKS.md"
+if [[ -f "$TASKS_FILE" ]]; then
+    if wrangler r2 object put "moltworker-workspace/TASKS.md" --file "$TASKS_FILE" &>/dev/null; then
+        info "Uploaded workspace/TASKS.md from productivity-hub"
+    else
+        err "Failed to upload workspace/TASKS.md"
+        exit 1
+    fi
+else
+    skip "TASKS.md not found at $TASKS_FILE — upload manually if needed"
+fi
+
+# ---------------------------------------------------------------------------
+# 10. Manual steps checklist
 # ---------------------------------------------------------------------------
 heading "Manual Steps Checklist"
 

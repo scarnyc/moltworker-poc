@@ -19,44 +19,10 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
+import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/poll-response";
 import { loadSkillContext } from "../skills/loader";
 import { sendTelegramMessage } from "../tools/telegram";
 import type { Env } from "../types";
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const POLL_INTERVAL_MS = 10_000; // 10 seconds
-const POLL_TIMEOUT_MS = 300_000; // 5 minutes
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Poll R2 for a response file, returning its text content or null on timeout. */
-async function pollForResponse(
-	r2: R2Bucket,
-	key: string,
-	timeoutMs: number,
-	intervalMs: number,
-): Promise<string | null> {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		try {
-			const obj = await r2.get(key);
-			if (obj) {
-				return obj.text();
-			}
-		} catch (err) {
-			console.error(
-				`[scheduled] Transient R2 error polling ${key}, will retry: ${err instanceof Error ? err.message : String(err)}`,
-			);
-		}
-		await new Promise((resolve) => setTimeout(resolve, intervalMs));
-	}
-	return null;
-}
 
 // ---------------------------------------------------------------------------
 // Public handler
