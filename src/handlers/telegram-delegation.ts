@@ -3,18 +3,23 @@
  *
  * Handles plain text messages from Telegram (not callback queries).
  * Flow:
- *   1. Validate sender matches TELEGRAM_CHAT_ID
+ *   1. Audit-log the delegation request
  *   2. Load or create R2 session context
  *   3. Write prompt to R2: sessions/{sessionId}/current/prompt.md
- *   4. Spawn OpenClaw container via createOpenClawContainer()
- *   5. Send acknowledgment to Telegram immediately
- *   6. Poll R2 for response, filter credentials + PII, deliver via Telegram
- *   7. Persist assistant response to session context
- *   8. Destroy container
+ *   4. Send acknowledgment to Telegram immediately
+ *   5. Refresh Google OAuth token (graceful fallback if missing/failed)
+ *   6. Spawn OpenClaw container via createOpenClawContainer()
+ *   7. Poll R2 for response, filter credentials + PII, deliver via Telegram
+ *   8. Persist assistant response to session context
+ *   9. Destroy container
+ *
+ * Runs inside waitUntil() from the webhook handler — up to 15 minutes
+ * (Workers Standard plan). In practice, the poll timeout (5 min) plus
+ * container lifecycle bounds total runtime well below that limit.
  *
  * Security invariants enforced:
  *   #1 — no credentials in agent-visible output (credential filter on response + context writes)
- *   #2 — every delegation request audit-logged
+ *   #2 — every delegation request audit-logged at every outcome (success, timeout, error, credential-blocked)
  *   #4 — session context capped at SESSION_CONTEXT_MAX_BYTES
  *   #5 — credential scan before any R2 context write
  *   #10 — PII scrubbed from outbound Telegram messages
@@ -29,6 +34,7 @@ import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/poll-response";
 import { sendTelegramMessage } from "../tools/telegram";
+import type { Env } from "../types";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -45,32 +51,39 @@ interface ConversationEntry {
 	content: string;
 }
 
-/** Subset of Env needed by this handler — avoids coupling to the full Env type. */
-export interface DelegationEnv {
-	DB: D1Database;
-	R2_SESSIONS: R2Bucket;
-	R2_SKILLS: R2Bucket;
-	CONTAINERS: DurableObjectNamespace;
-	TELEGRAM_BOT_TOKEN: string;
-	TELEGRAM_CHAT_ID: string;
-	SANDBOX_AUTH_TOKEN: string;
-	WORKER_URL: string;
+/**
+ * Subset of Env needed by this handler — derived via Pick to prevent
+ * silent field name/type divergence from the parent Env type.
+ * Google OAuth fields are optional (graceful fallback when missing).
+ */
+export type DelegationEnv = Pick<
+	Env,
+	| "DB"
+	| "R2_SESSIONS"
+	| "R2_SKILLS"
+	| "CONTAINERS"
+	| "TELEGRAM_BOT_TOKEN"
+	| "TELEGRAM_CHAT_ID"
+	| "SANDBOX_AUTH_TOKEN"
+	| "WORKER_URL"
+> & {
 	ENVIRONMENT?: string;
-	// Google OAuth — used to get a short-lived read-only token for the container
+	// Google OAuth — all-or-nothing group for read-only token refresh
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
 	GOOGLE_REFRESH_TOKEN_READONLY?: string;
-}
+};
 
 /**
- * Injectable dependencies — vi.mock doesn't work reliably in @cloudflare/vitest-pool-workers,
- * so we use dependency injection for testability.
+ * Injectable dependencies for the delegation handler.
+ * Uses constructor injection because vi.mock doesn't work in @cloudflare/vitest-pool-workers.
  */
 export interface DelegationDeps {
 	createContainer: typeof createOpenClawContainer;
 	refreshToken: typeof refreshReadOnlyToken;
 	poll: typeof pollForResponse;
 	sendMessage: typeof sendTelegramMessage.handler;
+	sendAck: typeof sendTelegramAck;
 }
 
 const defaultDeps: DelegationDeps = {
@@ -78,15 +91,12 @@ const defaultDeps: DelegationDeps = {
 	refreshToken: refreshReadOnlyToken,
 	poll: pollForResponse,
 	sendMessage: sendTelegramMessage.handler,
+	sendAck: sendTelegramAck,
 };
 
 /**
  * Main entry-point. Called from the Telegram webhook handler when a plain
  * text message arrives (not a callback_query button press).
- *
- * This function runs inside waitUntil() from the webhook handler, so it has
- * up to 15 minutes (Workers Standard plan) to complete the full loop:
- * ack → spawn → poll → deliver → destroy.
  */
 export async function handleTelegramDelegation(
 	env: DelegationEnv,
@@ -124,22 +134,35 @@ export async function handleTelegramDelegation(
 					context = parsed as ConversationEntry[];
 				}
 			} catch (parseErr) {
+				// Audit-log context corruption so operators can investigate
 				const parseErrMsg = parseErr instanceof Error ? parseErr.message : String(parseErr);
 				console.error(
 					`[telegram-delegation] Malformed session context for ${sessionId}: ${parseErrMsg}`,
 				);
+				try {
+					await auditLogger.log({
+						request_id: requestId,
+						action: "telegram_delegation_context_corrupt",
+						actor: `telegram:${request.chatId}`,
+						details: JSON.stringify({ sessionId, error: parseErrMsg }),
+					});
+				} catch (auditErr) {
+					console.error(
+						`[telegram-delegation] Failed to audit context corruption: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+					);
+				}
 				context = [];
 			}
 			// Invariant #4: enforce memory size cap before injecting into container
 			context = truncateContext(context, SESSION_CONTEXT_MAX_BYTES);
 		}
 
-		// 2. Write prompt to R2 (correct key path with /current/)
+		// 2. Write prompt to R2 — the /current/ prefix is where OpenClaw looks at startup
 		const promptKey = `sessions/${sessionId}/current/prompt.md`;
 		await env.R2_SESSIONS.put(promptKey, request.messageText);
 
 		// 3. Send immediate acknowledgment to Telegram
-		await sendTelegramAck(env, request.chatId, request.messageId);
+		await deps.sendAck(env, request.chatId, request.messageId);
 
 		// 4. Refresh Google read-only token (graceful fallback if credentials missing)
 		let googleReadOnlyToken = "";
@@ -154,6 +177,19 @@ export async function handleTelegramDelegation(
 			} catch (oauthErr) {
 				const msg = oauthErr instanceof Error ? oauthErr.message : String(oauthErr);
 				console.error(`[telegram-delegation] Google OAuth refresh failed (non-fatal): ${msg}`);
+				// Audit-log so operators know token refresh needs attention
+				try {
+					await auditLogger.log({
+						request_id: requestId,
+						action: "telegram_delegation_oauth_failure",
+						actor: `telegram:${request.chatId}`,
+						details: JSON.stringify({ sessionId, error: filterCredentials(msg) }),
+					});
+				} catch (auditErr) {
+					console.error(
+						`[telegram-delegation] Failed to audit OAuth failure: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+					);
+				}
 			}
 		}
 
@@ -190,12 +226,18 @@ export async function handleTelegramDelegation(
 				env,
 			);
 
-			await auditLogger.log({
-				request_id: requestId,
-				action: "telegram_delegation_timeout",
-				actor: `telegram:${request.chatId}`,
-				details: JSON.stringify({ sessionId }),
-			});
+			try {
+				await auditLogger.log({
+					request_id: requestId,
+					action: "telegram_delegation_timeout",
+					actor: `telegram:${request.chatId}`,
+					details: JSON.stringify({ sessionId }),
+				});
+			} catch (auditErr) {
+				console.error(
+					`[telegram-delegation] Failed to write timeout audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+				);
+			}
 		} else {
 			// Invariant #1 + #10: filter credentials and scrub PII before sending
 			const safeResponse = scrubPii(filterCredentials(rawResponse));
@@ -224,6 +266,7 @@ export async function handleTelegramDelegation(
 				actor: `telegram:${request.chatId}`,
 				details: JSON.stringify({
 					sessionId,
+					containerId: container.id,
 					outputLength: rawResponse.length,
 				}),
 			});
@@ -237,8 +280,11 @@ export async function handleTelegramDelegation(
 		if (container) {
 			try {
 				await container.destroy();
-			} catch {
-				console.error("[telegram-delegation] Failed to destroy container after error");
+			} catch (destroyErr) {
+				const detail = destroyErr instanceof Error ? destroyErr.message : String(destroyErr);
+				console.error(
+					`[telegram-delegation] Failed to destroy container ${container.id}: ${detail}`,
+				);
 			}
 		}
 
@@ -246,12 +292,23 @@ export async function handleTelegramDelegation(
 		// Invariant #1: filter credentials from error messages before logging
 		const safeMessage = scrubPii(filterCredentials(rawMessage));
 
-		await auditLogger.log({
-			request_id: requestId,
-			action: "telegram_delegation_error",
-			actor: `telegram:${request.chatId}`,
-			details: JSON.stringify({ sessionId, error: safeMessage }),
-		});
+		// Wrap audit log in try/catch to prevent D1 failure from blocking user notification
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "telegram_delegation_error",
+				actor: `telegram:${request.chatId}`,
+				details: JSON.stringify({
+					sessionId,
+					containerId: container?.id,
+					error: safeMessage,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[telegram-delegation] Failed to write error audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			);
+		}
 
 		// Notify user rather than silently failing
 		try {
@@ -262,8 +319,11 @@ export async function handleTelegramDelegation(
 				},
 				env,
 			);
-		} catch {
-			console.error("[telegram-delegation] CRITICAL: Failed to notify user of error");
+		} catch (notifyErr) {
+			const detail = notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+			console.error(
+				`[telegram-delegation] CRITICAL: Failed to notify user of error — notification: ${filterCredentials(detail)}, original: ${safeMessage}`,
+			);
 		}
 	}
 }
@@ -309,9 +369,11 @@ function truncateContext(context: ConversationEntry[], maxBytes: number): Conver
 
 /**
  * Sends an immediate acknowledgment so the user knows the request was received.
- * The actual agent response arrives asynchronously via polling.
+ * Throws on configuration errors (401/400) since they indicate a broken setup
+ * that will affect all subsequent Telegram sends. Swallows transient errors (5xx)
+ * since the ack is non-critical to the main flow.
  */
-async function sendTelegramAck(
+export async function sendTelegramAck(
 	env: Pick<DelegationEnv, "TELEGRAM_BOT_TOKEN">,
 	chatId: string,
 	replyToMessageId: number,
@@ -327,6 +389,10 @@ async function sendTelegramAck(
 		}),
 	});
 	if (!res.ok) {
-		console.error(`[telegram-delegation] sendAck failed: ${res.status}`);
+		const body = await res.text().catch(() => "");
+		if (res.status === 401 || res.status === 400) {
+			throw new Error(`Telegram ack failed with ${res.status} (configuration error): ${body}`);
+		}
+		console.error(`[telegram-delegation] sendAck failed: ${res.status} — ${body}`);
 	}
 }

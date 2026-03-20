@@ -44,6 +44,11 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `get_granola_meeting` | Get a specific meeting transcript |
 | `brave_search` | Web search via Brave Search API |
 | `list_tasks` | List tasks from the task manager |
+
+### Notification Tools (auto-approved)
+
+| Tool | Description |
+|------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
 ### Write Tools (require confirmation)

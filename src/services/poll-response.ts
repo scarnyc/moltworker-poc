@@ -13,11 +13,15 @@ export const POLL_INTERVAL_MS = 10_000;
 /** Default polling timeout: 5 minutes max wait for OpenClaw response. */
 export const POLL_TIMEOUT_MS = 300_000;
 
+/** Max consecutive R2 errors before bailing early (non-transient failure). */
+const MAX_CONSECUTIVE_ERRORS = 5;
+
 /**
  * Poll R2 for a response file, returning its text content or null on timeout.
  *
- * Retries on transient R2 errors (network hiccups, 500s) — only gives up
- * when the deadline passes.
+ * Retries on any R2 error (including transient network issues). Bails early
+ * with an error if MAX_CONSECUTIVE_ERRORS consecutive failures occur, since
+ * that indicates a non-transient problem (misconfigured binding, auth, etc.).
  */
 export async function pollForResponse(
 	r2: R2Bucket,
@@ -26,16 +30,27 @@ export async function pollForResponse(
 	intervalMs: number = POLL_INTERVAL_MS,
 ): Promise<string | null> {
 	const deadline = Date.now() + timeoutMs;
+	let consecutiveErrors = 0;
+
 	while (Date.now() < deadline) {
 		try {
 			const obj = await r2.get(key);
+			consecutiveErrors = 0; // Reset on any successful call (even if obj is null)
 			if (obj) {
 				return obj.text();
 			}
 		} catch (err) {
+			consecutiveErrors++;
+			const errMsg = err instanceof Error ? err.message : String(err);
 			console.error(
-				`[poll-response] Transient R2 error polling ${key}, will retry: ${err instanceof Error ? err.message : String(err)}`,
+				`[poll-response] R2 error polling ${key} (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}): ${errMsg}`,
 			);
+			if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+				throw new Error(
+					`R2 polling failed after ${MAX_CONSECUTIVE_ERRORS} consecutive errors: ${errMsg}`,
+					{ cause: err },
+				);
+			}
 		}
 		await new Promise((resolve) => setTimeout(resolve, intervalMs));
 	}

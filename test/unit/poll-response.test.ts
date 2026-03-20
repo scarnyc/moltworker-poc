@@ -84,7 +84,7 @@ describe("pollForResponse", () => {
 		expect(result).toBeNull();
 	});
 
-	it("retries on transient R2 errors", async () => {
+	it("retries on transient R2 errors and recovers", async () => {
 		const r2 = makeMockR2();
 		let callCount = 0;
 		r2.get.mockImplementation(async () => {
@@ -101,6 +101,38 @@ describe("pollForResponse", () => {
 		const result = await promise;
 		expect(result).toBe("Recovered");
 		expect(r2.get).toHaveBeenCalledTimes(2);
+	});
+
+	it("resets consecutive error count after a successful call", async () => {
+		const r2 = makeMockR2();
+		let callCount = 0;
+		r2.get.mockImplementation(async () => {
+			callCount++;
+			// Errors on calls 1-3, then null (success), then errors 5-7, then response
+			if (callCount <= 3) throw new Error(`Error ${callCount}`);
+			if (callCount === 4) return null;
+			if (callCount <= 7) throw new Error(`Error ${callCount}`);
+			return { text: async () => "Finally" };
+		});
+
+		const promise = pollForResponse(r2 as unknown as R2Bucket, "key", 60_000, 1_000);
+		await vi.advanceTimersByTimeAsync(8_500);
+
+		const result = await promise;
+		// Should NOT have thrown — consecutive count reset at call 4
+		expect(result).toBe("Finally");
+	});
+
+	it("throws after MAX_CONSECUTIVE_ERRORS (5) consecutive R2 failures", async () => {
+		const r2 = makeMockR2();
+		r2.get.mockRejectedValue(new Error("Persistent R2 failure"));
+
+		const promise = pollForResponse(r2 as unknown as R2Bucket, "key", 60_000, 1_000);
+
+		// Advance enough for 5 attempts (each takes ~1s interval)
+		await vi.advanceTimersByTimeAsync(5_500);
+
+		await expect(promise).rejects.toThrow("R2 polling failed after 5 consecutive errors");
 	});
 
 	it("uses default timeout and interval when not specified", async () => {

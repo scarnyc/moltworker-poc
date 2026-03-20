@@ -219,7 +219,7 @@ PERSONA_FILES=(
 
 for persona_file in "${PERSONA_FILES[@]}"; do
     filename=$(basename "$persona_file")
-    r2_key="moltworker-storage/workspace/${filename}"
+    r2_key="moltworker-workspace/${filename}"
     if [[ -f "$persona_file" ]]; then
         if wrangler r2 object put "$r2_key" --file "$persona_file" &>/dev/null; then
             info "Uploaded workspace/${filename}"

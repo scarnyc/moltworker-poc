@@ -73,6 +73,7 @@ function createMockDeps(overrides: Partial<DelegationDeps> = {}): DelegationDeps
 		}),
 		poll: vi.fn().mockResolvedValue("Here is your response, Chief."),
 		sendMessage: vi.fn().mockResolvedValue({ content: '{"ok":true}' }),
+		sendAck: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
 }
@@ -96,12 +97,8 @@ function mockD1Exec(env: DelegationEnv) {
 // ---------------------------------------------------------------------------
 
 describe("handleTelegramDelegation", () => {
-	let mockFetch: ReturnType<typeof vi.fn>;
-
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockFetch = vi.fn().mockResolvedValue(new Response("ok"));
-		vi.stubGlobal("fetch", mockFetch);
 	});
 
 	// -------------------------------------------------------------------------
@@ -183,7 +180,7 @@ describe("handleTelegramDelegation", () => {
 	// Acknowledgment
 	// -------------------------------------------------------------------------
 
-	it("sends acknowledgment to Telegram immediately", async () => {
+	it("sends acknowledgment via injected sendAck dep", async () => {
 		const env = createMockEnv();
 		const deps = createMockDeps();
 
@@ -197,10 +194,8 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		expect(mockFetch).toHaveBeenCalledWith(
-			expect.stringContaining("api.telegram.org"),
-			expect.objectContaining({ method: "POST" }),
-		);
+		expect(deps.sendAck).toHaveBeenCalledOnce();
+		expect(deps.sendAck).toHaveBeenCalledWith(env, "12345", 103);
 	});
 
 	// -------------------------------------------------------------------------
@@ -459,6 +454,29 @@ describe("handleTelegramDelegation", () => {
 		expect(r2.get).toHaveBeenCalledWith(expect.stringMatching(/context\.json$/));
 	});
 
+	it("recovers gracefully from malformed session context JSON", async () => {
+		const r2 = createMockR2();
+		// Pre-populate with invalid JSON
+		r2._store.set("sessions/tg-12345-101/context.json", "not valid json {{{");
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Follow up",
+				messageId: 102,
+				replyToMessageId: 101,
+			},
+			deps,
+		);
+
+		// Should still complete successfully with empty context
+		expect(deps.createContainer).toHaveBeenCalledOnce();
+		expect(deps.poll).toHaveBeenCalledOnce();
+	});
+
 	it("uses reply-to message ID as session seed for follow-up conversations", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
@@ -537,6 +555,33 @@ describe("handleTelegramDelegation", () => {
 		);
 
 		expect(mockContainerDestroy).toHaveBeenCalledOnce();
+	});
+
+	it("destroys container when poll throws after successful spawn", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockRejectedValue(new Error("R2 polling failed after 5 consecutive errors")),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Poll failure test",
+				messageId: 119,
+			},
+			deps,
+		);
+
+		// Container was created, so it should be destroyed in catch block
+		expect(mockContainerDestroy).toHaveBeenCalledOnce();
+		// User should still be notified
+		expect(deps.sendMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("something went wrong"),
+			}),
+			env,
+		);
 	});
 
 	// -------------------------------------------------------------------------
