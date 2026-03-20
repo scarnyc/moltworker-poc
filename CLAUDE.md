@@ -62,8 +62,9 @@ What's working now:
 
 Remaining to complete later:
 
-- Google OAuth credentials (needed for calendar/Gmail tools)
-- Granola, Brave Search API keys (needed for those specific tools)
+- Google OAuth credentials — SET (Gmail, Calendar, Drive working; Keep scopes require Workspace service account)
+- Brave Search API key — SET
+- Granola API key — not yet set
 - Openclaw onboarding
 - CODE_DEPLOY_KEY GitHub PAT (needed for code container git push)
 - Zero Trust Access setup (to protect human-facing routes)
@@ -88,7 +89,7 @@ pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
 pnpm dev              # wrangler dev (local)
-pnpm deploy           # wrangler deploy (production) — if Docker path issues: WRANGLER_DOCKER_BIN=/usr/local/bin/docker npx wrangler deploy
+pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `deploy` as workspace command)
 ```
 
 ### Testing Gotchas
@@ -206,6 +207,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 | `docs/security/gws-cli-audit.md` | Google Workspace CLI security audit |
 | `scripts/setup-cloudflare.sh` | Idempotent CF resource provisioning (D1, R2, KV, migrations, skill uploads) |
 | `scripts/verify-deployment.sh` | Post-deploy verification (health, D1 tables, R2 objects, KV access) |
+| `scripts/google-oauth-setup.ts` | Interactive OAuth consent flow — obtains read-only + full-scope refresh tokens |
 
 ---
 

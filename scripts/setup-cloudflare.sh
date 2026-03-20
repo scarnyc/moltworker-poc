@@ -206,7 +206,35 @@ for skill_file in "${SKILL_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 8. Manual steps checklist
+# 8. Upload persona files to R2 workspace
+# ---------------------------------------------------------------------------
+heading "Uploading persona files to R2 workspace"
+
+PERSONA_FILES=(
+    "persona/SOUL.md"
+    "persona/AGENTS.md"
+    "persona/USER.md"
+    "persona/TOOLS.md"
+)
+
+for persona_file in "${PERSONA_FILES[@]}"; do
+    filename=$(basename "$persona_file")
+    r2_key="moltworker-storage/workspace/${filename}"
+    if [[ -f "$persona_file" ]]; then
+        if wrangler r2 object put "$r2_key" --file "$persona_file" &>/dev/null; then
+            info "Uploaded workspace/${filename}"
+        else
+            err "Failed to upload workspace/${filename}"
+            exit 1
+        fi
+    else
+        err "File not found: $persona_file"
+        exit 1
+    fi
+done
+
+# ---------------------------------------------------------------------------
+# 9. Manual steps checklist
 # ---------------------------------------------------------------------------
 heading "Manual Steps Checklist"
 

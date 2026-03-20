@@ -1,59 +1,38 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleTelegramDelegation } from "../../src/handlers/telegram-delegation";
-import type { Env } from "../../src/types";
+import {
+	type DelegationDeps,
+	type DelegationEnv,
+	handleTelegramDelegation,
+} from "../../src/handlers/telegram-delegation";
 
 // ---------------------------------------------------------------------------
-// Mock helpers
+// Helpers — dependency injection (vi.mock doesn't work in vitest-pool-workers)
 // ---------------------------------------------------------------------------
 
-function createMockContainer() {
-	return {
-		id: "container-test-123",
-		status: "running",
-		exec: vi.fn().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 }),
-		destroy: vi.fn().mockResolvedValue(undefined),
-	};
-}
+const mockContainerDestroy = vi.fn().mockResolvedValue(undefined);
 
-function createMockR2(overrides: Record<string, unknown> = {}) {
+const mockContainer = {
+	id: "container-test-123",
+	status: "running" as const,
+	runCommand: vi.fn(),
+	destroy: mockContainerDestroy,
+};
+
+function createMockR2() {
+	const store = new Map<string, string>();
 	return {
-		get: vi.fn().mockResolvedValue(null),
-		put: vi.fn().mockResolvedValue(undefined),
+		get: vi.fn(async (key: string) => {
+			const value = store.get(key);
+			if (!value) return null;
+			return { text: async () => value };
+		}),
+		put: vi.fn(async (key: string, value: string) => {
+			store.set(key, value);
+		}),
 		delete: vi.fn().mockResolvedValue(undefined),
 		list: vi.fn().mockResolvedValue({ objects: [] }),
-		...overrides,
+		_store: store,
 	};
-}
-
-function createMockR2WithResponse(responseText: string) {
-	const r2 = createMockR2();
-	r2.get = vi.fn().mockImplementation((key: string) => {
-		if (key.endsWith("response.md")) {
-			return Promise.resolve({
-				text: () => Promise.resolve(responseText),
-			});
-		}
-		return Promise.resolve(null);
-	});
-	return r2;
-}
-
-function createMockR2WithContext(contextJson: string) {
-	const r2 = createMockR2();
-	r2.get = vi.fn().mockImplementation((key: string) => {
-		if (key.endsWith("context.json")) {
-			return Promise.resolve({
-				text: () => Promise.resolve(contextJson),
-			});
-		}
-		if (key.endsWith("response.md")) {
-			return Promise.resolve({
-				text: () => Promise.resolve("Agent completed successfully."),
-			});
-		}
-		return Promise.resolve(null);
-	});
-	return r2;
 }
 
 function makeDb() {
@@ -69,7 +48,36 @@ function makeDb() {
 	};
 }
 
-function mockD1Exec(env: ReturnType<typeof createMockEnv>) {
+function createMockEnv(r2Override?: ReturnType<typeof createMockR2>): DelegationEnv {
+	return {
+		DB: makeDb() as unknown as D1Database,
+		R2_SESSIONS: (r2Override ?? createMockR2()) as unknown as R2Bucket,
+		R2_SKILLS: {} as R2Bucket,
+		CONTAINERS: {} as DurableObjectNamespace,
+		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
+		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
+		TELEGRAM_CHAT_ID: "12345",
+		WORKER_URL: "https://moltworker.example.com",
+		GOOGLE_CLIENT_ID: "test-client-id",
+		GOOGLE_CLIENT_SECRET: "test-client-secret",
+		GOOGLE_REFRESH_TOKEN_READONLY: "test-readonly-refresh",
+	};
+}
+
+function createMockDeps(overrides: Partial<DelegationDeps> = {}): DelegationDeps {
+	return {
+		createContainer: vi.fn().mockResolvedValue(mockContainer),
+		refreshToken: vi.fn().mockResolvedValue({
+			accessToken: "ya29.mock-google-token",
+			expiresIn: 3600,
+		}),
+		poll: vi.fn().mockResolvedValue("Here is your response, Chief."),
+		sendMessage: vi.fn().mockResolvedValue({ content: '{"ok":true}' }),
+		...overrides,
+	};
+}
+
+function mockD1Exec(env: DelegationEnv) {
 	const spy = vi.fn().mockResolvedValue([{ meta: { changes: 1 } }]);
 	const db = env.DB as unknown as {
 		prepare: ReturnType<typeof vi.fn>;
@@ -81,42 +89,6 @@ function mockD1Exec(env: ReturnType<typeof createMockEnv>) {
 	});
 	db.batch = spy;
 	return spy;
-}
-
-function createMockEnv(r2Override?: ReturnType<typeof createMockR2>): Env & {
-	PRODUCTIVITY_CONTAINER: { spawn: ReturnType<typeof vi.fn> };
-	WORKER_URL: string;
-} {
-	const mockSpawn = vi.fn().mockResolvedValue(createMockContainer());
-	return {
-		DB: makeDb() as unknown as D1Database,
-		KV: {} as KVNamespace,
-		R2: (r2Override ?? createMockR2()) as unknown as R2Bucket,
-		R2_SKILLS: {} as R2Bucket,
-		R2_SESSIONS: {} as R2Bucket,
-		CONTAINERS: {},
-		PRODUCTIVITY_CONTAINER: { spawn: mockSpawn },
-		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
-		OPENAI_API_KEY: "sk-test-key",
-		ATLASSIAN_API_TOKEN: "test-atlassian-token",
-		ATLASSIAN_EMAIL: "test@example.com",
-		ATLASSIAN_DOMAIN: "test.atlassian.net",
-		GOOGLE_CLIENT_ID: "test-client-id",
-		GOOGLE_CLIENT_SECRET: "test-client-secret",
-		GOOGLE_FULL_SCOPE_REFRESH_TOKEN: "test-full-refresh",
-		GOOGLE_REFRESH_TOKEN_READONLY: "test-readonly-refresh",
-		GRANOLA_API_KEY: "test-granola-key",
-		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
-		BRAVE_SEARCH_KEY: "test-brave-key",
-		CODE_DEPLOY_KEY: "test-deploy-key",
-		ENVIRONMENT: "development",
-		TELEGRAM_CHAT_ID: "12345",
-		AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/account/gateway",
-		WORKER_URL: "http://localhost:8787",
-	} as unknown as Env & {
-		PRODUCTIVITY_CONTAINER: { spawn: ReturnType<typeof vi.fn> };
-		WORKER_URL: string;
-	};
 }
 
 // ---------------------------------------------------------------------------
@@ -132,46 +104,98 @@ describe("handleTelegramDelegation", () => {
 		vi.stubGlobal("fetch", mockFetch);
 	});
 
-	it("spawns Productivity Container for new conversation", async () => {
-		// R2 returns no response (fire-and-forget: no polling)
-		const r2 = createMockR2();
-		const env = createMockEnv(r2);
-		const spawnSpy = env.PRODUCTIVITY_CONTAINER.spawn;
+	// -------------------------------------------------------------------------
+	// Container spawning
+	// -------------------------------------------------------------------------
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "What Jira tickets are blocking the release?",
-			messageId: 100,
-		});
+	it("spawns OpenClaw container via createOpenClawContainer", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps();
 
-		expect(spawnSpy).toHaveBeenCalledOnce();
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "What Jira tickets are blocking the release?",
+				messageId: 100,
+			},
+			deps,
+		);
+
+		expect(deps.createContainer).toHaveBeenCalledOnce();
+		const [containerEnvArg, paramsArg] =
+			(deps.createContainer as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
+		expect(containerEnvArg).toHaveProperty("CONTAINERS");
+		expect(containerEnvArg).toHaveProperty("R2_SKILLS");
+		expect(containerEnvArg).toHaveProperty("R2_SESSIONS");
+		expect(containerEnvArg).toHaveProperty("SANDBOX_AUTH_TOKEN", "test-sandbox-token");
+		expect(containerEnvArg).toHaveProperty("WORKER_URL", "https://moltworker.example.com");
+		expect(paramsArg).toHaveProperty("sessionId");
+		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "ya29.mock-google-token");
 	});
 
-	it("writes user message to R2 session as prompt.md", async () => {
+	// -------------------------------------------------------------------------
+	// R2 key paths (bug fix: uses R2_SESSIONS with /current/ prefix)
+	// -------------------------------------------------------------------------
+
+	it("writes prompt to R2_SESSIONS with correct key path including /current/", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
+		const deps = createMockDeps();
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Check my calendar for today",
-			messageId: 101,
-		});
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Check my calendar for today",
+				messageId: 101,
+			},
+			deps,
+		);
 
 		expect(r2.put).toHaveBeenCalledWith(
-			expect.stringMatching(/^sessions\/tg-[\w-]+\/prompt\.md$/),
+			expect.stringMatching(/^sessions\/tg-[\w-]+\/current\/prompt\.md$/),
 			"Check my calendar for today",
 		);
 	});
 
-	it("sends acknowledgment to Telegram immediately (fire-and-forget)", async () => {
+	it("uses R2_SESSIONS not R2 for session data", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
+		const deps = createMockDeps();
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "What's blocking?",
-			messageId: 103,
-		});
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Hello",
+				messageId: 102,
+			},
+			deps,
+		);
+
+		// R2_SESSIONS should have been used for both prompt write and context
+		expect(r2.put).toHaveBeenCalled();
+		expect(r2.get).toHaveBeenCalled();
+	});
+
+	// -------------------------------------------------------------------------
+	// Acknowledgment
+	// -------------------------------------------------------------------------
+
+	it("sends acknowledgment to Telegram immediately", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "What's blocking?",
+				messageId: 103,
+			},
+			deps,
+		);
 
 		expect(mockFetch).toHaveBeenCalledWith(
 			expect.stringContaining("api.telegram.org"),
@@ -179,131 +203,200 @@ describe("handleTelegramDelegation", () => {
 		);
 	});
 
-	it("persists session context in R2 for follow-up — loads existing context", async () => {
-		const r2 = createMockR2WithContext(JSON.stringify([{ role: "user", content: "previous msg" }]));
-		const env = createMockEnv(r2);
+	// -------------------------------------------------------------------------
+	// Response polling and delivery
+	// -------------------------------------------------------------------------
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Tell me more about that",
-			messageId: 102,
-			replyToMessageId: 101,
+	it("polls R2 for response and delivers filtered response via Telegram", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Here is your briefing, Chief."),
 		});
+		const env = createMockEnv();
 
-		// Should have called R2.get to check for existing context
-		expect(r2.get).toHaveBeenCalledWith(expect.stringMatching(/context\.json$/));
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Give me a briefing",
+				messageId: 104,
+			},
+			deps,
+		);
+
+		expect(deps.poll).toHaveBeenCalledOnce();
+		expect(deps.sendMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("Here is your briefing"),
+			}),
+			env,
+		);
 	});
 
-	it("uses reply-to message ID as session seed for follow-up conversations", async () => {
+	it("sends timeout notification when poll returns null", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(null),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Do something complex",
+				messageId: 105,
+			},
+			deps,
+		);
+
+		expect(deps.sendMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("wasn't able to complete"),
+			}),
+			env,
+		);
+	});
+
+	// -------------------------------------------------------------------------
+	// Security invariants
+	// -------------------------------------------------------------------------
+
+	it("strips credential patterns from response before Telegram send (Invariant #1)", async () => {
+		const fakeKey = `sk-${"a".repeat(32)}`;
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(`Your key is ${fakeKey}`),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Show config",
+				messageId: 106,
+			},
+			deps,
+		);
+
+		const sentText = (
+			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
+		).text;
+		expect(sentText).not.toContain(fakeKey);
+	});
+
+	it("scrubs PII from response before Telegram send (Invariant #10)", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Call (555) 123-4567 for details."),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Get contact info",
+				messageId: 107,
+			},
+			deps,
+		);
+
+		const sentText = (
+			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
+		).text;
+		expect(sentText).not.toContain("(555) 123-4567");
+		expect(sentText).toContain("[PII_REDACTED]");
+	});
+
+	it("blocks context write to R2 when credential is detected (Invariant #5)", async () => {
+		const fakeKey = `sk-${"a".repeat(32)}`;
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(`Token: ${fakeKey}`),
+		});
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Continue that thought",
-			messageId: 200,
-			replyToMessageId: 150,
-		});
-
-		// Session key should incorporate the replyToMessageId for continuity
-		expect(r2.put).toHaveBeenCalledWith(
-			expect.stringMatching(/tg-12345-150/),
-			"Continue that thought",
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: `my key is ${fakeKey}`,
+				messageId: 108,
+			},
+			deps,
 		);
+
+		// context.json must NOT be written when a credential is present
+		const contextPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
+		expect(contextPut).toBeUndefined();
 	});
 
 	it("enforces memory size cap on session context (Invariant #4)", async () => {
+		const r2 = createMockR2();
+		// Pre-populate with huge context
 		const hugeHistory = "x".repeat(150_000);
-		const hugeContext = JSON.stringify([
-			{ role: "user", content: hugeHistory },
-			{ role: "assistant", content: "ok" },
-		]);
-		const r2 = createMockR2WithContext(hugeContext);
-		const env = createMockEnv(r2);
-
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Continue",
-			messageId: 104,
-		});
-
-		// context.json must be written with a truncated payload
-		const contextPutCall = (r2.put as ReturnType<typeof vi.fn>).mock.calls.find((c: string[]) =>
-			c[0].endsWith("context.json"),
+		r2._store.set(
+			"sessions/tg-12345-104/context.json",
+			JSON.stringify([
+				{ role: "user", content: hugeHistory },
+				{ role: "assistant", content: "ok" },
+			]),
 		);
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Continue",
+				messageId: 109,
+				replyToMessageId: 104,
+			},
+			deps,
+		);
+
+		// context.json write should be within the cap
+		const contextPutCall = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
 		if (contextPutCall) {
 			const written = contextPutCall[1] as string;
 			expect(new TextEncoder().encode(written).length).toBeLessThanOrEqual(100_000);
 		}
-		// If no context.json was written it means the huge context was discarded entirely — also acceptable
 	});
 
-	it("scans session state for credentials before R2 write (Invariant #5)", async () => {
-		// Agent response contains a credential-like pattern
-		const credentialResponse = "Token: sk-proj-abc123def456...";
-		const r2 = createMockR2WithResponse(credentialResponse);
-		// Override put so we can spy on what gets written
-		const putSpy = vi.fn().mockResolvedValue(undefined);
-		(r2 as unknown as { put: typeof putSpy }).put = putSpy;
-
-		const env = createMockEnv(r2 as unknown as ReturnType<typeof createMockR2>);
-
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Show me the config",
-			messageId: 105,
-		});
-
-		// Any R2 write of context.json must not contain raw credential
-		const contextPut = putSpy.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
-		if (contextPut) {
-			expect(contextPut[1]).not.toContain("sk-proj-abc123def456");
-		}
-	});
-
-	it("blocks context write to R2 when user message contains a credential pattern (Invariant #5)", async () => {
-		// User message contains a real credential pattern — openai_anthropic_key: sk-[a-zA-Z0-9]{32,}
-		const credentialInMessage = `my key is sk-${"a".repeat(32)}`;
-		const r2 = createMockR2();
-		const putSpy = vi.fn().mockResolvedValue(undefined);
-		(r2 as unknown as { put: typeof putSpy }).put = putSpy;
-
-		const env = createMockEnv(r2 as unknown as ReturnType<typeof createMockR2>);
-
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: credentialInMessage,
-			messageId: 200,
-		});
-
-		// context.json must NOT be written when a credential is present in the message
-		const contextPut = putSpy.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
-		expect(contextPut).toBeUndefined();
-	});
+	// -------------------------------------------------------------------------
+	// Audit logging
+	// -------------------------------------------------------------------------
 
 	it("audit-logs every delegation request (Invariant #2)", async () => {
-		const r2 = createMockR2();
-		const env = createMockEnv(r2);
+		const env = createMockEnv();
 		const dbSpy = mockD1Exec(env);
+		const deps = createMockDeps();
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Hello",
-			messageId: 106,
-		});
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Hello",
+				messageId: 110,
+			},
+			deps,
+		);
 
 		expect(dbSpy).toHaveBeenCalled();
 	});
 
 	it("audit-logs with action telegram_delegation", async () => {
-		const r2 = createMockR2();
-		const env = createMockEnv(r2);
+		const env = createMockEnv();
+		const deps = createMockDeps();
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Hello audit",
-			messageId: 107,
-		});
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Hello audit",
+				messageId: 111,
+			},
+			deps,
+		);
 
 		const prepareCall = (
 			env.DB as unknown as { prepare: ReturnType<typeof vi.fn> }
@@ -311,35 +404,248 @@ describe("handleTelegramDelegation", () => {
 		expect(prepareCall).toBeDefined();
 	});
 
-	it("sends error acknowledgment to Telegram on failure", async () => {
-		const r2 = createMockR2();
-		// Make spawn throw to simulate container failure
-		const env = createMockEnv(r2);
-		env.PRODUCTIVITY_CONTAINER.spawn.mockRejectedValueOnce(new Error("Container quota exceeded"));
+	// -------------------------------------------------------------------------
+	// Session context persistence
+	// -------------------------------------------------------------------------
 
-		await handleTelegramDelegation(env, {
-			chatId: "12345",
-			messageText: "Do something",
-			messageId: 108,
+	it("persists assistant response to session context", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Here is your answer."),
 		});
+		const r2 = createMockR2();
+		const env = createMockEnv(r2);
 
-		// Should still call Telegram to report the error (not swallow it silently)
-		expect(mockFetch).toHaveBeenCalledWith(
-			expect.stringContaining("api.telegram.org"),
-			expect.objectContaining({ method: "POST" }),
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Tell me something",
+				messageId: 112,
+			},
+			deps,
+		);
+
+		const contextPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
+		expect(contextPut).toBeDefined();
+		const written = JSON.parse(contextPut?.[1] as string);
+		expect(written).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ role: "user", content: "Tell me something" }),
+				expect.objectContaining({ role: "assistant", content: "Here is your answer." }),
+			]),
+		);
+	});
+
+	it("loads existing session context for follow-up conversations", async () => {
+		const r2 = createMockR2();
+		r2._store.set(
+			"sessions/tg-12345-101/context.json",
+			JSON.stringify([{ role: "user", content: "previous msg" }]),
+		);
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Tell me more about that",
+				messageId: 102,
+				replyToMessageId: 101,
+			},
+			deps,
+		);
+
+		expect(r2.get).toHaveBeenCalledWith(expect.stringMatching(/context\.json$/));
+	});
+
+	it("uses reply-to message ID as session seed for follow-up conversations", async () => {
+		const r2 = createMockR2();
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Continue that thought",
+				messageId: 200,
+				replyToMessageId: 150,
+			},
+			deps,
+		);
+
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringMatching(/tg-12345-150/),
+			"Continue that thought",
 		);
 	});
 
 	it("resolves new session ID from chatId + messageId when no reply", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
+		const deps = createMockDeps();
 
-		await handleTelegramDelegation(env, {
-			chatId: "99999",
-			messageText: "New conversation",
-			messageId: 500,
-		});
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "99999",
+				messageText: "New conversation",
+				messageId: 500,
+			},
+			deps,
+		);
 
 		expect(r2.put).toHaveBeenCalledWith(expect.stringMatching(/tg-99999-500/), "New conversation");
+	});
+
+	// -------------------------------------------------------------------------
+	// Container cleanup
+	// -------------------------------------------------------------------------
+
+	it("destroys container after polling completes", async () => {
+		const deps = createMockDeps();
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Test cleanup",
+				messageId: 113,
+			},
+			deps,
+		);
+
+		expect(mockContainerDestroy).toHaveBeenCalledOnce();
+	});
+
+	it("destroys container on timeout path", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(null),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Timeout test",
+				messageId: 114,
+			},
+			deps,
+		);
+
+		expect(mockContainerDestroy).toHaveBeenCalledOnce();
+	});
+
+	// -------------------------------------------------------------------------
+	// Error handling
+	// -------------------------------------------------------------------------
+
+	it("sends error notification on container spawn failure", async () => {
+		const deps = createMockDeps({
+			createContainer: vi.fn().mockRejectedValue(new Error("Container quota exceeded")),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Do something",
+				messageId: 115,
+			},
+			deps,
+		);
+
+		expect(deps.sendMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("something went wrong"),
+			}),
+			env,
+		);
+	});
+
+	it("handles graceful fallback when Google OAuth credentials are missing", async () => {
+		const deps = createMockDeps();
+		const env = createMockEnv();
+		// Remove OAuth credentials
+		env.GOOGLE_CLIENT_ID = undefined;
+		env.GOOGLE_CLIENT_SECRET = undefined;
+		env.GOOGLE_REFRESH_TOKEN_READONLY = undefined;
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "No OAuth test",
+				messageId: 116,
+			},
+			deps,
+		);
+
+		// Should still spawn container (with empty google token)
+		expect(deps.createContainer).toHaveBeenCalledOnce();
+		const [, paramsArg] = (deps.createContainer as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
+		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "");
+
+		// refreshToken should NOT have been called (credentials missing)
+		expect(deps.refreshToken).not.toHaveBeenCalled();
+	});
+
+	it("handles Google OAuth refresh failure gracefully (non-fatal)", async () => {
+		const deps = createMockDeps({
+			refreshToken: vi
+				.fn()
+				.mockRejectedValue(new Error("Google OAuth refresh failed: invalid_grant")),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "OAuth failure test",
+				messageId: 117,
+			},
+			deps,
+		);
+
+		// Should still spawn container (with empty google token)
+		expect(deps.createContainer).toHaveBeenCalledOnce();
+		const [, paramsArg] = (deps.createContainer as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
+		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "");
+	});
+
+	it("strips credential patterns from error messages (Invariant #1)", async () => {
+		const fakeKey = `sk-${"a".repeat(32)}`;
+		const deps = createMockDeps({
+			createContainer: vi.fn().mockRejectedValue(new Error(`failed with token ${fakeKey}`)),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Error test",
+				messageId: 118,
+			},
+			deps,
+		);
+
+		// The error audit log should not contain the credential
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindCalls = db.prepare.mock.results.flatMap(
+			(r: { value: { bind: ReturnType<typeof vi.fn> } }) => r.value.bind.mock.calls,
+		);
+		const errorDetails = bindCalls
+			.filter((args: unknown[]) => args[1] === "telegram_delegation_error")
+			.map((args: unknown[]) => args[3] as string);
+
+		for (const detail of errorDetails) {
+			expect(detail).not.toContain(fakeKey);
+		}
 	});
 });
