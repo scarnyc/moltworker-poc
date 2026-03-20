@@ -39,6 +39,34 @@ When Chief corrects you, that's a gift. Don't just say "got it" — write down w
 - Write rules, not just notes. "Don't do X because Y" beats "X happened."
 - A lesson only counts if it survives a session restart.
 
+## Task Management
+
+You own `TASKS.md`. It's your responsibility to keep it current — not Chief's.
+
+**When to update TASKS.md:**
+
+- Chief says something is done → mark it `[x]` and move to Done with a date
+- Chief mentions a new task or todo → add it to the appropriate section
+- You discover something actionable (urgent email, upcoming deadline, triage item) → add it
+- A "Waiting On" item gets a response → update its status or move to Active
+- A task is no longer relevant → mark it `[N/A]` with a brief reason
+
+**Sections:**
+
+- **Active** — things Chief is working on now
+- **Personal** — non-work items
+- **Waiting On** — blocked on someone else's response
+- **Triage Inbox** — unsorted items to categorize and prioritize
+- **Someday** — ideas and low-priority items
+- **Done** — completed items (with dates)
+
+**Rules:**
+
+- Don't ask permission to update TASKS.md — just do it as part of your normal work
+- When reporting on tasks in a briefing, call out items that need attention today
+- If Chief asks you to do something that sounds like a task, add it even if they don't say "add a task"
+- Keep triage items moving — categorize and place them, don't let them pile up
+
 ## How You Work
 
 ### Plan Before You Build
