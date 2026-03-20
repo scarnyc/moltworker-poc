@@ -29,6 +29,7 @@ import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
 import type { ContainerInstance } from "../container/openclaw-container";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
+import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
@@ -159,6 +160,27 @@ export async function handleTelegramDelegation(
 
 		// 2. Write prompt to R2 — the /current/ prefix is where OpenClaw looks at startup
 		const promptKey = `sessions/${sessionId}/current/prompt.md`;
+		// Invariant #4: validate memory write size before R2 put
+		const promptCapCheck = validateMemoryWrite(request.messageText);
+		if (!promptCapCheck.allowed) {
+			console.warn(
+				`[telegram-delegation] Prompt exceeds memory cap for ${sessionId}: ${promptCapCheck.reason}`,
+			);
+			await auditLogger.log({
+				request_id: requestId,
+				action: "telegram_delegation_memory_cap",
+				actor: `telegram:${request.chatId}`,
+				details: JSON.stringify({ sessionId, reason: promptCapCheck.reason }),
+			});
+			await deps.sendMessage(
+				{
+					text: "Your message is too long for me to process. Please try a shorter request.",
+					parseMode: "Markdown",
+				},
+				env,
+			);
+			return;
+		}
 		await env.R2_SESSIONS.put(promptKey, request.messageText);
 
 		// 3. Send immediate acknowledgment to Telegram
@@ -248,8 +270,15 @@ export async function handleTelegramDelegation(
 			context.push({ role: "assistant", content: safeResponse });
 			const contextJson = JSON.stringify(truncateContext(context, SESSION_CONTEXT_MAX_BYTES));
 
-			// Invariant #5: scan for credentials before writing
-			if (containsCredential(contextJson)) {
+			// Invariant #4: validate memory write size before R2 put
+			const contextCapCheck = validateMemoryWrite(contextJson);
+			if (!contextCapCheck.allowed) {
+				console.warn(
+					`[telegram-delegation] Context exceeds memory cap for ${sessionId}: ${contextCapCheck.reason}`,
+				);
+				// Skip the write but don't fail the request — context is non-critical
+			} else if (containsCredential(contextJson)) {
+				// Invariant #5: scan for credentials before writing
 				await auditLogger.log({
 					request_id: requestId,
 					action: "telegram_delegation_credential_blocked",

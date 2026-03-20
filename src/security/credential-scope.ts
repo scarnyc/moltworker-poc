@@ -22,9 +22,7 @@ export function validateCredentialScope(
 
 	// Validate target domain against the binding's allowed domains
 	const hostname = targetDomain.toLowerCase();
-	const allowed = binding.boundDomains.some(
-		(d) => hostname === d || hostname.endsWith(`.${d}`),
-	);
+	const allowed = binding.boundDomains.some((d) => hostname === d || hostname.endsWith(`.${d}`));
 
 	if (!allowed) {
 		return {

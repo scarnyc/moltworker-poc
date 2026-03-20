@@ -93,10 +93,7 @@ export function filterCredentials(text: string): string {
 				}
 			}
 		} catch (entropyErr) {
-			console.error(
-				"SECURITY: Entropy detection failed — Pass 1 results preserved:",
-				entropyErr,
-			);
+			console.error("SECURITY: Entropy detection failed — Pass 1 results preserved:", entropyErr);
 		}
 
 		return result;
@@ -111,11 +108,16 @@ export function containsCredential(text: string): boolean {
 		return CREDENTIAL_PATTERN_FACTORIES.some((factory) => {
 			try {
 				return factory.create().test(text);
-			} catch {
+			} catch (err) {
+				console.error(
+					`SECURITY: credential pattern "${factory.name}" threw during containsCredential:`,
+					err,
+				);
 				return true; // Fail closed — assume credential present
 			}
 		});
-	} catch {
+	} catch (err) {
+		console.error("SECURITY: containsCredential failed:", err);
 		return true; // Fail closed
 	}
 }

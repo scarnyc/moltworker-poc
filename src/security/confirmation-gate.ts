@@ -1,3 +1,5 @@
+import { filterCredentials } from "./credential-filter";
+import { scrubPii } from "./pii-filter";
 import { DEFAULT_TOOL_POLICY } from "./tool-policy";
 
 export interface ConfirmationRequest {
@@ -63,8 +65,9 @@ export async function requestConfirmation(
 	const argsDisplay = Object.entries(request.args)
 		.slice(0, 5) // Limit displayed args for readability
 		.map(([k, v]) => {
-			const val = typeof v === "string" ? v.slice(0, 100) : JSON.stringify(v).slice(0, 100);
-			return `  ${k}: ${val}`;
+			const raw = typeof v === "string" ? v.slice(0, 100) : JSON.stringify(v).slice(0, 100);
+			const filtered = scrubPii(filterCredentials(raw));
+			return `  ${k}: ${filtered}`;
 		})
 		.join("\n");
 
@@ -97,10 +100,7 @@ export async function requestConfirmation(
 		console.error(`HITL: Telegram sendMessage failed: ${telegramRes.status} — ${errBody}`);
 		// Roll back pending confirmation since user won't see it
 		try {
-			await db
-				.prepare("DELETE FROM pending_confirmations WHERE id = ?")
-				.bind(confirmationId)
-				.run();
+			await db.prepare("DELETE FROM pending_confirmations WHERE id = ?").bind(confirmationId).run();
 		} catch (rollbackErr) {
 			console.error(
 				`HITL: Failed to roll back pending confirmation ${confirmationId}:`,
@@ -137,12 +137,19 @@ export async function pollConfirmation(
 		const createdAt = new Date(record.created_at as string).getTime();
 		const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
 		if (Date.now() - createdAt > CONFIRMATION_TTL_MS) {
-			await db
-				.prepare(
-					"UPDATE pending_confirmations SET status = 'expired', resolved_at = ? WHERE id = ?",
-				)
-				.bind(new Date().toISOString(), confirmationId)
-				.run();
+			try {
+				await db
+					.prepare(
+						"UPDATE pending_confirmations SET status = 'expired', resolved_at = ? WHERE id = ?",
+					)
+					.bind(new Date().toISOString(), confirmationId)
+					.run();
+			} catch (err) {
+				console.error(
+					`HITL: Failed to expire confirmation ${confirmationId}:`,
+					err instanceof Error ? err.message : err,
+				);
+			}
 			return { status: "expired" as const };
 		}
 	}

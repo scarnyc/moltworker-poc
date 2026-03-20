@@ -52,4 +52,31 @@ describe("Path Whitelist (Invariant #12)", () => {
 		expect(ALLOWED_CONTAINER_PATHS).toContain("/tmp/");
 		expect(ALLOWED_CONTAINER_PATHS).toHaveLength(4);
 	});
+
+	describe("edge cases", () => {
+		it("rejects empty string path", () => {
+			expect(isPathAllowed("")).toBe(false);
+		});
+
+		it("rejects bare root path /", () => {
+			expect(isPathAllowed("/")).toBe(false);
+		});
+
+		it("blocks URL-encoded traversal (%2e%2e)", () => {
+			expect(isPathAllowed("/root/skills/%2e%2e/%2e%2e/etc/passwd")).toBe(false);
+		});
+
+		it("blocks null byte injection", () => {
+			expect(isPathAllowed("/root/skills/\0/../etc/passwd")).toBe(false);
+		});
+
+		it("blocks path with only .. segments", () => {
+			expect(isPathAllowed("../../../")).toBe(false);
+		});
+
+		it("handles malformed URL encoding gracefully", () => {
+			// %ZZ is not valid URL encoding — should be denied
+			expect(isPathAllowed("/root/skills/%ZZ/file")).toBe(false);
+		});
+	});
 });

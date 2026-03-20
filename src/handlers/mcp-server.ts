@@ -196,6 +196,18 @@ async function handleToolCall(
 				`[${requestId}] SECURITY: failed to audit injection_blocked`,
 				auditErr instanceof Error ? auditErr.message : auditErr,
 			);
+			// Block execution since we cannot audit a security event
+			return c.json(
+				{
+					jsonrpc: "2.0",
+					id: request.id,
+					error: {
+						code: -32000,
+						message: "Audit log unavailable — security event blocked",
+					},
+				},
+				503,
+			);
 		}
 		return c.json(
 			{
@@ -506,7 +518,7 @@ async function handleToolCall(
 	let filteredResult: unknown;
 	try {
 		filteredResult = JSON.parse(finalOutput);
-	} catch (parseErr) {
+	} catch {
 		console.warn(
 			`[${requestId}] tool_result_json_broken: tool="${toolName}" — credential/PII filter likely broke JSON structure, wrapping as raw content`,
 		);

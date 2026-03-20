@@ -4,6 +4,7 @@ import {
 	type SkillMetadata,
 	SkillMetadataSchema,
 	buildToolsPromptSection,
+	computeSkillHash,
 	loadSkillContext,
 	loadSkillMetadata,
 	loadSkillPrompt,
@@ -299,7 +300,9 @@ describe("DEFAULT_SKILLS tool references", () => {
 		const metadata = await loadSkillMetadata("comprehensive-update", kv);
 		expect(metadata).not.toBeNull();
 		for (const toolName of metadata!.tools) {
-			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(true);
+			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(
+				true,
+			);
 		}
 	});
 
@@ -308,7 +311,90 @@ describe("DEFAULT_SKILLS tool references", () => {
 		const metadata = await loadSkillMetadata("daily-briefing", kv);
 		expect(metadata).not.toBeNull();
 		for (const toolName of metadata!.tools) {
-			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(true);
+			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(
+				true,
+			);
 		}
+	});
+});
+
+describe("computeSkillHash", () => {
+	it("returns a 64-char hex string (SHA-256)", async () => {
+		const hash = await computeSkillHash("test content");
+		expect(hash).toMatch(/^[0-9a-f]{64}$/);
+	});
+
+	it("is deterministic — same content produces same hash", async () => {
+		const hash1 = await computeSkillHash("hello world");
+		const hash2 = await computeSkillHash("hello world");
+		expect(hash1).toBe(hash2);
+	});
+
+	it("different content produces different hash", async () => {
+		const hash1 = await computeSkillHash("content A");
+		const hash2 = await computeSkillHash("content B");
+		expect(hash1).not.toBe(hash2);
+	});
+});
+
+describe("loadSkillContext with hash verification", () => {
+	beforeEach(() => {
+		TOOL_REGISTRY.clear();
+		TOOL_REGISTRY.set("google_gmail_list", makeTool("google_gmail_list"));
+		TOOL_REGISTRY.set("brave_search", makeTool("brave_search"));
+	});
+
+	afterEach(() => {
+		TOOL_REGISTRY.clear();
+	});
+
+	it("passes when promptHash matches content", async () => {
+		const prompt = "# Test Skill\nDo things.";
+		const hash = await computeSkillHash(prompt);
+
+		const kvSkill: SkillMetadata = {
+			name: "hash-test",
+			description: "Test skill with hash",
+			containerPath: "/root/skills/hash-test",
+			r2PromptKey: "skills/hash-test/SKILL.md",
+			tools: [],
+			promptHash: hash,
+		};
+		const kv = mockKV({ "skill:hash-test": kvSkill });
+		const r2 = mockR2({ "skills/hash-test/SKILL.md": prompt });
+
+		const ctx = await loadSkillContext("hash-test", kv, r2);
+		expect(ctx.prompt).toBe(prompt);
+	});
+
+	it("throws on hash mismatch (tampered skill)", async () => {
+		const kvSkill: SkillMetadata = {
+			name: "tampered",
+			description: "Tampered skill",
+			containerPath: "/root/skills/tampered",
+			r2PromptKey: "skills/tampered/SKILL.md",
+			tools: [],
+			promptHash: "0000000000000000000000000000000000000000000000000000000000000000",
+		};
+		const kv = mockKV({ "skill:tampered": kvSkill });
+		const r2 = mockR2({ "skills/tampered/SKILL.md": "# Tampered content" });
+
+		await expect(loadSkillContext("tampered", kv, r2)).rejects.toThrow("integrity check failed");
+	});
+
+	it("skips hash check when promptHash is not set", async () => {
+		const kvSkill: SkillMetadata = {
+			name: "no-hash-skill",
+			description: "No hash set",
+			containerPath: "/root/skills/no-hash-skill",
+			r2PromptKey: "skills/no-hash-skill/SKILL.md",
+			tools: [],
+		};
+		const kv = mockKV({ "skill:no-hash-skill": kvSkill });
+		const r2 = mockR2({ "skills/no-hash-skill/SKILL.md": "# Any content" });
+
+		// Should not throw — no hash means no integrity check
+		const ctx = await loadSkillContext("no-hash-skill", kv, r2);
+		expect(ctx.prompt).toBe("# Any content");
 	});
 });

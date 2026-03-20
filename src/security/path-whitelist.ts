@@ -37,6 +37,11 @@ function normalizePath(path: string): string {
 		return "/__INVALID_PATH__/";
 	}
 
+	// Empty or root-only path
+	if (decoded === "" || decoded === "/") {
+		return "/__EMPTY_PATH__/";
+	}
+
 	// Split into segments
 	const segments = decoded.split("/").filter(Boolean);
 	const resolved: string[] = [];
