@@ -1,3 +1,5 @@
+import { DEFAULT_TOOL_POLICY } from "./tool-policy";
+
 export interface ConfirmationRequest {
 	toolName: string;
 	args: Record<string, unknown>;
@@ -53,12 +55,21 @@ export async function requestConfirmation(
 		);
 	}
 
-	// Format the confirmation message
+	// Format the confirmation message with OWASP category and data direction
+	const policyEntry = DEFAULT_TOOL_POLICY[request.toolName];
+	const owaspCategory = policyEntry?.owaspCategory ?? "uncategorized";
+	const isWriteOp = owaspCategory.includes("write") || owaspCategory === "code-execution";
+
 	const argsDisplay = Object.entries(request.args)
-		.map(([k, v]) => `  ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+		.slice(0, 5) // Limit displayed args for readability
+		.map(([k, v]) => {
+			const val = typeof v === "string" ? v.slice(0, 100) : JSON.stringify(v).slice(0, 100);
+			return `  ${k}: ${val}`;
+		})
 		.join("\n");
 
-	const message = `\u{1F510} *Agent requests approval*\n\n*Tool:* \`${request.toolName}\`\n*Args:*\n${argsDisplay}`;
+	const directionIcon = isWriteOp ? "\u270F\uFE0F WRITE" : "\uD83D\uDC41\uFE0F READ";
+	const message = `\u{1F510} *Agent requests approval*\n\n*Tool:* \`${request.toolName}\`\n*Category:* ${owaspCategory}\n*Direction:* ${directionIcon}\n*Args:*\n${argsDisplay}`;
 
 	// Send Telegram message with inline keyboard
 	const botToken = env.TELEGRAM_BOT_TOKEN as string;

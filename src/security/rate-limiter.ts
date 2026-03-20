@@ -1,0 +1,69 @@
+/**
+ * Per-session rate limiter (Invariant #9).
+ *
+ * Sliding window rate limiter using in-memory timestamp arrays.
+ * Workers are short-lived, so in-memory state is acceptable.
+ * AI Gateway provides the durable rate limiting layer.
+ */
+
+export interface RateLimiterConfig {
+	readonly maxRequestsPerMinute: number;
+	readonly windowMs: number;
+}
+
+export const DEFAULT_RATE_LIMIT: Readonly<RateLimiterConfig> = Object.freeze({
+	maxRequestsPerMinute: 60,
+	windowMs: 60_000,
+});
+
+export interface RateLimitResult {
+	readonly allowed: boolean;
+	readonly retryAfterMs?: number;
+	readonly remaining: number;
+}
+
+export class SessionRateLimiter {
+	private readonly windows = new Map<string, number[]>();
+	private readonly config: RateLimiterConfig;
+
+	constructor(config: RateLimiterConfig = DEFAULT_RATE_LIMIT) {
+		this.config = config;
+	}
+
+	check(sessionId: string): RateLimitResult {
+		const now = Date.now();
+		const windowStart = now - this.config.windowMs;
+
+		// Get or create window
+		let timestamps = this.windows.get(sessionId);
+		if (!timestamps) {
+			timestamps = [];
+			this.windows.set(sessionId, timestamps);
+		}
+
+		// Prune expired timestamps
+		const active = timestamps.filter((t) => t > windowStart);
+		this.windows.set(sessionId, active);
+
+		if (active.length >= this.config.maxRequestsPerMinute) {
+			const oldestInWindow = active[0] ?? now;
+			const retryAfterMs = oldestInWindow + this.config.windowMs - now;
+			return {
+				allowed: false,
+				retryAfterMs: Math.max(0, retryAfterMs),
+				remaining: 0,
+			};
+		}
+
+		active.push(now);
+		return {
+			allowed: true,
+			remaining: this.config.maxRequestsPerMinute - active.length,
+		};
+	}
+
+	/** Reset a session's rate limit (for testing) */
+	reset(sessionId: string): void {
+		this.windows.delete(sessionId);
+	}
+}

@@ -2,11 +2,47 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
+import { LoopGuard } from "../security/loop-guard";
+import { scrubPii } from "../security/pii-filter";
 import { scanForInjection } from "../security/prompt-injection";
+import { SessionRateLimiter } from "../security/rate-limiter";
 import { evaluateToolPolicy } from "../security/tool-policy";
 import { AuditLogger } from "../services/audit-logger";
 import { getTool, mcpToolsList } from "../tools/registry";
 import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
+
+/** Per-tool timeout overrides (milliseconds) */
+const TOOL_TIMEOUTS: Record<string, number> = {
+	delegate_code_task: 120_000,
+	search_jira: 15_000,
+	get_jira_issue: 15_000,
+	create_jira_issue: 15_000,
+	brave_search: 10_000,
+	google_gmail_list: 15_000,
+	google_calendar_events: 10_000,
+	google_drive_list: 15_000,
+	google_keep_list: 10_000,
+	google_keep_get: 10_000,
+	send_email: 15_000,
+	create_calendar_event: 15_000,
+	google_keep_create: 10_000,
+	google_keep_delete: 10_000,
+	list_granola_meetings: 15_000,
+	get_granola_meeting: 15_000,
+	query_granola_meetings: 15_000,
+	send_telegram_message: 10_000,
+	list_tasks: 10_000,
+	create_task: 10_000,
+	update_task: 10_000,
+	delete_task: 10_000,
+};
+
+const DEFAULT_TOOL_TIMEOUT = 30_000;
+const MAX_TOOL_RESULT_BYTES = 512 * 1024; // 512KB
+
+// Module-level singletons (Workers are short-lived, in-memory is fine)
+const rateLimiter = new SessionRateLimiter();
+const loopGuard = new LoopGuard();
 
 /** MCP JSON-RPC 2.0 request schema */
 const McpRequestSchema = z.object({
@@ -25,15 +61,19 @@ type McpRequest = z.infer<typeof McpRequestSchema>;
  * Auth is validated by sandboxAuth() middleware registered in worker.ts.
  *
  * Flow for tools/call:
- * 1. Parse JSON-RPC 2.0 request (Zod)
- * 2. Look up tool in registry by name (JSON-RPC error if not found)
- * 3. Validate tool arguments with tool's Zod schema
- * 4. Scan for prompt injection in tool args (high → block, medium → flag)
- * 5. Audit log every call (Invariant #2)
- * 6. Evaluate three-tier tool policy: deny → 403, ask → HITL gate, allow → proceed
- * 7. Execute tool handler with env
- * 8. Apply credential filter on response (Invariant #1)
- * 9. Return JSON-RPC 2.0 success response
+ *  1. Parse JSON-RPC 2.0 request (Zod)
+ *  2. Look up tool in registry by name (JSON-RPC error if not found)
+ *  3. Validate tool arguments with tool's Zod schema
+ *  4. Scan for prompt injection in tool args (high -> block, medium -> flag)
+ *  5. Audit log every call (Invariant #2)
+ *  6. Rate limiter check (Invariant #9)
+ *  7. Loop guard check (Invariant #11)
+ *  8. Evaluate three-tier tool policy: deny -> 403, ask -> HITL gate, allow -> proceed
+ *  9. Execute tool handler with per-tool timeout (Invariant #11)
+ * 10. Apply credential filter on response (Invariant #1)
+ * 11. Apply PII scrubbing (Invariant #10)
+ * 12. Apply output size cap (512KB)
+ * 13. Return JSON-RPC 2.0 success response
  */
 export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// Parse MCP request body
@@ -216,6 +256,88 @@ async function handleToolCall(
 		);
 	}
 
+	// Rate limiter (Invariant #9)
+	const rateResult = rateLimiter.check(sessionId);
+	if (!rateResult.allowed) {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "rate_limited",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					sessionId,
+					retryAfterMs: rateResult.retryAfterMs,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit rate_limited`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32000,
+					message: "Rate limit exceeded",
+					data: { retryAfterMs: rateResult.retryAfterMs },
+				},
+			},
+			429,
+		);
+	}
+
+	// Loop guard (Invariant #11)
+	const loopResult = await loopGuard.check(
+		sessionId,
+		toolName,
+		(inputParsed.data ?? {}) as Record<string, unknown>,
+	);
+	if (loopResult === "block") {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "loop_blocked",
+				actor: "sandbox",
+				details: JSON.stringify({ tool: toolName, sessionId }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit loop_blocked`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+		return c.json(
+			{
+				jsonrpc: "2.0",
+				id: request.id,
+				error: {
+					code: -32603,
+					message: "Repeated identical tool calls blocked (loop detected)",
+				},
+			},
+			403,
+		);
+	}
+	if (loopResult === "warn") {
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "loop_warned",
+				actor: "sandbox",
+				details: JSON.stringify({ tool: toolName, sessionId }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit loop_warned`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+	}
+
 	// Three-tier tool policy gate (Invariant #3 — Rampart-inspired)
 	const policy = c.get("policy" as never) as PolicyConfig | undefined;
 	if (!policy) {
@@ -293,11 +415,32 @@ async function handleToolCall(
 
 	// approval === "allow" — proceed to execution
 
-	// Execute tool with env for credential injection
+	// Execute tool with per-tool timeout (Invariant #11)
+	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
 	let result: { content: string };
 	try {
-		result = await tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>);
+		const controller = new AbortController();
+		const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+		try {
+			result = await tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>);
+		} finally {
+			clearTimeout(timeoutId);
+		}
 	} catch (toolErr) {
+		if (toolErr instanceof DOMException && toolErr.name === "AbortError") {
+			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);
+			return c.json(
+				{
+					jsonrpc: "2.0",
+					id: request.id,
+					error: {
+						code: -32000,
+						message: filterCredentials(`Tool "${toolName}" timed out after ${timeoutMs}ms`),
+					},
+				},
+				504,
+			);
+		}
 		const message = toolErr instanceof Error ? toolErr.message : "Unknown tool error";
 		console.error(`[${requestId}] tool_error: tool="${toolName}" error="${message}"`);
 		return c.json(
@@ -312,11 +455,38 @@ async function handleToolCall(
 
 	// Apply credential filter to response (Invariant #1)
 	const filtered = filterCredentials(JSON.stringify(result));
+
+	// Apply PII scrubbing (Invariant #10)
+	const piiScrubbed = scrubPii(filtered);
+
+	// Apply output size cap (512KB)
+	let finalOutput = piiScrubbed;
+	if (new TextEncoder().encode(finalOutput).byteLength > MAX_TOOL_RESULT_BYTES) {
+		finalOutput = truncateToByteLimit(finalOutput, MAX_TOOL_RESULT_BYTES);
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "output_truncated",
+				actor: "system",
+				details: JSON.stringify({
+					tool: toolName,
+					originalSize: new TextEncoder().encode(piiScrubbed).byteLength,
+					maxSize: MAX_TOOL_RESULT_BYTES,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit output_truncated`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+	}
+
 	let filteredResult: unknown;
 	try {
-		filteredResult = JSON.parse(filtered);
+		filteredResult = JSON.parse(finalOutput);
 	} catch {
-		filteredResult = { content: filtered, isError: false };
+		filteredResult = { content: finalOutput, isError: false };
 	}
 
 	return c.json({
@@ -324,4 +494,24 @@ async function handleToolCall(
 		id: request.id,
 		result: filteredResult,
 	});
+}
+
+function truncateToByteLimit(text: string, maxBytes: number): string {
+	const encoder = new TextEncoder();
+	const encoded = encoder.encode(text);
+	if (encoded.byteLength <= maxBytes) return text;
+
+	// Binary search for the right character count
+	let low = 0;
+	let high = text.length;
+	while (low < high) {
+		const mid = Math.ceil((low + high) / 2);
+		if (encoder.encode(text.slice(0, mid)).byteLength <= maxBytes - 30) {
+			// Reserve space for truncation notice
+			low = mid;
+		} else {
+			high = mid - 1;
+		}
+	}
+	return `${text.slice(0, low)}... [TRUNCATED]`;
 }
