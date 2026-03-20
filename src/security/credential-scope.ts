@@ -9,6 +9,7 @@ import type { CredentialBinding } from "../types";
 
 export function validateCredentialScope(
 	toolService: string,
+	targetDomain: string,
 	credentialBindings: readonly CredentialBinding[],
 ): { valid: boolean; reason?: string } {
 	if (credentialBindings.length === 0) return { valid: true };
@@ -19,6 +20,18 @@ export function validateCredentialScope(
 		return { valid: true };
 	}
 
-	// Binding exists — service is recognized
+	// Validate target domain against the binding's allowed domains
+	const hostname = targetDomain.toLowerCase();
+	const allowed = binding.boundDomains.some(
+		(d) => hostname === d || hostname.endsWith(`.${d}`),
+	);
+
+	if (!allowed) {
+		return {
+			valid: false,
+			reason: `Credential for "${toolService}" not valid for domain "${targetDomain}" (allowed: ${binding.boundDomains.join(", ")})`,
+		};
+	}
+
 	return { valid: true };
 }

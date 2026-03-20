@@ -415,19 +415,21 @@ async function handleToolCall(
 
 	// approval === "allow" — proceed to execution
 
-	// Execute tool with per-tool timeout (Invariant #11)
+	// Execute tool with per-tool timeout via Promise.race (Invariant #11)
+	// Note: Promise.race stops *waiting* but the handler may still complete in the background.
+	// True cancellation requires passing AbortSignal through the handler chain (future work).
 	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
 	let result: { content: string };
 	try {
-		const controller = new AbortController();
-		const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-		try {
-			result = await tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>);
-		} finally {
-			clearTimeout(timeoutId);
-		}
+		const timeoutPromise = new Promise<never>((_, reject) => {
+			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
+		});
+		result = await Promise.race([
+			tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>),
+			timeoutPromise,
+		]);
 	} catch (toolErr) {
-		if (toolErr instanceof DOMException && toolErr.name === "AbortError") {
+		if (toolErr instanceof DOMException && toolErr.name === "TimeoutError") {
 			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);
 			return c.json(
 				{
