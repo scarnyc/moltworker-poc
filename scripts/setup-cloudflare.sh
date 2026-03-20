@@ -185,6 +185,22 @@ fi
 # ---------------------------------------------------------------------------
 heading "Uploading skill files to R2"
 
+# Scan skills for security issues before upload (requires skill-scanner)
+if command -v skill-scanner &>/dev/null; then
+    heading "Scanning skills for security issues"
+    for skill_dir in skills/*/; do
+        skill_name=$(basename "$skill_dir")
+        if skill-scanner scan "$skill_dir" --policy strict --fail-on-severity high --format summary &>/dev/null; then
+            info "Skill $skill_name passed security scan"
+        else
+            err "Skill $skill_name FAILED security scan — aborting upload"
+            exit 1
+        fi
+    done
+else
+    skip "skill-scanner not installed — skipping security scan (install: pip install cisco-ai-skill-scanner)"
+fi
+
 SKILL_FILES=(
     "skills/comprehensive-update/SKILL.md"
     "skills/daily-briefing/SKILL.md"
@@ -215,6 +231,7 @@ PERSONA_FILES=(
     "persona/AGENTS.md"
     "persona/USER.md"
     "persona/TOOLS.md"
+    "persona/IDENTITY.md"
 )
 
 for persona_file in "${PERSONA_FILES[@]}"; do
@@ -232,6 +249,17 @@ for persona_file in "${PERSONA_FILES[@]}"; do
         exit 1
     fi
 done
+
+# ---------------------------------------------------------------------------
+# 8b. Sync productivity-hub data to R2 workspace
+# ---------------------------------------------------------------------------
+heading "Syncing productivity-hub to R2 workspace"
+
+if [[ -f "scripts/sync-productivity-hub-to-r2.sh" ]]; then
+    bash scripts/sync-productivity-hub-to-r2.sh || skip "Productivity hub sync failed (non-fatal)"
+else
+    skip "scripts/sync-productivity-hub-to-r2.sh not found"
+fi
 
 # ---------------------------------------------------------------------------
 # 9. Upload TASKS.md from productivity-hub (if available)
