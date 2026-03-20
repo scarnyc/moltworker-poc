@@ -234,7 +234,24 @@ for persona_file in "${PERSONA_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 9. Manual steps checklist
+# 9. Upload TASKS.md from productivity-hub (if available)
+# ---------------------------------------------------------------------------
+heading "Uploading TASKS.md to R2 workspace"
+
+TASKS_FILE="${HOME}/Code/productivity-hub/TASKS.md"
+if [[ -f "$TASKS_FILE" ]]; then
+    if wrangler r2 object put "moltworker-workspace/TASKS.md" --file "$TASKS_FILE" &>/dev/null; then
+        info "Uploaded workspace/TASKS.md from productivity-hub"
+    else
+        err "Failed to upload workspace/TASKS.md"
+        exit 1
+    fi
+else
+    skip "TASKS.md not found at $TASKS_FILE — upload manually if needed"
+fi
+
+# ---------------------------------------------------------------------------
+# 10. Manual steps checklist
 # ---------------------------------------------------------------------------
 heading "Manual Steps Checklist"
 

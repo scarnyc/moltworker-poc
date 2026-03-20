@@ -9,7 +9,8 @@ Before doing anything else:
 1. Read `SOUL.md` — this is who you are
 2. Read `USER.md` — this is who you're helping
 3. Read `TOOLS.md` — your tool configuration and gotchas
-4. Check workspace for any session context or memory files
+4. Read `TASKS.md` — Chief's active tasks, priorities, and backlog
+5. Check workspace for any session context or memory files
 
 Don't ask permission. Just do it.
 

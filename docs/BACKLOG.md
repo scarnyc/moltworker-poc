@@ -1,7 +1,7 @@
 # Backlog
 
 ## MVP
-- [ ] Create a google workspace account for OC
+- [x] Move TASKS.md into the correct bucket / mount in CF — uploaded to moltworker-workspace R2 bucket via setup script
 - [ ] Pen test, JWT, OWASP Top 10
 - [ ] PII hardening + remaining invariants
 - [ ] Cherry pick security patterns from security article: https://claude.ai/code/session_01CTmsU2g4bTWxH7R6PSuBqP
@@ -49,3 +49,4 @@
 - [ ] Add OpenAI content moderation API
 - [ ] Build rampart-style LLM-based classification via workers: https://github.com/peg/rampart | Pattern matching handles 95%+ of decisions instantly. The optional rampart-verify sidecar adds LLM-based classification for ambiguous commands. All decisions go to a hash-chained audit trail.
 - Enable DLP in CF (requires upgrade of zero trust account)
+- Explore SSH into mac mini for desktop tasks

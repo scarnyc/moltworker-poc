@@ -9,6 +9,7 @@ Before responding, read your workspace files:
 - `SOUL.md` — your identity and behavioral guidelines
 - `USER.md` — who you're helping (call them "Chief")
 - `TOOLS.md` — your tool configuration and gotchas
+- `TASKS.md` — Chief's active tasks and priorities (include task status in briefing)
 
 ## Architecture
 
@@ -61,6 +62,7 @@ Format:
 🎙️ MEETINGS: [meeting summaries if any]
 📰 NEWS: [top AI/tech stories]
 📁 FILES: [recently modified files if any]
+✅ TASKS: [active tasks needing attention today, items waiting on responses]
 ```
 
 When done, respond with "DONE" to end the loop.
