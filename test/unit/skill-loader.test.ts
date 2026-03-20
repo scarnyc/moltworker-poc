@@ -8,6 +8,7 @@ import {
 	loadSkillMetadata,
 	loadSkillPrompt,
 } from "../../src/skills/loader";
+import { registerAllTools } from "../../src/tools/register-all";
 import { TOOL_REGISTRY, type ToolDefinition } from "../../src/tools/registry";
 
 // ---------------------------------------------------------------------------
@@ -176,6 +177,10 @@ describe("loadSkillContext", () => {
 		TOOL_REGISTRY.set("google_calendar_events", makeTool("google_calendar_events"));
 		TOOL_REGISTRY.set("send_telegram_message", makeTool("send_telegram_message"));
 		TOOL_REGISTRY.set("brave_search", makeTool("brave_search"));
+		TOOL_REGISTRY.set("list_granola_meetings", makeTool("list_granola_meetings"));
+		TOOL_REGISTRY.set("get_granola_meeting", makeTool("get_granola_meeting"));
+		TOOL_REGISTRY.set("search_jira", makeTool("search_jira"));
+		TOOL_REGISTRY.set("list_tasks", makeTool("list_tasks"));
 		TOOL_REGISTRY.set("unrelated_tool", makeTool("unrelated_tool"));
 	});
 
@@ -193,15 +198,19 @@ describe("loadSkillContext", () => {
 
 		expect(ctx.metadata.name).toBe("daily-briefing");
 		expect(ctx.prompt).toBe("# Daily Briefing\nGood morning.");
-		// daily-briefing declares: google_gmail_list, google_calendar_events, send_telegram_message
+		// daily-briefing declares 8 tools — only those registered in mock should appear
 		expect(ctx.availableTools.map((t) => t.name).sort()).toEqual([
+			"brave_search",
+			"get_granola_meeting",
 			"google_calendar_events",
 			"google_gmail_list",
+			"list_granola_meetings",
+			"list_tasks",
+			"search_jira",
 			"send_telegram_message",
 		]);
-		// unrelated_tool and brave_search should be excluded
+		// unrelated_tool should be excluded
 		expect(ctx.availableTools.find((t) => t.name === "unrelated_tool")).toBeUndefined();
-		expect(ctx.availableTools.find((t) => t.name === "brave_search")).toBeUndefined();
 	});
 
 	it("returns all tools when skill declares empty tools array", async () => {
@@ -220,7 +229,7 @@ describe("loadSkillContext", () => {
 		const ctx = await loadSkillContext("open-skill", kv, r2);
 
 		// All registered tools should be available
-		expect(ctx.availableTools).toHaveLength(5);
+		expect(ctx.availableTools).toHaveLength(9);
 	});
 
 	it("throws when skill not found", async () => {
@@ -272,5 +281,34 @@ describe("buildToolsPromptSection", () => {
 
 		expect(result).toContain("- **tool_a**: A desc");
 		expect(result).toContain("- **tool_b**: B desc");
+	});
+});
+
+describe("DEFAULT_SKILLS tool references", () => {
+	beforeEach(() => {
+		TOOL_REGISTRY.clear();
+		registerAllTools();
+	});
+
+	afterEach(() => {
+		TOOL_REGISTRY.clear();
+	});
+
+	it("all tools in comprehensive-update DEFAULT_SKILLS exist in TOOL_REGISTRY", async () => {
+		const kv = mockKV();
+		const metadata = await loadSkillMetadata("comprehensive-update", kv);
+		expect(metadata).not.toBeNull();
+		for (const toolName of metadata!.tools) {
+			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(true);
+		}
+	});
+
+	it("all tools in daily-briefing DEFAULT_SKILLS exist in TOOL_REGISTRY", async () => {
+		const kv = mockKV();
+		const metadata = await loadSkillMetadata("daily-briefing", kv);
+		expect(metadata).not.toBeNull();
+		for (const toolName of metadata!.tools) {
+			expect(TOOL_REGISTRY.has(toolName), `Tool "${toolName}" not found in TOOL_REGISTRY`).toBe(true);
+		}
 	});
 });
