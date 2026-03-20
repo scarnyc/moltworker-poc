@@ -24,8 +24,21 @@ export function isPathAllowed(
 }
 
 function normalizePath(path: string): string {
+	// Decode URL encoding to catch %2e%2e and %2f evasion
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(path);
+	} catch {
+		return "/__INVALID_PATH__/"; // Malformed encoding — deny
+	}
+
+	// Reject null bytes (path truncation attack)
+	if (decoded.includes("\0")) {
+		return "/__INVALID_PATH__/";
+	}
+
 	// Split into segments
-	const segments = path.split("/").filter(Boolean);
+	const segments = decoded.split("/").filter(Boolean);
 	const resolved: string[] = [];
 
 	for (const segment of segments) {

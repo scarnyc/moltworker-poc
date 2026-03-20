@@ -84,11 +84,19 @@ export function filterCredentials(text: string): string {
 		}
 
 		// Pass 2: Entropy-based detection for unknown credential formats
-		const entropyResult = detectHighEntropyStrings(result);
-		if (entropyResult.detected) {
-			for (const match of entropyResult.matches) {
-				result = result.replaceAll(match, REDACTED);
+		// Isolated try-catch so entropy failures preserve Pass 1 results
+		try {
+			const entropyResult = detectHighEntropyStrings(result);
+			if (entropyResult.detected) {
+				for (const match of entropyResult.matches) {
+					result = result.replaceAll(match, REDACTED);
+				}
 			}
+		} catch (entropyErr) {
+			console.error(
+				"SECURITY: Entropy detection failed — Pass 1 results preserved:",
+				entropyErr,
+			);
 		}
 
 		return result;

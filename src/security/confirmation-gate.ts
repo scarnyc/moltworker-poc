@@ -94,9 +94,19 @@ export async function requestConfirmation(
 	});
 	if (!telegramRes.ok) {
 		const errBody = await telegramRes.text().catch(() => "unknown");
-		console.error(`Telegram sendMessage failed: ${telegramRes.status} — ${errBody}`);
+		console.error(`HITL: Telegram sendMessage failed: ${telegramRes.status} — ${errBody}`);
 		// Roll back pending confirmation since user won't see it
-		await db.prepare("DELETE FROM pending_confirmations WHERE id = ?").bind(confirmationId).run();
+		try {
+			await db
+				.prepare("DELETE FROM pending_confirmations WHERE id = ?")
+				.bind(confirmationId)
+				.run();
+		} catch (rollbackErr) {
+			console.error(
+				`HITL: Failed to roll back pending confirmation ${confirmationId}:`,
+				rollbackErr instanceof Error ? rollbackErr.message : rollbackErr,
+			);
+		}
 		throw new Error(`Failed to send Telegram confirmation: ${telegramRes.status}`);
 	}
 

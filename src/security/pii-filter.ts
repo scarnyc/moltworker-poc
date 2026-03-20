@@ -45,8 +45,13 @@ const PII_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
 
 export function scrubPii(text: string): string {
 	let result = text;
-	for (const { pattern } of PII_PATTERNS) {
-		result = result.replace(pattern, PII_REDACTED);
+	for (const { name, pattern } of PII_PATTERNS) {
+		try {
+			result = result.replace(pattern, PII_REDACTED);
+		} catch (err) {
+			console.error(`SECURITY: PII pattern "${name}" failed:`, err);
+			// Continue with remaining patterns rather than crashing
+		}
 	}
 	return result;
 }
