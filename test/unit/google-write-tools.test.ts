@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createCalendarEvent, sendEmail } from "../../src/tools/google-write";
+import {
+	createCalendarEvent,
+	createKeepNote,
+	createKeepNoteTool,
+	deleteKeepNote,
+	deleteKeepNoteTool,
+	sendEmail,
+} from "../../src/tools/google-write";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -227,6 +234,163 @@ describe("Google Write Tools", () => {
 					mockEnv,
 				),
 			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+		});
+	});
+
+	describe("Keep tool metadata", () => {
+		it("createKeepNoteTool has correct name and credentialKey", () => {
+			expect(createKeepNoteTool.name).toBe("google_keep_create");
+			expect(createKeepNoteTool.credentialKey).toBe("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
+			expect(createKeepNoteTool.requiresHitl).toBe(true);
+		});
+
+		it("deleteKeepNoteTool has correct name and credentialKey", () => {
+			expect(deleteKeepNoteTool.name).toBe("google_keep_delete");
+			expect(deleteKeepNoteTool.credentialKey).toBe("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
+			expect(deleteKeepNoteTool.requiresHitl).toBe(true);
+		});
+	});
+
+	describe("createKeepNote", () => {
+		it("is marked as requiring HITL", () => {
+			expect(createKeepNote.requiresHitl).toBe(true);
+		});
+
+		it("refreshes full-scope token then creates note", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ name: "notes/new123", title: "Test" }),
+			});
+
+			await createKeepNote.handler({ title: "Test Note", body: "Note body content" }, mockEnv);
+
+			expect(mockFetch.mock.calls[0]?.[0]).toBe("https://oauth2.googleapis.com/token");
+			expect(mockFetch.mock.calls[1]?.[0]).toBe("https://keep.googleapis.com/v1/notes");
+			expect(mockFetch.mock.calls[1]?.[1]).toHaveProperty("method", "POST");
+		});
+
+		it("sends correct note body to Keep API", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ name: "notes/new456" }),
+			});
+
+			await createKeepNote.handler({ title: "Shopping", body: "Milk, eggs" }, mockEnv);
+
+			const body = JSON.parse(mockFetch.mock.calls[1]?.[1]?.body as string);
+			expect(body.title).toBe("Shopping");
+			expect(body.body.text.text).toBe("Milk, eggs");
+		});
+
+		it("injects Bearer token into Keep request", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ name: "notes/new789" }),
+			});
+
+			await createKeepNote.handler({ title: "Token Test", body: "Content" }, mockEnv);
+
+			const headers = mockFetch.mock.calls[1]?.[1]?.headers as Record<string, string>;
+			expect(headers.Authorization).toBe("Bearer ya29.write-token");
+		});
+
+		it("validates title is non-empty", async () => {
+			await expect(
+				createKeepNote.handler({ title: "", body: "Content" }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("validates body max length", async () => {
+			const longBody = "A".repeat(20001);
+			await expect(
+				createKeepNote.handler({ title: "Title", body: longBody }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("returns filtered response fields (Invariant #1)", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({
+					name: "notes/result1",
+					title: "Created",
+					createTime: "2026-03-20T10:00:00Z",
+				}),
+			});
+
+			const result = await createKeepNote.handler({ title: "New Note", body: "Body" }, mockEnv);
+			expect(result).toHaveProperty("content");
+			const parsed = JSON.parse(result.content);
+			expect(parsed).toEqual({
+				noteId: "result1",
+				title: "Created",
+				createTime: "2026-03-20T10:00:00Z",
+			});
+		});
+
+		it("throws on Keep API error", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 403,
+				statusText: "Forbidden",
+			});
+
+			await expect(
+				createKeepNote.handler({ title: "Fail", body: "Content" }, mockEnv),
+			).rejects.toThrow("Keep create failed: 403 Forbidden");
+		});
+	});
+
+	describe("deleteKeepNote", () => {
+		it("is marked as requiring HITL", () => {
+			expect(deleteKeepNote.requiresHitl).toBe(true);
+		});
+
+		it("refreshes full-scope token then deletes note", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({}),
+			});
+
+			await deleteKeepNote.handler({ noteId: "del123" }, mockEnv);
+
+			expect(mockFetch.mock.calls[0]?.[0]).toBe("https://oauth2.googleapis.com/token");
+			expect(mockFetch.mock.calls[1]?.[0]).toBe("https://keep.googleapis.com/v1/notes/del123");
+			expect(mockFetch.mock.calls[1]?.[1]).toHaveProperty("method", "DELETE");
+		});
+
+		it("returns deleted confirmation", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({}),
+			});
+
+			const result = await deleteKeepNote.handler({ noteId: "del456" }, mockEnv);
+			const parsed = JSON.parse(result.content);
+			expect(parsed).toEqual({ deleted: true, noteId: "del456" });
+		});
+
+		it("validates noteId is non-empty", async () => {
+			await expect(deleteKeepNote.handler({ noteId: "" }, mockEnv)).rejects.toThrow();
+		});
+
+		it("throws on Keep API error", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 404,
+				statusText: "Not Found",
+			});
+
+			await expect(deleteKeepNote.handler({ noteId: "nonexistent" }, mockEnv)).rejects.toThrow(
+				"Keep delete failed: 404 Not Found",
+			);
 		});
 	});
 });

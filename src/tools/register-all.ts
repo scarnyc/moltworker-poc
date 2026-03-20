@@ -5,8 +5,19 @@ import { braveSearchTool } from "./brave-search";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { deleteTaskTool } from "./delete-task";
-import { calendarEventsTool, driveListTool, gmailListTool } from "./google-read";
-import { createCalendarEventTool, sendEmailTool } from "./google-write";
+import {
+	calendarEventsTool,
+	driveListTool,
+	gmailListTool,
+	keepGetTool,
+	keepListTool,
+} from "./google-read";
+import {
+	createCalendarEventTool,
+	createKeepNoteTool,
+	deleteKeepNoteTool,
+	sendEmailTool,
+} from "./google-write";
 import { getGranolaMeetingTool, listGranolaMeetingsTool } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
 import { listTasksTool } from "./list-tasks";
@@ -52,14 +63,18 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Brave Search (1 tool)
 	asToolDef(braveSearchTool, "brave"),
 
-	// Google Read (3 tools — Worker-side, credential injection)
+	// Google Read (5 tools — Worker-side, credential injection)
 	asToolDef(gmailListTool, "google"),
 	asToolDef(calendarEventsTool, "google"),
 	asToolDef(driveListTool, "google"),
+	asToolDef(keepListTool, "google"),
+	asToolDef(keepGetTool, "google"),
 
-	// Google Write (2 tools)
+	// Google Write (4 tools)
 	asToolDef(sendEmailTool, "google"),
 	asToolDef(createCalendarEventTool, "google"),
+	asToolDef(createKeepNoteTool, "google"),
+	asToolDef(deleteKeepNoteTool, "google"),
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),
