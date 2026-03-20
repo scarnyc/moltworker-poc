@@ -18,38 +18,49 @@
  */
 
 import { createServer } from "node:http";
+import { createInterface } from "node:readline";
 import { URL } from "node:url";
 
 const REDIRECT_URI = "http://localhost:3456/callback";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
-function getRequiredEnv(key: string): string {
-	const val = process.env[key];
+function prompt(question: string): Promise<string> {
+	const rl = createInterface({ input: process.stdin, output: process.stderr });
+	return new Promise((resolve) => {
+		rl.question(question, (answer) => {
+			rl.close();
+			resolve(answer.trim());
+		});
+	});
+}
+
+async function getCredential(name: string): Promise<string> {
+	const fromEnv = process.env[name];
+	if (fromEnv) return fromEnv;
+	const val = await prompt(`${name}: `);
 	if (!val) {
-		console.error(`ERROR: ${key} env var is required.`);
-		console.error("  envchain moltworker npx tsx scripts/google-oauth-setup.ts");
+		console.error(`ERROR: ${name} is required.`);
 		process.exit(1);
 	}
 	return val;
 }
 
-const CLIENT_ID = getRequiredEnv("GOOGLE_CLIENT_ID");
-const CLIENT_SECRET = getRequiredEnv("GOOGLE_CLIENT_SECRET");
+let CLIENT_ID = "";
+let CLIENT_SECRET = "";
 
 const READONLY_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.readonly",
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events.readonly",
 	"https://www.googleapis.com/auth/drive.readonly",
-	"https://www.googleapis.com/auth/keep.readonly",
+	// Keep scopes require Workspace service account — omitted until configured
 ];
 
 const FULL_SCOPES = [
 	...READONLY_SCOPES,
 	"https://www.googleapis.com/auth/gmail.send",
 	"https://www.googleapis.com/auth/calendar.events",
-	"https://www.googleapis.com/auth/keep",
 ];
 
 function buildAuthUrl(scopes: string[], state: string): string {
@@ -156,7 +167,10 @@ async function runFlow(label: string, scopes: string[]): Promise<string> {
 }
 
 async function main() {
-	console.log("Google OAuth Setup for moltworker");
+	CLIENT_ID = await getCredential("GOOGLE_CLIENT_ID");
+	CLIENT_SECRET = await getCredential("GOOGLE_CLIENT_SECRET");
+
+	console.log("\nGoogle OAuth Setup for moltworker");
 	console.log("==================================\n");
 	console.log("This script runs two consent flows to obtain refresh tokens.");
 	console.log("Each flow opens a browser tab for Google OAuth consent.\n");
