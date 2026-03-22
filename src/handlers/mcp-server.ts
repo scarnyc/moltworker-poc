@@ -460,15 +460,12 @@ async function handleToolCall(
 		);
 
 		if (!recentApproval) {
-			const confirmation = await requestConfirmation(
-				c.env as unknown as Record<string, unknown>,
-				{
-					toolName,
-					args: inputParsed.data as Record<string, unknown>,
-					requestId,
-					sessionId,
-				},
-			);
+			const confirmation = await requestConfirmation(c.env as unknown as Record<string, unknown>, {
+				toolName,
+				args: inputParsed.data as Record<string, unknown>,
+				requestId,
+				sessionId,
+			});
 
 			// Sync poll: wait up to 25s for decision
 			const start = Date.now();
