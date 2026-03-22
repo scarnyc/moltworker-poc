@@ -11,6 +11,7 @@ import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
+import { handleMemoryObserve, handleMemorySearch } from "./handlers/memory-api";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
@@ -66,6 +67,8 @@ app.post("/api/sandbox/google-auth", handleGoogleAuth);
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);
 app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
+app.post("/api/admin/memory/observe", adminAuth(), handleMemoryObserve);
+app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
 
 export default {
 	fetch: app.fetch,

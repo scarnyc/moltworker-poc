@@ -6,6 +6,8 @@
 // Container gets 10 env vars: SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth,
 // placeholder key, Google read-only token, R2 FUSE credentials (3).
 
+import type { BrowserWorker } from "@cloudflare/playwright";
+
 export type Env = {
 	// Cloudflare bindings
 	DB: D1Database;
@@ -15,10 +17,19 @@ export type Env = {
 	R2_SESSIONS: R2Bucket;
 	R2_WORKSPACE: R2Bucket; // Code Container task workspace
 	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
+	BROWSER: BrowserWorker; // Cloudflare Browser Rendering binding
+
+	// Multi-provider AI bindings
+	AI: Ai; // Workers AI (embeddings: @cf/baai/bge-small-en-v1.5)
+	VECTORIZE: VectorizeIndex; // Memory search index (384-dim, cosine)
 
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;
 	OPENAI_API_KEY: string;
+	ANTHROPIC_API_KEY: string;
+	GOOGLE_AI_KEY: string;
+	BROWSERBASE_API_KEY: string; // v.1.1: Browserbase API fallback for anti-detection browsing
+	BROWSERBASE_PROJECT_ID: string; // v.1.1: Browserbase project for persistent sessions
 	ATLASSIAN_API_TOKEN: string;
 	ATLASSIAN_EMAIL: string;
 	ATLASSIAN_DOMAIN: string;
@@ -41,6 +52,7 @@ export type Env = {
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
 	AI_GATEWAY_URL: string;
+	AI_GATEWAY_BASE: string;
 	WORKER_URL: string;
 	CF_ACCOUNT_ID: string;
 	CF_ACCESS_TEAM_DOMAIN: string; // e.g., "myteam.cloudflareaccess.com" — used for JWT JWKS verification
@@ -104,6 +116,7 @@ export type OwaspCategory =
 	| "data-write"
 	| "data-write-destructive"
 	| "web-search"
+	| "web-browse"
 	| "notification"
 	| "code-execution"
 	| "uncategorized";

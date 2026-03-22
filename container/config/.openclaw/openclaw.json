@@ -9,7 +9,10 @@
 	},
 	"agents": {
 		"defaults": {
-			"model": { "primary": "moltworker/gpt-4.5" },
+			"model": {
+				"primary": "moltworker/gpt-5.4",
+				"fallback": ["moltworker/claude-opus-4-6", "moltworker/gemini-2.0-flash-lite"]
+			},
 			"shell": "/bin/bash"
 		}
 	},
@@ -20,6 +23,24 @@
 			"headers": {
 				"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
 			}
+		}
+	},
+	"memory": {
+		"memoryFlush": {
+			"enabled": true,
+			"softThresholdTokens": 4000
+		},
+		"memorySearch": {
+			"provider": "openai",
+			"baseUrl": "${OPENAI_BASE_URL}"
+		}
+	},
+	"hooks": {
+		"session-memory": {
+			"enabled": true
+		},
+		"command-logger": {
+			"enabled": true
 		}
 	}
 }

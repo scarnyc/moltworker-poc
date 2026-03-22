@@ -31,6 +31,9 @@ bucket_name = "moltworker-workspace"
 binding = "KV"
 id = "dc9af6bee7c84fda826552fe37c75235"
 
+[browser]
+binding = "BROWSER"
+
 [[containers]]
 class_name = "OpenClawContainer"
 image = "./container/Dockerfile"
@@ -43,9 +46,17 @@ class_name = "OpenClawContainer"
 tag = "v1"
 new_sqlite_classes = ["OpenClawContainer"]
 
+[ai]
+binding = "AI"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "moltworker-embeddings"
+
 [vars]
 ENVIRONMENT = "production"
 TELEGRAM_CHAT_ID = "8614787647"
 AI_GATEWAY_URL = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker/openai"
+AI_GATEWAY_BASE = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker"
 WORKER_URL = "https://moltworker.moltworkers.workers.dev"
 CF_ACCOUNT_ID = "a75a8f26e59044a7759afcf4f8312837"
