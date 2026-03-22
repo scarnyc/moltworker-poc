@@ -19,17 +19,59 @@ set -euo pipefail
 node -e "require('http').createServer((q,s)=>{s.writeHead(200);s.end('ok')}).listen(33)" &
 HEALTH_PID=$!
 
+# ---------------------------------------------------------------------------
+# Diagnostic log — capture everything to a debug file for troubleshooting.
+# This file is written to R2 via FUSE mount so the Worker can read it.
+# ---------------------------------------------------------------------------
+DEBUG_LOG="/tmp/container-debug.log"
+exec > >(tee -a "$DEBUG_LOG") 2>&1
+
+echo "========================================"
 echo "OpenClaw container starting..."
+echo "  Timestamp:     $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 echo "  SESSION_ID:    ${SESSION_ID:-unset}"
 echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
+echo "  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-unset}"
+echo "  MCP_SERVER_URL:  ${MCP_SERVER_URL:-unset}"
+echo "  SANDBOX_AUTH_TOKEN: ${SANDBOX_AUTH_TOKEN:+SET}${SANDBOX_AUTH_TOKEN:-UNSET}"
+echo "  OPENAI_API_KEY:    ${OPENAI_API_KEY:-unset}"
+echo "  CF_ACCOUNT_ID:     ${CF_ACCOUNT_ID:+SET}${CF_ACCOUNT_ID:-UNSET}"
+echo "  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:+SET}${AWS_ACCESS_KEY_ID:-UNSET}"
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
+echo "========================================"
+
+# Check OpenClaw is installed
+echo "Checking openclaw installation..."
+if command -v openclaw &>/dev/null; then
+    echo "  OK openclaw found: $(which openclaw)"
+    echo "  Version: $(openclaw --version 2>&1 || echo 'unknown')"
+else
+    echo "  ERROR: openclaw not found in PATH"
+fi
+
+# Check OpenClaw config
+echo "Checking openclaw config..."
+if [ -f "/root/.openclaw/openclaw.json" ]; then
+    echo "  OK /root/.openclaw/openclaw.json exists ($(wc -c < /root/.openclaw/openclaw.json) bytes)"
+    # Validate JSON
+    if node -e "JSON.parse(require('fs').readFileSync('/root/.openclaw/openclaw.json','utf8'))" 2>/dev/null; then
+        echo "  OK JSON is valid"
+    else
+        echo "  ERROR: JSON parse failed"
+        cat /root/.openclaw/openclaw.json
+    fi
+else
+    echo "  ERROR: /root/.openclaw/openclaw.json not found"
+    ls -la /root/.openclaw/ 2>/dev/null || echo "  /root/.openclaw/ does not exist"
+fi
 
 # ---------------------------------------------------------------------------
 # R2 FUSE mounts — backed by Cloudflare R2 via tigrisfs (S3-compatible)
 # ---------------------------------------------------------------------------
 if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
     R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+    echo "Setting up R2 FUSE mounts (endpoint: ${R2_ENDPOINT})..."
 
     # Mount skills (read-only)
     mkdir -p /root/skills
@@ -43,7 +85,7 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
 
     # Mount OpenClaw workspace (read-write) — persona + memory persistence
     mkdir -p /root/.openclaw/workspace
-    tigrisfs --endpoint "$R2_ENDPOINT" --prefix workspace/ -f moltworker-storage /root/.openclaw/workspace &
+    tigrisfs --endpoint "$R2_ENDPOINT" --prefix workspace/ -f moltworker-workspace /root/.openclaw/workspace &
     WORKSPACE_PID=$!
 
     sleep 3  # Empirical delay for tigrisfs FUSE init; verification below checks results
@@ -53,6 +95,8 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
         pid=${!pid_var}
         if ! kill -0 "$pid" 2>/dev/null; then
             echo "  ERROR tigrisfs process ${pid_var} (PID ${pid}) exited prematurely" >&2
+        else
+            echo "  OK tigrisfs ${pid_var} (PID ${pid}) running"
         fi
     done
 
@@ -60,6 +104,7 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
     for mnt in /root/skills /root/.sessions /root/.openclaw/workspace; do
         if mountpoint -q "$mnt" 2>/dev/null; then
             echo "  OK Mounted: $mnt"
+            echo "  Files: $(ls "$mnt" 2>/dev/null | head -5 | tr '\n' ' ')"
         else
             echo "  ERROR Mount failed: $mnt" >&2
         fi
@@ -69,17 +114,23 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
     if ! mountpoint -q /root/.sessions 2>/dev/null; then
         echo "FATAL: R2 sessions mount failed — container cannot read/write session data" >&2
         mkdir -p "/root/.sessions/sessions/${SESSION_ID:-unknown}/current"
-        echo "ERROR: R2 FUSE mount failed for /root/.sessions" > "/root/.sessions/sessions/${SESSION_ID:-unknown}/current/response.md" 2>/dev/null || true
+        echo "ERROR: R2 FUSE mount failed for /root/.sessions. Debug log: $(cat $DEBUG_LOG)" > "/root/.sessions/sessions/${SESSION_ID:-unknown}/current/response.md" 2>/dev/null || true
         sleep infinity
     fi
 else
     echo "  SKIP R2 FUSE mounts (CF_ACCOUNT_ID or AWS_ACCESS_KEY_ID not set)"
+    echo "  Container will operate without R2 access"
 fi
 
 # Session-scoped paths — R2 key maps to container path via mount at /root/.sessions
 SESSION_DIR="/root/.sessions/sessions/${SESSION_ID:-unknown}/current"
 PROMPT_FILE="${SESSION_DIR}/prompt.md"
 RESPONSE_FILE="${SESSION_DIR}/response.md"
+
+echo "Session paths:"
+echo "  SESSION_DIR:   ${SESSION_DIR}"
+echo "  PROMPT_FILE:   ${PROMPT_FILE}"
+echo "  RESPONSE_FILE: ${RESPONSE_FILE}"
 
 # Validate required env vars for OpenClaw-driven modes
 MISSING=""
@@ -93,18 +144,48 @@ if [ -n "$MISSING" ]; then
     echo "FATAL: Missing required env vars:${MISSING}" >&2
     mkdir -p "${SESSION_DIR}"
     echo "ERROR: Container misconfigured — missing env vars:${MISSING}" > "$RESPONSE_FILE"
+    # Also write debug log
+    echo "" >> "$RESPONSE_FILE"
+    echo "--- Debug Log ---" >> "$RESPONSE_FILE"
+    cat "$DEBUG_LOG" >> "$RESPONSE_FILE" 2>/dev/null || true
     sleep infinity
+fi
+
+# Check if prompt file exists
+echo "Checking for prompt file..."
+if [ -d "$SESSION_DIR" ]; then
+    echo "  Session dir exists. Contents: $(ls -la "$SESSION_DIR" 2>/dev/null)"
+else
+    echo "  Session dir does not exist: ${SESSION_DIR}"
+    echo "  Checking parent: $(ls -la "$(dirname "$SESSION_DIR")" 2>/dev/null || echo 'parent not found')"
 fi
 
 # Mode 1: Prompt file exists — run non-interactive briefing
 if [ -f "$PROMPT_FILE" ]; then
-    echo "Found prompt at ${PROMPT_FILE} — running OpenClaw briefing..."
-    if ! openclaw --print --prompt-file "$PROMPT_FILE" > "$RESPONSE_FILE" 2>&1; then
+    echo "Found prompt at ${PROMPT_FILE}"
+    echo "  Content: $(cat "$PROMPT_FILE" | head -5)"
+    echo "Running OpenClaw briefing..."
+    echo "  Command: openclaw --print --prompt-file \"$PROMPT_FILE\""
+    echo "  OPENCLAW_LOG_LEVEL: ${OPENCLAW_LOG_LEVEL:-info}"
+
+    # Run openclaw with verbose logging
+    export OPENCLAW_LOG_LEVEL="${OPENCLAW_LOG_LEVEL:-debug}"
+
+    if openclaw --print --prompt-file "$PROMPT_FILE" > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
+        echo "Briefing complete — response written to ${RESPONSE_FILE}"
+        echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
+    else
         exit_code=$?
-        echo "OpenClaw exited with code ${exit_code}"
-        echo "ERROR: OpenClaw failed (exit code ${exit_code})" >> "$RESPONSE_FILE"
+        echo "OpenClaw exited with code ${exit_code}" >&2
+        echo "" >> "$RESPONSE_FILE"
+        echo "--- OpenClaw failed (exit code ${exit_code}) ---" >> "$RESPONSE_FILE"
+        echo "" >> "$RESPONSE_FILE"
+        echo "--- stderr ---" >> "$RESPONSE_FILE"
+        cat "${SESSION_DIR}/stderr.log" >> "$RESPONSE_FILE" 2>/dev/null || true
+        echo "" >> "$RESPONSE_FILE"
+        echo "--- Debug Log ---" >> "$RESPONSE_FILE"
+        cat "$DEBUG_LOG" >> "$RESPONSE_FILE" 2>/dev/null || true
     fi
-    echo "Briefing complete — response written to ${RESPONSE_FILE}"
     sleep infinity
 fi
 
@@ -117,4 +198,14 @@ fi
 # Mode 3: Fallback — Worker-driven mode
 echo "No prompt file found, not in gateway mode."
 echo "Container ready — waiting for Worker commands..."
+
+# Write debug info to response so Worker can see what happened
+mkdir -p "${SESSION_DIR}"
+{
+    echo "Container started but no prompt file found."
+    echo ""
+    echo "--- Debug Log ---"
+    cat "$DEBUG_LOG" 2>/dev/null || true
+} > "$RESPONSE_FILE"
+
 sleep infinity
