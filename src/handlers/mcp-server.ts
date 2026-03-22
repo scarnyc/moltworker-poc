@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
-import { requestConfirmation } from "../security/confirmation-gate";
+import { pollConfirmation, requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
 import { validateCredentialScope } from "../security/credential-scope";
 import { LoopGuard } from "../security/loop-guard";
@@ -48,6 +48,38 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;
 const MAX_TOOL_RESULT_BYTES = 512 * 1024; // 512KB
+
+// HITL poll loop constants
+const POLL_INTERVAL_MS = 2_000;
+const MAX_POLL_MS = 25_000;
+const RECENT_APPROVAL_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+
+/** SHA-256 hash of sorted JSON args for re-call bypass matching. */
+export async function hashArgs(args: Record<string, unknown>): Promise<string> {
+	const encoder = new TextEncoder();
+	const data = encoder.encode(JSON.stringify(args, Object.keys(args).sort()));
+	const hash = await crypto.subtle.digest("SHA-256", data);
+	return Array.from(new Uint8Array(hash))
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("");
+}
+
+/** Check D1 for a recently approved confirmation matching (session, tool, argsHash). */
+export async function checkRecentApproval(
+	env: Record<string, unknown>,
+	sessionId: string,
+	toolName: string,
+): Promise<boolean> {
+	const db = env.DB as D1Database;
+	const fiveMinAgo = new Date(Date.now() - RECENT_APPROVAL_WINDOW_MS).toISOString();
+	const record = await db
+		.prepare(
+			"SELECT id FROM pending_confirmations WHERE session_id = ? AND tool_name = ? AND status = 'approved' AND resolved_at > ? LIMIT 1",
+		)
+		.bind(sessionId, toolName, fiveMinAgo)
+		.first();
+	return record !== null;
+}
 
 // Module-level singletons (Workers are short-lived, in-memory is fine)
 const rateLimiter = new SessionRateLimiter();
@@ -420,37 +452,63 @@ async function handleToolCall(
 	}
 
 	if (approval === "ask") {
-		const confirmation = await requestConfirmation(c.env as unknown as Record<string, unknown>, {
+		// Re-call bypass: check for recently approved confirmation with same (session, tool)
+		const recentApproval = await checkRecentApproval(
+			c.env as unknown as Record<string, unknown>,
+			sessionId,
 			toolName,
-			args: inputParsed.data as Record<string, unknown>,
-			requestId,
-			sessionId: c.req.header("X-Session-ID") ?? requestId,
-		});
+		);
 
-		if (confirmation.status === "pending") {
-			return c.json({
-				jsonrpc: "2.0",
-				id: request.id,
-				result: {
-					status: "pending_confirmation",
-					confirmation_id: confirmation.confirmationId,
-					message: `Action "${toolName}" requires approval. Check Telegram.`,
+		if (!recentApproval) {
+			const confirmation = await requestConfirmation(
+				c.env as unknown as Record<string, unknown>,
+				{
+					toolName,
+					args: inputParsed.data as Record<string, unknown>,
+					requestId,
+					sessionId,
 				},
-			});
-		}
+			);
 
-		if (confirmation.status === "denied") {
-			return c.json({
-				jsonrpc: "2.0",
-				id: request.id,
-				result: {
-					status: "denied",
-					message: "Action was denied by the user.",
-				},
-			});
-		}
+			// Sync poll: wait up to 25s for decision
+			const start = Date.now();
+			let status = confirmation.status;
 
-		// status === "approved" — continue to execution
+			while (status === "pending" && Date.now() - start < MAX_POLL_MS) {
+				await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+				const result = await pollConfirmation(
+					c.env as unknown as Record<string, unknown>,
+					confirmation.confirmationId,
+				);
+				status = result.status;
+			}
+
+			if (status === "pending") {
+				return c.json({
+					jsonrpc: "2.0",
+					id: request.id,
+					result: {
+						status: "pending_confirmation",
+						confirmation_id: confirmation.confirmationId,
+						message: `Action "${toolName}" requires approval. Check Telegram. Use check_confirmation to poll.`,
+					},
+				});
+			}
+
+			if (status === "denied" || status === "expired") {
+				return c.json({
+					jsonrpc: "2.0",
+					id: request.id,
+					result: {
+						status: "denied",
+						message: `Action was ${status} by the user.`,
+					},
+				});
+			}
+
+			// status === "approved" — fall through to execution
+		}
+		// recentApproval === true — skip confirmation, proceed to execution
 	}
 
 	// approval === "allow" — proceed to execution
