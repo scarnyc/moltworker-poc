@@ -10,33 +10,49 @@
 - [x] v0 State Machine diagram & quick start guide (Wave 7 — docs/state-machine-v0.md + docs/QUICKSTART.md)
 
 ## v.1
-- [ ] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
-- [ ] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
-- [ ] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
+- [x] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
+- [x] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
+- [x] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
 
-## v.2
-- [ ] Adapt all anthropic skills currently being used in CC for OC
-- [ ] Claude Code integrations and heartbeats for coding tasks via notes
-- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md`
-- [ ] onboard OC and set preferences + config + reasoning + hooks etc.
+## v.2  (Deploy)
+- [ ] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
 - [ ] Create guide to make it more intuitive and user friendly
-- [ ] Create state machine diagram
-- [ ] Pen test, JWT, OWASP Top 10
+- [ ] Clean up & rotate API keys - set for Anthropic + Gemini
+- [ ] Vectorize index not initialized (semantic memory is dead code)                        
+- [ ] Telegram confirmation flow is receive-only (no HITL)
 
 ## v.3
-- [ ] Wire new job hunter agent, using job-hunter for inspiration; but make sure it's able to adapt and reflect (to avoid issues we experienced with CC's job-hunter) expand to messaging and referrals on LinkedIn, and using the Indeed MCP and greenhouse job search
+- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc.
+- [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
+- [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
+- [ ] Reduce command channel attack vectors (ie. email is not a command channel only gateway command channels)
+- [ ] Implement guardrails
+- [ ] Create state machine diagram
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
+
+## v.4 (Deploy)
+- [ ] Adapt all anthropic skills currently being used in CC for OC
+- [ ] Research and apply intelligent reasoning optimization across all model providers
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes                                                               
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
+
+## v.5
 - [ ] SSH into claude code via android app (set up remote access)
 - [ ] Write-action HITL via ag-ui — replace TUI confirmation with rich ag-ui frontend
-- [ ] In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ 
+- [ ] In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ | OpenClaw has native OTel export via the diagnostics-otel plugin — this maps directly to CF's AI Gateway OTel integration (v.5 backlog item). For v.2, JSONL file logging with redaction covers observability. The gateway lock uses OS-level TCP binding (no stale lock files) — perfect for CF containers where one container = one instance.
 - [ ] Promptfoo for evals and red teaming (pen testing, adversarial attacks): https://github.com/promptfoo/promptfoo
 - [ ] Decide if Posthog is still needed for app analytics or whether we should use CF: https://posthog.com/
-- [ ] Rename resources from moltworker -> achilles: Important: Use a custom domain that's already owned to enable cloudflare WAF as described in detail here: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/WAF & Custom Domains.md` | Changing name in wrangler.toml creates a new worker on deploy. Secrets must be re-set, Telegram webhook re-pointed, and the old worker deleted | In CF dashboard (or via API): create AI Gateway named achilles | The D1 database (`moltworker-db`) and R2 buckets (`moltworker-storage`, etc.) also have 'moltworker' in their names. These can't be renamed without recreating + migrating data
+- [ ] Rename resources from moltworker -> achilles: Important: Use a custom domain that's already owned to enable cloudflare WAF as described in detail here:`/Users/wills_mac_mini/Will's Vault/Moltworkers CF/WAF & Custom Domains.md` | Changing name in wrangler.toml creates a new worker on deploy. Secrets must be re-set, Telegram webhook re-pointed, and the old worker deleted | In CF dashboard (or via API): create AI Gateway named achilles | The D1 database (`moltworker-db`) and R2 buckets (`moltworker-storage`, etc.) also have 'moltworker' in their names. These can't be renamed without recreating + migrating data
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
+
+## v.6 (Deploy)
+- [ ] Wire new job hunter agent, using job-hunter for inspiration; but make sure it's able to adapt and reflect (to avoid issues we experienced with CC's job-hunter) expand to messaging and referrals on LinkedIn, and using the Indeed MCP and greenhouse job search
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] Add Google Model Armor
 - [ ] JIRA setup for briefing
-- [ ] Pen test, JWT, OWASP Top 10
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
-## v.4
+## v.7
 - [ ] A2A for multi-agent orchestration
 - [ ] Evaluate Plano Arch-router for LLM-based model orchestration: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Plano Model Orchestration.md`
 - [ ] Wire new social media agent starting with LinkedIn and Substack
@@ -45,9 +61,9 @@
 - [ ] Wire new Financial agent for expense management, budgeting and retirement planning using retirement planner for inspiration
 - [ ] UCP integration — unified commerce protocol with x402 & Stripe MCP tools for shopping
 - [ ] Browserbase, Stagehand and Actionbook for Web Browsing
-- [ ] Pen test, JWT, OWASP Top 10
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
-## v.5
+## v.8 (Deploy)
 - [ ] Build support for Claude API, Langchain, Pydantic, and Responses API
 - [ ] Build for CF workers support
 - [ ] Build for OSS (HF), deepseek, qwen and kimi as the top models
@@ -56,4 +72,4 @@
 - [ ] Build rampart-style LLM-based classification via workers: https://github.com/peg/rampart | Pattern matching handles 95%+ of decisions instantly. The optional rampart-verify sidecar adds LLM-based classification for ambiguous commands. All decisions go to a hash-chained audit trail.
 - [ ] Enable DLP in CF (requires upgrade of zero trust account)
 - [ ] Explore SSH into mac mini for desktop tasks
-- [ ] Pen test, JWT, OWASP Top 10
+- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { anthropicTransformer } from "../../src/routing/transformers/anthropic";
 import type { OpenAIRequestBody } from "../../src/routing/transformers/types";
 import type { Env } from "../../src/types";
@@ -492,6 +492,50 @@ describe("Anthropic Transformer", () => {
 
 			const result = anthropicTransformer.normalizeResponse(resp);
 			expect(result.choices[0].message.content).toBeNull();
+		});
+
+		it("silently strips thinking blocks without logging", () => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const resp = {
+				id: "msg_1",
+				type: "message",
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "Let me think..." },
+					{ type: "text", text: "Answer" },
+				],
+				model: "claude-opus-4-6",
+				stop_reason: "end_turn",
+				usage: { input_tokens: 10, output_tokens: 5 },
+			};
+
+			const result = anthropicTransformer.normalizeResponse(resp);
+			expect(result.choices[0].message.content).toBe("Answer");
+			expect(warnSpy).not.toHaveBeenCalled();
+			warnSpy.mockRestore();
+		});
+
+		it("logs a warning when encountering unexpected content block types", () => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const resp = {
+				id: "msg_1",
+				type: "message",
+				role: "assistant",
+				content: [
+					{ type: "tool_use", id: "tu_1", name: "search", input: {} },
+					{ type: "text", text: "Result" },
+				],
+				model: "claude-opus-4-6",
+				stop_reason: "end_turn",
+				usage: { input_tokens: 10, output_tokens: 5 },
+			};
+
+			const result = anthropicTransformer.normalizeResponse(resp);
+			expect(result.choices[0].message.content).toBe("Result");
+			expect(warnSpy).toHaveBeenCalledWith(
+				'Anthropic response contains unexpected content block: type="tool_use" (dropped)',
+			);
+			warnSpy.mockRestore();
 		});
 
 		it("handles null stop_reason", () => {

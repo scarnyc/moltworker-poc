@@ -38,7 +38,7 @@ interface GeminiRequestBody {
 	generationConfig?: {
 		temperature?: number;
 		maxOutputTokens?: number;
-		thinkingConfig?: { thinkingLevel: string };
+		thinkingConfig?: { thinkingLevel: GeminiThinkingLevel };
 	};
 }
 
@@ -63,10 +63,12 @@ interface GeminiResponseBody {
 
 // --- Transformer ---
 
+type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high";
+
 /**
  * Map OpenAI reasoning effort levels to Gemini thinkingLevel.
  */
-function mapReasoningEffort(effort: string): string {
+function mapReasoningEffort(effort: string): GeminiThinkingLevel {
 	switch (effort) {
 		case "none":
 		case "minimal":
@@ -175,12 +177,15 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 		if (body.max_tokens !== undefined) {
 			generationConfig.maxOutputTokens = body.max_tokens;
 		}
-		// Map reasoning.effort → Gemini thinkingConfig
-		const reasoning = body.reasoning as { effort?: string } | undefined;
-		if (reasoning?.effort) {
-			generationConfig.thinkingConfig = {
-				thinkingLevel: mapReasoningEffort(reasoning.effort),
-			};
+		// Map reasoning.effort → Gemini thinkingConfig (validate shape at trust boundary)
+		const reasoning = body.reasoning;
+		if (reasoning && typeof reasoning === "object" && !Array.isArray(reasoning)) {
+			const effort = (reasoning as Record<string, unknown>).effort;
+			if (typeof effort === "string") {
+				generationConfig.thinkingConfig = {
+					thinkingLevel: mapReasoningEffort(effort),
+				};
+			}
 		}
 
 		if (Object.keys(generationConfig).length > 0) {
