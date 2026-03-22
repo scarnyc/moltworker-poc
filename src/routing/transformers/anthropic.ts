@@ -39,13 +39,22 @@ interface AnthropicRequestBody {
 	max_tokens: number;
 	temperature?: number;
 	stream?: boolean;
+	thinking?: unknown;
+	output_config?: unknown;
+}
+
+interface AnthropicResponseContentBlock {
+	type: string;
+	text?: string;
+	thinking?: string;
+	signature?: string;
 }
 
 interface AnthropicResponseBody {
 	id: string;
 	type: "message";
 	role: "assistant";
-	content: Array<{ type: "text"; text: string }>;
+	content: AnthropicResponseContentBlock[];
 	model: string;
 	stop_reason: string | null;
 	usage: {
@@ -167,6 +176,14 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 			anthropicBody.stream = body.stream;
 		}
 
+		// Pass through adaptive thinking params (native Anthropic API fields)
+		if (body.thinking) {
+			anthropicBody.thinking = body.thinking;
+		}
+		if (body.output_config) {
+			anthropicBody.output_config = body.output_config;
+		}
+
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			"x-api-key": env.ANTHROPIC_API_KEY,
@@ -193,9 +210,12 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 		}
 		const typedResp = responseBody as AnthropicResponseBody;
 
-		// Extract text content from Anthropic content blocks
+		// Extract text content — strip thinking blocks, keep only text
 		const textContent = typedResp.content
-			.filter((block) => block.type === "text")
+			.filter(
+				(block): block is AnthropicResponseContentBlock & { text: string } =>
+					block.type === "text" && typeof block.text === "string",
+			)
 			.map((block) => block.text)
 			.join("");
 
