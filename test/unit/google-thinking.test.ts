@@ -131,6 +131,66 @@ describe("Google Gemini thinking", () => {
 			expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "medium" });
 		});
 
+		it("ignores reasoning when it is a string instead of an object", () => {
+			const result = googleTransformer.transformRequest(
+				{
+					model: "gemini-3.1-flash-lite",
+					messages: [{ role: "user", content: "test" }],
+					reasoning: "high",
+				},
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const body = JSON.parse(result.body);
+			expect(body.generationConfig?.thinkingConfig).toBeUndefined();
+		});
+
+		it("ignores reasoning when it is an array", () => {
+			const result = googleTransformer.transformRequest(
+				{
+					model: "gemini-3.1-flash-lite",
+					messages: [{ role: "user", content: "test" }],
+					reasoning: ["high"],
+				},
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const body = JSON.parse(result.body);
+			expect(body.generationConfig?.thinkingConfig).toBeUndefined();
+		});
+
+		it("ignores reasoning object when effort field is missing", () => {
+			const result = googleTransformer.transformRequest(
+				{
+					model: "gemini-3.1-flash-lite",
+					messages: [{ role: "user", content: "test" }],
+					reasoning: { something_else: true },
+				},
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const body = JSON.parse(result.body);
+			expect(body.generationConfig?.thinkingConfig).toBeUndefined();
+		});
+
+		it("ignores reasoning object when effort is a number", () => {
+			const result = googleTransformer.transformRequest(
+				{
+					model: "gemini-3.1-flash-lite",
+					messages: [{ role: "user", content: "test" }],
+					reasoning: { effort: 42 },
+				},
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const body = JSON.parse(result.body);
+			expect(body.generationConfig?.thinkingConfig).toBeUndefined();
+		});
+
 		it("omits thinkingConfig when no reasoning in request", () => {
 			const result = googleTransformer.transformRequest(
 				{

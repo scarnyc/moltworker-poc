@@ -84,7 +84,19 @@ export async function handleAguiEvents(c: Context<{ Bindings: Env }>): Promise<R
 					if (obj !== null) {
 						let event: AguiEvent;
 						try {
-							event = JSON.parse(await obj.text()) as AguiEvent;
+							const raw = JSON.parse(await obj.text());
+							if (
+								!raw ||
+								typeof raw !== "object" ||
+								typeof raw.type !== "string"
+							) {
+								console.error(
+									`[agui-events] Invalid event shape at seq ${seqNum} for run ${runId}`,
+								);
+								seqNum++;
+								continue;
+							}
+							event = raw as AguiEvent;
 						} catch {
 							console.error(`[agui-events] Malformed event JSON at seq ${seqNum} for run ${runId}`);
 							seqNum++;
