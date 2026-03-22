@@ -37,6 +37,7 @@ binding = "BROWSER"
 [[containers]]
 class_name = "OpenClawContainer"
 image = "./container/Dockerfile"
+instance_type = "basic"  # 1/4 vCPU, 1 GiB memory, 4 GB disk (lite=256MiB is too small for Node+OpenClaw+Python)
 
 [[durable_objects.bindings]]
 name = "CONTAINERS"
