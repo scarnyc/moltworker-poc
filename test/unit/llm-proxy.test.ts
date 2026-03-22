@@ -710,6 +710,80 @@ describe("LLM Proxy", () => {
 			expect(body.error).toContain("AI Gateway unreachable");
 		});
 
+		it("filters API key patterns from upstream provider error responses", async () => {
+			// Use a key long enough to match the sk-[a-zA-Z0-9]{32,} pattern
+			const fakeKey = `sk-${"a".repeat(40)}`;
+			mockFetch.mockRejectedValueOnce(
+				new Error(`Request failed: invalid API key ${fakeKey} provided for endpoint`),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(502);
+			const body = (await res.json()) as { error: string };
+			// The API key pattern should be redacted, not present in the error
+			expect(body.error).not.toContain(fakeKey);
+			expect(body.error).toContain("[REDACTED]");
+		});
+
+		it("returns 500 when both AI_GATEWAY_BASE and AI_GATEWAY_URL are undefined", async () => {
+			const noGatewayEnv = {
+				...testEnv,
+				AI_GATEWAY_BASE: undefined,
+				AI_GATEWAY_URL: undefined,
+			} as unknown as Env;
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				noGatewayEnv,
+			);
+
+			expect(res.status).toBe(500);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("no AI Gateway URL");
+		});
+
+		it("audits successful non-streaming LLM proxy calls", async () => {
+			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+			const auditDB = createMockDB();
+			(auditDB as Record<string, unknown>).batch = batchFn;
+			const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(JSON.stringify({ choices: [{ message: { content: "Hi" } }] }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				auditEnv,
+			);
+
+			expect(res.status).toBe(200);
+			// AuditLogger.logBestEffort calls db.batch()
+			expect(batchFn).toHaveBeenCalled();
+		});
+
 		it("includes provider and model in guardrails audit details", async () => {
 			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
 			const auditDB = createMockDB();

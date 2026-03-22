@@ -37,13 +37,13 @@ export async function memSearch(
 	}
 
 	// Return summarized results (content truncated for tool response)
+	// Omit file_path — agent doesn't need internal R2 key structure (LOW-2)
 	const summarized = results.map((r) => ({
 		id: r.id,
 		source: r.source,
 		title: r.title,
 		content: r.content.slice(0, 2000),
 		score: Math.round(r.score * 10000) / 10000,
-		file_path: r.file_path,
 		indexed_at: r.indexed_at,
 	}));
 

@@ -435,6 +435,12 @@ describe("Browser Tools", () => {
 		it("blocks HTTP (non-HTTPS) URLs", async () => {
 			await expect(browserNavigate({ url: "http://example.com" }, mockEnv)).rejects.toThrow();
 		});
+
+		it("blocks exfiltration domain (webhook.site)", async () => {
+			await expect(
+				browserNavigate({ url: "https://webhook.site/abc-123" }, mockEnv),
+			).rejects.toThrow(/denied/i);
+		});
 	});
 
 	// ─── Tool policy tests ────────────────────────────────────────────

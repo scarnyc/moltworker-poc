@@ -84,6 +84,23 @@ describe("Memory API", () => {
 			expect(res.status).toBe(400);
 		});
 
+		it("returns 400 for malformed JSON body", async () => {
+			const res = await app.request(
+				"/api/admin/memory/observe",
+				{
+					method: "POST",
+					headers: {
+						Authorization: "Bearer test-admin-key",
+						"Content-Type": "application/json",
+					},
+					body: "not valid json{{{",
+				},
+				env,
+			);
+
+			expect(res.status).toBe(400);
+		});
+
 		it("returns 401 without auth", async () => {
 			const res = await app.request(
 				"/api/admin/memory/observe",
