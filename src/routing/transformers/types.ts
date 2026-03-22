@@ -11,6 +11,13 @@ export interface OpenAIRequestBody {
 	temperature?: number;
 	max_tokens?: number;
 	stream?: boolean;
+	/** Anthropic extended thinking / OpenAI reasoning config */
+	thinking?: unknown;
+	/** OpenAI output configuration (structured outputs) */
+	output_config?: unknown;
+	/** Google Gemini / OpenAI reasoning effort */
+	reasoning?: { effort?: string };
+	/** Catch-all for other provider-specific extensions */
 	[key: string]: unknown;
 }
 

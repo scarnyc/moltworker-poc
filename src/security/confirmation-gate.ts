@@ -9,8 +9,11 @@ export interface ConfirmationRequest {
 	sessionId: string;
 }
 
+/** Shared confirmation status type — single source of truth. */
+export type ConfirmationStatus = "pending" | "approved" | "denied" | "expired";
+
 export interface ConfirmationResult {
-	status: "pending" | "approved" | "denied" | "timeout" | "expired";
+	status: ConfirmationStatus;
 	confirmationId: string;
 }
 
@@ -122,7 +125,7 @@ export async function requestConfirmation(
 export async function pollConfirmation(
 	env: Record<string, unknown>,
 	confirmationId: string,
-): Promise<{ status: "pending" | "approved" | "denied" | "expired" }> {
+): Promise<{ status: ConfirmationStatus }> {
 	const db = env.DB as D1Database;
 	const record = await db
 		.prepare("SELECT status, created_at FROM pending_confirmations WHERE id = ?")
