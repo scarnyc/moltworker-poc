@@ -24,9 +24,10 @@ vi.mock("../../src/security/confirmation-gate", () => ({
 import { pollConfirmation, requestConfirmation } from "../../src/security/confirmation-gate";
 import { filterCredentials } from "../../src/security/credential-filter";
 
-// Mock D1 DB — supports both .run() (audit log) and .first() (checkRecentApproval)
+// Mock D1 DB — supports .run() (audit log), .first() and .all() (checkRecentApproval)
 const mockDbRun = vi.fn().mockResolvedValue({});
 const mockDbFirst = vi.fn().mockResolvedValue(null); // No recent approval by default
+const mockDbAll = vi.fn().mockResolvedValue({ results: [] }); // No recent approvals by default
 // Use a plain object for bind results to avoid vi.fn() being cleared by clearAllMocks
 const mockDbPrepare = vi.fn();
 
@@ -154,6 +155,7 @@ describe("MCP Server Handler", () => {
 		dangerousHandler.mockResolvedValue({ content: "should not execute" });
 		mockDbRun.mockResolvedValue({});
 		mockDbFirst.mockResolvedValue(null);
+		mockDbAll.mockResolvedValue({ results: [] });
 		mockDbPrepare.mockImplementation((sql: string) => ({
 			bind: (..._args: unknown[]) => ({
 				run: mockDbRun,
@@ -163,6 +165,7 @@ describe("MCP Server Handler", () => {
 							created_at: new Date().toISOString(),
 						})
 					: mockDbFirst,
+				all: mockDbAll,
 			}),
 		}));
 		mockAuditLogger.log.mockResolvedValue(undefined);
@@ -260,7 +263,7 @@ describe("MCP Server Handler", () => {
 			.fn()
 			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
 
-		// Start the request (it will enter the 25s poll loop)
+		// Start the request (it will enter the 15s poll loop)
 		const resPromise = app.request(
 			mcpRequest("tools/call", {
 				name: "send_email",
@@ -270,8 +273,8 @@ describe("MCP Server Handler", () => {
 			testEnv,
 		);
 
-		// Advance timers past the 25s poll window
-		for (let i = 0; i < 15; i++) {
+		// Advance timers past the 15s poll window
+		for (let i = 0; i < 10; i++) {
 			await vi.advanceTimersByTimeAsync(2_000);
 		}
 
@@ -287,6 +290,137 @@ describe("MCP Server Handler", () => {
 		expect(result.confirmation_id).toBeTruthy();
 		// Tool handler must NOT have been called
 		expect(sendEmailHandler).not.toHaveBeenCalled();
+	});
+
+	it("executes tool when approved within poll window", async () => {
+		vi.useFakeTimers();
+		const app = createTestApp();
+
+		// Mock fetch for Telegram sendMessage (requestConfirmation calls fetch)
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 2 } })));
+
+		// D1 mock: pollConfirmation SELECT returns "pending" first call, then "approved"
+		let pollQueryCount = 0;
+		mockDbPrepare.mockImplementation((sql: string) => ({
+			bind: (..._args: unknown[]) => ({
+				run: mockDbRun,
+				first: sql.includes("SELECT status, created_at FROM pending_confirmations")
+					? vi.fn().mockImplementation(async () => {
+							pollQueryCount++;
+							return {
+								status: pollQueryCount <= 1 ? "pending" : "approved",
+								created_at: new Date().toISOString(),
+							};
+						})
+					: mockDbFirst,
+				all: mockDbAll,
+			}),
+		}));
+
+		const resPromise = app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		// Advance past 2 poll intervals (2s each)
+		await vi.advanceTimersByTimeAsync(2_000);
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		const res = await resPromise;
+
+		globalThis.fetch = originalFetch;
+		vi.useRealTimers();
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as Record<string, unknown>;
+		// Should have the tool result, not pending_confirmation
+		expect(result).toMatchObject({ content: "email sent" });
+		expect(sendEmailHandler).toHaveBeenCalled();
+	});
+
+	it("returns denied when user denies during poll window", async () => {
+		vi.useFakeTimers();
+		const app = createTestApp();
+
+		// Mock fetch for Telegram sendMessage (requestConfirmation calls fetch)
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 3 } })));
+
+		// D1 mock: pollConfirmation SELECT returns "denied" immediately
+		mockDbPrepare.mockImplementation((sql: string) => ({
+			bind: (..._args: unknown[]) => ({
+				run: mockDbRun,
+				first: sql.includes("SELECT status, created_at FROM pending_confirmations")
+					? vi.fn().mockResolvedValue({
+							status: "denied",
+							created_at: new Date().toISOString(),
+						})
+					: mockDbFirst,
+				all: mockDbAll,
+			}),
+		}));
+
+		const resPromise = app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		// Advance past one poll interval
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		const res = await resPromise;
+
+		globalThis.fetch = originalFetch;
+		vi.useRealTimers();
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as Record<string, unknown>;
+		expect(result.status).toBe("denied");
+		expect(sendEmailHandler).not.toHaveBeenCalled();
+	});
+
+	it("bypasses confirmation when recent approval exists", async () => {
+		const app = createTestApp();
+
+		// Mock the DB to return a matching recent approval for checkRecentApproval's .all() query
+		// The function queries: SELECT tool_args FROM pending_confirmations WHERE session_id = ? AND tool_name = ? AND status = 'approved' ...
+		// Then hashes the stored args and compares to the current args hash
+		const storedArgs = { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." };
+		mockDbAll.mockResolvedValue({
+			results: [{ tool_args: JSON.stringify(storedArgs) }],
+		});
+
+		const res = await app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: storedArgs,
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as Record<string, unknown>;
+		// Tool should execute directly without requesting confirmation
+		expect(result).toMatchObject({ content: "email sent" });
+		expect(requestConfirmation).not.toHaveBeenCalled();
+		expect(sendEmailHandler).toHaveBeenCalled();
 	});
 
 	it("executes non-sensitive tools without HITL gate", async () => {

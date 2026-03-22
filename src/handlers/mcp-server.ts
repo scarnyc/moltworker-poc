@@ -51,34 +51,62 @@ const MAX_TOOL_RESULT_BYTES = 512 * 1024; // 512KB
 
 // HITL poll loop constants
 const POLL_INTERVAL_MS = 2_000;
-const MAX_POLL_MS = 25_000;
+const MAX_POLL_MS = 15_000;
 const RECENT_APPROVAL_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
-/** SHA-256 hash of sorted JSON args for re-call bypass matching. */
+/** Recursively sort all object keys so JSON.stringify is deterministic. */
+function deepSortKeys(value: unknown): unknown {
+	if (value === null || typeof value !== "object") return value;
+	if (Array.isArray(value)) return value.map(deepSortKeys);
+	const sorted: Record<string, unknown> = {};
+	for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+		sorted[key] = deepSortKeys((value as Record<string, unknown>)[key]);
+	}
+	return sorted;
+}
+
+/** SHA-256 hash of recursively sorted JSON args for re-call bypass matching. */
 export async function hashArgs(args: Record<string, unknown>): Promise<string> {
 	const encoder = new TextEncoder();
-	const data = encoder.encode(JSON.stringify(args, Object.keys(args).sort()));
+	const data = encoder.encode(JSON.stringify(deepSortKeys(args)));
 	const hash = await crypto.subtle.digest("SHA-256", data);
 	return Array.from(new Uint8Array(hash))
 		.map((b) => b.toString(16).padStart(2, "0"))
 		.join("");
 }
 
-/** Check D1 for a recently approved confirmation matching (session, tool, argsHash). */
+/**
+ * Check D1 for a recently approved confirmation matching (session, tool, args).
+ * Queries by (session_id, tool_name) then client-side compares args hash.
+ * Returns false on D1 errors (graceful degradation — falls through to normal HITL).
+ */
 export async function checkRecentApproval(
 	env: Record<string, unknown>,
 	sessionId: string,
 	toolName: string,
+	currentArgsHash: string,
 ): Promise<boolean> {
 	const db = env.DB as D1Database;
 	const fiveMinAgo = new Date(Date.now() - RECENT_APPROVAL_WINDOW_MS).toISOString();
-	const record = await db
+	const records = await db
 		.prepare(
-			"SELECT id FROM pending_confirmations WHERE session_id = ? AND tool_name = ? AND status = 'approved' AND resolved_at > ? LIMIT 1",
+			"SELECT tool_args FROM pending_confirmations WHERE session_id = ? AND tool_name = ? AND status = 'approved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 10",
 		)
 		.bind(sessionId, toolName, fiveMinAgo)
-		.first();
-	return record !== null;
+		.all<{ tool_args: string }>();
+
+	if (!records.results || records.results.length === 0) return false;
+
+	for (const row of records.results) {
+		try {
+			const storedArgs = JSON.parse(row.tool_args) as Record<string, unknown>;
+			const storedHash = await hashArgs(storedArgs);
+			if (storedHash === currentArgsHash) return true;
+		} catch {
+			// Skip rows with malformed tool_args JSON
+		}
+	}
+	return false;
 }
 
 // Module-level singletons (Workers are short-lived, in-memory is fine)
@@ -452,35 +480,77 @@ async function handleToolCall(
 	}
 
 	if (approval === "ask") {
-		// Re-call bypass: check for recently approved confirmation with same (session, tool)
-		const recentApproval = await checkRecentApproval(
-			c.env as unknown as Record<string, unknown>,
-			sessionId,
-			toolName,
-		);
+		// Re-call bypass: check for recently approved confirmation with same (session, tool, args)
+		const currentArgsHash = await hashArgs((inputParsed.data ?? {}) as Record<string, unknown>);
+		let recentApproval = false;
+		try {
+			recentApproval = await checkRecentApproval(
+				c.env as unknown as Record<string, unknown>,
+				sessionId,
+				toolName,
+				currentArgsHash,
+			);
+		} catch (approvalErr) {
+			console.error(
+				`[${requestId}] HITL: checkRecentApproval failed for tool="${toolName}" — falling through to confirmation`,
+				approvalErr instanceof Error ? approvalErr.message : approvalErr,
+			);
+			// Degrade gracefully: treat as no recent approval, proceed to HITL flow
+		}
 
 		if (!recentApproval) {
-			const confirmation = await requestConfirmation(c.env as unknown as Record<string, unknown>, {
-				toolName,
-				args: inputParsed.data as Record<string, unknown>,
-				requestId,
-				sessionId,
-			});
+			// Request HITL confirmation via Telegram
+			let confirmation: Awaited<ReturnType<typeof requestConfirmation>>;
+			try {
+				confirmation = await requestConfirmation(c.env as unknown as Record<string, unknown>, {
+					toolName,
+					args: inputParsed.data as Record<string, unknown>,
+					requestId,
+					sessionId,
+				});
+			} catch (confirmErr) {
+				console.error(
+					`[${requestId}] HITL: requestConfirmation failed for tool="${toolName}"`,
+					confirmErr instanceof Error ? confirmErr.message : confirmErr,
+				);
+				return c.json(
+					{
+						jsonrpc: "2.0",
+						id: request.id,
+						error: {
+							code: -32000,
+							message: "Confirmation system unavailable — please retry later",
+						},
+					},
+					503,
+				);
+			}
 
-			// Sync poll: wait up to 25s for decision
+			// Sync poll: wait up to MAX_POLL_MS for decision
 			const start = Date.now();
 			let status = confirmation.status;
 
 			while (status === "pending" && Date.now() - start < MAX_POLL_MS) {
 				await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-				const result = await pollConfirmation(
-					c.env as unknown as Record<string, unknown>,
-					confirmation.confirmationId,
-				);
-				status = result.status;
+				try {
+					const result = await pollConfirmation(
+						c.env as unknown as Record<string, unknown>,
+						confirmation.confirmationId,
+					);
+					status = result.status;
+				} catch (pollErr) {
+					console.error(
+						`[${requestId}] HITL: pollConfirmation failed for confirmation="${confirmation.confirmationId}"`,
+						pollErr instanceof Error ? pollErr.message : pollErr,
+					);
+					break; // Fall through to return pending_confirmation
+				}
 			}
 
 			if (status === "pending") {
+				console.warn(
+					`[${requestId}] HITL: poll loop timed out for tool="${toolName}" confirmation="${confirmation.confirmationId}" after ${Date.now() - start}ms`,
+				);
 				return c.json({
 					jsonrpc: "2.0",
 					id: request.id,
