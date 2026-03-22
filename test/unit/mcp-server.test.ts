@@ -16,18 +16,19 @@ vi.mock("../../src/security/confirmation-gate", () => ({
 		status: "pending",
 		confirmationId: "conf-test-001",
 	}),
+	pollConfirmation: vi.fn().mockResolvedValue({
+		status: "pending",
+	}),
 }));
 
-import { requestConfirmation } from "../../src/security/confirmation-gate";
+import { pollConfirmation, requestConfirmation } from "../../src/security/confirmation-gate";
 import { filterCredentials } from "../../src/security/credential-filter";
 
-// Mock D1 DB
+// Mock D1 DB — supports both .run() (audit log) and .first() (checkRecentApproval)
 const mockDbRun = vi.fn().mockResolvedValue({});
-const mockDbPrepare = vi.fn().mockReturnValue({
-	bind: vi.fn().mockReturnValue({
-		run: mockDbRun,
-	}),
-});
+const mockDbFirst = vi.fn().mockResolvedValue(null); // No recent approval by default
+// Use a plain object for bind results to avoid vi.fn() being cleared by clearAllMocks
+const mockDbPrepare = vi.fn();
 
 const testEnv = {
 	SANDBOX_AUTH_TOKEN: "valid-sandbox-token",
@@ -106,6 +107,7 @@ function mcpRequest(
 describe("MCP Server Handler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+
 		// Reset and re-populate registry before each test
 		TOOL_REGISTRY.clear();
 
@@ -142,15 +144,22 @@ describe("MCP Server Handler", () => {
 			status: "pending",
 			confirmationId: "conf-test-001",
 		});
+		(pollConfirmation as ReturnType<typeof vi.fn>).mockResolvedValue({
+			status: "pending",
+		});
 		echoHandler.mockImplementation(async (args: unknown) => ({
 			content: `echo: ${(args as { message: string }).message}`,
 		}));
 		sendEmailHandler.mockResolvedValue({ content: "email sent" });
 		dangerousHandler.mockResolvedValue({ content: "should not execute" });
 		mockDbRun.mockResolvedValue({});
-		mockDbPrepare.mockReturnValue({
-			bind: vi.fn().mockReturnValue({ run: mockDbRun }),
-		});
+		mockDbFirst.mockResolvedValue(null);
+		mockDbPrepare.mockImplementation(() => ({
+			bind: (..._args: unknown[]) => ({
+				run: mockDbRun,
+				first: mockDbFirst,
+			}),
+		}));
 		mockAuditLogger.log.mockResolvedValue(undefined);
 	});
 
@@ -237,6 +246,7 @@ describe("MCP Server Handler", () => {
 	});
 
 	it("gates sensitive tools behind HITL confirmation (Invariant #3)", async () => {
+		vi.useFakeTimers();
 		const app = createTestApp();
 
 		// Mock fetch for Telegram sendMessage call from confirmation gate
@@ -245,7 +255,8 @@ describe("MCP Server Handler", () => {
 			.fn()
 			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
 
-		const res = await app.request(
+		// Start the request (it will enter the 25s poll loop)
+		const resPromise = app.request(
 			mcpRequest("tools/call", {
 				name: "send_email",
 				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
@@ -254,7 +265,19 @@ describe("MCP Server Handler", () => {
 			testEnv,
 		);
 
+		// Advance timers past the 25s poll window
+		for (let i = 0; i < 15; i++) {
+			await vi.advanceTimersByTimeAsync(2_000);
+		}
+
+		const res = await resPromise;
+
 		globalThis.fetch = originalFetch;
+		vi.useRealTimers();
+
+		console.log("HITL mockDbPrepare calls:", mockDbPrepare.mock.calls.length);
+		const debugBody = await res.clone().text();
+		console.log("HITL test response:", res.status, debugBody);
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
