@@ -67,12 +67,16 @@ export type DelegationEnv = Pick<
 	| "TELEGRAM_CHAT_ID"
 	| "SANDBOX_AUTH_TOKEN"
 	| "WORKER_URL"
+	| "CF_ACCOUNT_ID"
 > & {
 	ENVIRONMENT?: string;
 	// Google OAuth — all-or-nothing group for read-only token refresh
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
 	GOOGLE_REFRESH_TOKEN_READONLY?: string;
+	// R2 FUSE mount credentials (S3-compatible, for container filesystem)
+	R2_ACCESS_KEY_ID?: string;
+	R2_SECRET_ACCESS_KEY?: string;
 };
 
 /**
@@ -241,6 +245,9 @@ export async function handleTelegramDelegation(
 			R2_SESSIONS: env.R2_SESSIONS,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			WORKER_URL: env.WORKER_URL,
+			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
+			R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 		};
 
 		container = await deps.createContainer(containerEnv, {
