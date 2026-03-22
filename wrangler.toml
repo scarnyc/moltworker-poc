@@ -31,6 +31,9 @@ bucket_name = "moltworker-workspace"
 binding = "KV"
 id = "dc9af6bee7c84fda826552fe37c75235"
 
+[browser]
+binding = "BROWSER"
+
 [[containers]]
 class_name = "OpenClawContainer"
 image = "./container/Dockerfile"

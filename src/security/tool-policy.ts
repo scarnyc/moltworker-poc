@@ -66,6 +66,85 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	create_task: { approvalMode: "ask", owaspCategory: "data-write" },
 	update_task: { approvalMode: "ask", owaspCategory: "data-write" },
 	delete_task: { approvalMode: "deny", owaspCategory: "data-write-destructive" },
+
+	// Browser — SSRF conditional rules on all URL-accepting tools
+	browser_navigate: {
+		approvalMode: "allow",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_snapshot: {
+		approvalMode: "allow",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_click: {
+		approvalMode: "allow",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_fill: {
+		approvalMode: "allow",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_select: {
+		approvalMode: "allow",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_screenshot: {
+		approvalMode: "ask",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+	browser_evaluate: {
+		approvalMode: "ask",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "url", pattern: "^https?://localhost", action: "deny" },
+			{ field: "url", pattern: "^https?://127\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://10\\.", action: "deny" },
+			{ field: "url", pattern: "^https?://192\\.168\\.", action: "deny" },
+			{ field: "url", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
 };
 
 /**
