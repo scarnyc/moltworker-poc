@@ -110,6 +110,11 @@ describe("Provider Config", () => {
 			expect(result?.name).toBe("openai");
 		});
 
+		it("maps chatgpt-4o to openai", () => {
+			const result = resolveProvider("chatgpt-4o");
+			expect(result?.name).toBe("openai");
+		});
+
 		it("returns undefined for unknown models", () => {
 			const result = resolveProvider("llama-3-70b");
 			expect(result).toBeUndefined();

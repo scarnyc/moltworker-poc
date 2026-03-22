@@ -332,6 +332,31 @@ describe("Google (Gemini) Transformer", () => {
 			const result = googleTransformer.normalizeResponse(resp);
 			expect(result.choices[0].message.content).toBeNull();
 		});
+
+		it("handles empty candidates array gracefully", () => {
+			const resp = {
+				candidates: [],
+				usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 0, totalTokenCount: 5 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+			// With no candidates, firstCandidate is undefined — content should be null
+			expect(result.choices[0].message.content).toBeNull();
+			expect(result.choices[0].finish_reason).toBeNull();
+			expect(result.usage?.prompt_tokens).toBe(5);
+		});
+
+		it("handles missing candidates field gracefully", () => {
+			const resp = {
+				usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 0, totalTokenCount: 3 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+			// With no candidates field, firstCandidate is undefined — content should be null
+			expect(result.choices[0].message.content).toBeNull();
+			expect(result.choices[0].finish_reason).toBeNull();
+			expect(result.usage?.prompt_tokens).toBe(3);
+		});
 	});
 
 	describe("needsNormalization", () => {

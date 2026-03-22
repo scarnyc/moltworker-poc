@@ -1,6 +1,10 @@
 import type { Context } from "hono";
 import { detectCacheUsage, getCacheStrategy } from "../routing/prompt-cache";
-import { ModelNameSchema, resolveProviderOrDefault } from "../routing/provider-config";
+import {
+	type ProviderName,
+	ModelNameSchema,
+	resolveProviderOrDefault,
+} from "../routing/provider-config";
 import { anthropicTransformer } from "../routing/transformers/anthropic";
 import { googleTransformer } from "../routing/transformers/google";
 import { openaiTransformer } from "../routing/transformers/openai";
@@ -37,16 +41,19 @@ export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/models",
 ]);
 
+/**
+ * Type-safe transformer map — adding a new ProviderName without a transformer
+ * entry is a compile error (Record<ProviderName, ...> requires all keys).
+ */
+const TRANSFORMERS: Record<ProviderName, RequestTransformer & ResponseNormalizer> = {
+	openai: openaiTransformer,
+	anthropic: anthropicTransformer,
+	google: googleTransformer,
+};
+
 /** Get the transformer + normalizer for a given provider */
-function getTransformer(providerName: string): RequestTransformer & ResponseNormalizer {
-	switch (providerName) {
-		case "anthropic":
-			return anthropicTransformer;
-		case "google":
-			return googleTransformer;
-		default:
-			return openaiTransformer;
-	}
+function getTransformer(providerName: ProviderName): RequestTransformer & ResponseNormalizer {
+	return TRANSFORMERS[providerName];
 }
 
 export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
@@ -185,6 +192,23 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					}
 				}
 
+				// Audit successful LLM proxy call (Invariant #2 — non-streaming only)
+				const auditLogger =
+					(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+				try {
+					await auditLogger.logBestEffort({
+						request_id: requestId,
+						action: "llm_proxy_success",
+						actor: "sandbox",
+						details: JSON.stringify({
+							model,
+							provider: provider.name,
+						}),
+					});
+				} catch {
+					// Best-effort — don't block response on audit failure
+				}
+
 				return c.json(normalized, 200);
 			} catch (normalizeErr) {
 				console.error(
@@ -192,6 +216,25 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					normalizeErr instanceof Error ? normalizeErr.message : normalizeErr,
 				);
 				// Fall through to raw response passthrough using the ORIGINAL unconsumed response
+			}
+		}
+
+		// Audit successful non-streaming LLM proxy calls for OpenAI passthrough (Invariant #2)
+		if (response.ok && !body.stream) {
+			const auditLogger =
+				(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+			try {
+				await auditLogger.logBestEffort({
+					request_id: requestId,
+					action: "llm_proxy_success",
+					actor: "sandbox",
+					details: JSON.stringify({
+						model,
+						provider: provider.name,
+					}),
+				});
+			} catch {
+				// Best-effort — don't block response on audit failure
 			}
 		}
 
