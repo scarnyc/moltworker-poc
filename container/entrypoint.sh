@@ -10,6 +10,15 @@ set -euo pipefail
 # 3. Fallback     — sleep infinity (Worker-driven mode, backward compat)
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Health check server — the @cloudflare/containers Container class health-checks
+# a TCP port after start(). Without a listener, it retries for 8s then throws
+# "there is no container instance that can be provided to this durable object".
+# This lightweight Node server satisfies the health check on the fallback port (33).
+# ---------------------------------------------------------------------------
+node -e "require('http').createServer((q,s)=>{s.writeHead(200);s.end('ok')}).listen(33)" &
+HEALTH_PID=$!
+
 echo "OpenClaw container starting..."
 echo "  SESSION_ID:    ${SESSION_ID:-unset}"
 echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
