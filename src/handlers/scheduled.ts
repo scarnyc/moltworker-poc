@@ -99,6 +99,9 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			R2_SESSIONS: env.R2_SESSIONS,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			WORKER_URL: env.WORKER_URL,
+			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
+			R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 		};
 
 		container = await createOpenClawContainer(containerEnv, {

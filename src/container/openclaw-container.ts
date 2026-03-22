@@ -36,8 +36,16 @@ export interface ContainerInstance {
  */
 export type OpenClawContainerEnv = Pick<
 	Env,
-	"CONTAINERS" | "R2_SKILLS" | "R2_SESSIONS" | "SANDBOX_AUTH_TOKEN" | "WORKER_URL"
->;
+	| "CONTAINERS"
+	| "R2_SKILLS"
+	| "R2_SESSIONS"
+	| "SANDBOX_AUTH_TOKEN"
+	| "WORKER_URL"
+	| "CF_ACCOUNT_ID"
+> & {
+	R2_ACCESS_KEY_ID?: string;
+	R2_SECRET_ACCESS_KEY?: string;
+};
 
 /** Parameters for spawning a single container session. */
 export interface ContainerSpawnParams {
@@ -79,16 +87,28 @@ export async function createOpenClawContainer(
 		const stub = env.CONTAINERS.get(id) as unknown as ContainerStub;
 
 		// Start the container with per-session env vars
+		// CRITICAL: key is "envVars" not "env" — the @cloudflare/containers
+		// Container class ignores "env" and falls back to this.envVars (which
+		// is empty). Using the wrong key means zero env vars reach the container.
+		const envVars: Record<string, string> = {
+			SESSION_ID: params.sessionId,
+			OPENCLAW_HOME: "/root/.openclaw",
+			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
+			MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
+			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+			OPENAI_API_KEY: "placeholder", // Never the real key — Worker injects real key at AI Gateway
+			GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
+		};
+
+		// R2 FUSE mount credentials (S3-compatible, scoped to R2 only)
+		if (env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.CF_ACCOUNT_ID) {
+			envVars.AWS_ACCESS_KEY_ID = env.R2_ACCESS_KEY_ID;
+			envVars.AWS_SECRET_ACCESS_KEY = env.R2_SECRET_ACCESS_KEY;
+			envVars.CF_ACCOUNT_ID = env.CF_ACCOUNT_ID;
+		}
+
 		await stub.start({
-			env: {
-				SESSION_ID: params.sessionId,
-				OPENCLAW_HOME: "/root/.openclaw",
-				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
-				MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
-				SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
-				OPENAI_API_KEY: "placeholder", // Never the real key — Worker injects real key at AI Gateway
-				GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
-			},
+			envVars,
 			enableInternet: true,
 		});
 
@@ -112,6 +132,6 @@ export async function createOpenClawContainer(
 
 /** Internal stub interface for the Container DO. */
 interface ContainerStub {
-	start: (opts: { env: Record<string, string>; enableInternet: boolean }) => Promise<void>;
+	start: (opts: { envVars: Record<string, string>; enableInternet: boolean }) => Promise<void>;
 	destroy: () => Promise<void>;
 }
