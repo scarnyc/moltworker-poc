@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NETWORK_POLICY, validateNetworkPolicy } from "../../src/security/network-policy";
+import {
+	DEFAULT_NETWORK_POLICY,
+	validateEgressUrl,
+	validateNetworkPolicy,
+} from "../../src/security/network-policy";
 
 describe("Network Policy", () => {
 	it("should allow atlassian.net domains", () => {
@@ -172,5 +176,24 @@ describe("Network Policy", () => {
 			expect(DEFAULT_NETWORK_POLICY.deniedDomains).toContain(domain);
 		}
 		expect(DEFAULT_NETWORK_POLICY.deniedDomains).toHaveLength(8);
+	});
+
+	describe("validateEgressUrl wrapper", () => {
+		it("accepts valid Telegram URL", () => {
+			expect(() => validateEgressUrl("https://api.telegram.org/sendMessage")).not.toThrow();
+		});
+
+		it("throws with context for non-parseable URL", () => {
+			expect(() => validateEgressUrl("not-a-url")).toThrow("Invalid URL");
+		});
+
+		it("throws EgressError for non-parseable URL", () => {
+			try {
+				validateEgressUrl("not-a-url");
+				expect.fail("should have thrown");
+			} catch (err) {
+				expect((err as Error).name).toBe("EgressError");
+			}
+		});
 	});
 });

@@ -64,6 +64,52 @@ describe("AuditLogger", () => {
 		});
 	});
 
+	describe("fetchPrevHash fail-closed behavior", () => {
+		it("throws when D1 SELECT fails instead of falling back to GENESIS", async () => {
+			const brokenSelectDb = {
+				prepare: () => ({
+					first: () => Promise.reject(new Error("D1 SELECT error")),
+					bind: () => ({
+						run: () => Promise.resolve({ success: true }),
+					}),
+				}),
+				batch: (stmts: unknown[]) => Promise.resolve(stmts.map(() => ({ success: true }))),
+			} as unknown as D1Database;
+
+			const logger = new AuditLogger(brokenSelectDb);
+			await expect(
+				logger.log({
+					request_id: "test-fail-closed",
+					action: "test",
+					actor: "test",
+					details: "{}",
+				}),
+			).rejects.toThrow("refusing to fork chain");
+		});
+
+		it("error message includes original D1 error context", async () => {
+			const brokenSelectDb = {
+				prepare: () => ({
+					first: () => Promise.reject(new Error("SQLITE_IOERR")),
+					bind: () => ({
+						run: () => Promise.resolve({ success: true }),
+					}),
+				}),
+				batch: (stmts: unknown[]) => Promise.resolve(stmts.map(() => ({ success: true }))),
+			} as unknown as D1Database;
+
+			const logger = new AuditLogger(brokenSelectDb);
+			await expect(
+				logger.log({
+					request_id: "test-fail-closed-ctx",
+					action: "test",
+					actor: "test",
+					details: "{}",
+				}),
+			).rejects.toThrow("SQLITE_IOERR");
+		});
+	});
+
 	describe("logBestEffort() — non-throwing behavior", () => {
 		it("should not throw on D1 failures", async () => {
 			const brokenDb = {

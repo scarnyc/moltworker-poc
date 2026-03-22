@@ -28,7 +28,7 @@ export async function requestConfirmation(
 	env: Record<string, unknown>,
 	request: ConfirmationRequest,
 ): Promise<ConfirmationResult> {
-	const confirmationId = `conf-${crypto.randomUUID().slice(0, 8)}`;
+	const confirmationId = `conf-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 	const db = env.DB as D1Database;
 
 	// Insert pending confirmation in D1

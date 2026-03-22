@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "../types";
+import { timingSafeEqual } from "./timing-safe";
 
 /**
  * Sandbox Auth Middleware
@@ -34,33 +35,4 @@ export function sandboxAuth(): MiddlewareHandler<{ Bindings: Env }> {
 
 		await next();
 	};
-}
-
-/**
- * Constant-time string comparison to prevent timing attacks.
- * Encodes both strings to fixed-length buffers for comparison.
- */
-function timingSafeEqual(a: string, b: string): boolean {
-	const encoder = new TextEncoder();
-	const bufA = encoder.encode(a);
-	const bufB = encoder.encode(b);
-
-	if (bufA.byteLength !== bufB.byteLength) {
-		// Still do a comparison to avoid leaking length info via timing
-		const dummy = new Uint8Array(bufA.byteLength);
-		crypto.subtle.timingSafeEqual?.(bufA, dummy);
-		return false;
-	}
-
-	// Workers runtime provides crypto.subtle.timingSafeEqual
-	if (typeof crypto.subtle.timingSafeEqual === "function") {
-		return crypto.subtle.timingSafeEqual(bufA, bufB);
-	}
-
-	// Fallback: manual constant-time comparison
-	let result = 0;
-	for (let i = 0; i < bufA.byteLength; i++) {
-		result |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
-	}
-	return result === 0;
 }

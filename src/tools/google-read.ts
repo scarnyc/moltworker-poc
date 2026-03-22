@@ -10,7 +10,7 @@
  */
 
 import { z } from "zod";
-import { validateEgressDestination } from "../security/ssrf-guard";
+import { validateEgressUrl } from "../security/network-policy";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import type { Env } from "../types";
 
@@ -24,9 +24,14 @@ type GoogleReadEnv = Pick<
 >;
 
 /**
- * Per-request token cache. Google OAuth tokens last 1 hour, so we cache
- * within a single Worker invocation to avoid redundant refreshes when
- * the agent loop calls multiple Google tools in sequence.
+ * Module-level OAuth token cache. Google access tokens last 1 hour; we cache
+ * within a single Worker isolate to avoid redundant refreshes when the agent
+ * loop calls multiple Google tools in sequence.
+ *
+ * LIMITATION (single-tenant assumption): In the current deployment, one
+ * user/session is active at a time. If this becomes multi-tenant, move
+ * token caching to per-session state (e.g., KV keyed by session ID)
+ * to prevent cross-session token leakage.
  */
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
@@ -54,7 +59,7 @@ export function resetTokenCache(): void {
 
 async function googleGet(url: string, token: string): Promise<unknown> {
 	// Invariant #8: SSRF guard even for hardcoded Google API URLs (defense-in-depth)
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 
 	const res = await fetch(url, {
 		headers: { Authorization: `Bearer ${token}` },
@@ -139,8 +144,8 @@ export const gmailListTool = {
 // ---------------------------------------------------------------------------
 
 export const CalendarEventsSchema = z.object({
-	timeMin: z.string().optional(),
-	timeMax: z.string().optional(),
+	timeMin: z.string().datetime({ offset: true }).optional(),
+	timeMax: z.string().datetime({ offset: true }).optional(),
 	maxResults: z.number().min(1).max(50).default(20),
 });
 

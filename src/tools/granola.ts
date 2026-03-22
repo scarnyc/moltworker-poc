@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validateEgressDestination } from "../security/ssrf-guard";
+import { validateEgressUrl } from "../security/network-policy";
 import type { Env } from "../types";
 
 const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -69,7 +69,7 @@ export async function listGranolaMeetings(
 
 	const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
 	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
 		handleGranolaError(res);
@@ -89,7 +89,7 @@ export async function getGranolaMeeting(
 			: `${GRANOLA_BASE_URL}/notes/${input.id}`;
 
 	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
 		handleGranolaError(res);
@@ -120,7 +120,7 @@ export async function queryGranolaMeetings(
 
 		const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
 		// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
-		validateEgressDestination(new URL(url));
+		validateEgressUrl(url);
 		const res = await fetch(url, { headers: granolaHeaders(env) });
 		if (!res.ok) {
 			handleGranolaError(res);

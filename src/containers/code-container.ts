@@ -37,9 +37,6 @@ export interface CodeContainerEnv {
 	/** Shared secret for container-to-Worker auth. */
 	SANDBOX_AUTH_TOKEN: string;
 
-	/** Long-lived OpenAI key — stays in Worker, never forwarded to container. */
-	OPENAI_API_KEY: string;
-
 	/** Deployment environment. */
 	ENVIRONMENT: string;
 

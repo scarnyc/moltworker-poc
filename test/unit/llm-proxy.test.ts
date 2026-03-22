@@ -18,8 +18,14 @@ function createTestApp() {
 function createMockDB() {
 	const runFn = vi.fn().mockResolvedValue({ success: true });
 	const bindFn = vi.fn().mockReturnValue({ run: runFn });
-	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn });
-	return { prepare: prepareFn, _bind: bindFn, _run: runFn };
+	const firstFn = vi.fn().mockResolvedValue(null); // AuditLogger.fetchPrevHash() calls prepare().first()
+	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn, first: firstFn });
+	return {
+		prepare: prepareFn,
+		batch: vi.fn().mockResolvedValue([{ success: true }]),
+		_bind: bindFn,
+		_run: runFn,
+	};
 }
 
 const mockDB = createMockDB();
@@ -287,5 +293,132 @@ describe("LLM Proxy", () => {
 			testEnv,
 		);
 		expect(res.status).toBe(400);
+	});
+
+	describe("path allowlist (ALLOWED_LLM_PATHS)", () => {
+		it("allows /v1/chat/completions", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).not.toBe(400);
+		});
+
+		it("allows /v1/responses", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v1/responses", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({ model: "gpt-4.5", input: "Hello" }),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).not.toBe(400);
+		});
+
+		it("allows /v1/embeddings", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v1/embeddings", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({ model: "text-embedding-3-small", input: "test" }),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).not.toBe(400);
+		});
+
+		it("allows /v1/models", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v1/models", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({}),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).not.toBe(400);
+		});
+
+		it("blocks /v2/admin — unlisted path returns 400", async () => {
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v2/admin", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({}),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("Disallowed");
+		});
+
+		it("blocks path traversal /v1/../admin — normalized to /admin and rejected", async () => {
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm/v1/../admin", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({}),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).toBe(400);
+		});
+
+		it("blocks empty path suffix — returns 400", async () => {
+			const app = createTestApp();
+			const res = await app.request(
+				new Request("http://localhost/api/sandbox/llm", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer valid-sandbox-token",
+					},
+					body: JSON.stringify({}),
+				}),
+				undefined,
+				testEnv,
+			);
+			expect(res.status).toBe(400);
+		});
 	});
 });

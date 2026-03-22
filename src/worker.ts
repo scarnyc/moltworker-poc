@@ -13,10 +13,10 @@ import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
+import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
-import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { registerAllTools } from "./tools/register-all";
 
 // Register all MCP tools before route handling

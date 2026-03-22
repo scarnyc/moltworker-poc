@@ -43,6 +43,8 @@ export type Env = {
 	AI_GATEWAY_URL: string;
 	WORKER_URL: string;
 	CF_ACCOUNT_ID: string;
+	CF_ACCESS_TEAM_DOMAIN: string; // e.g., "myteam.cloudflareaccess.com" — used for JWT JWKS verification
+	CF_ACCESS_AUD?: string; // CF Access Application Audience (AUD) tag — validated when present
 };
 
 export interface JwtClaims {

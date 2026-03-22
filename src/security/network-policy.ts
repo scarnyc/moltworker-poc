@@ -56,3 +56,19 @@ export function validateNetworkPolicy(url: URL, policy: NetworkPolicyConfig): vo
 		throw new EgressError(`Domain ${hostname} not in allowed domains`);
 	}
 }
+
+/**
+ * Validate a URL against the default network policy (SSRF + domain allow/deny).
+ * Convenience wrapper — replaces direct validateEgressDestination() calls in tools.
+ */
+export function validateEgressUrl(url: string | URL): void {
+	let parsed: URL;
+	try {
+		parsed = url instanceof URL ? url : new URL(url);
+	} catch {
+		throw new EgressError(
+			`Invalid URL for egress validation: "${typeof url === "string" ? url.slice(0, 100) : url}"`,
+		);
+	}
+	validateNetworkPolicy(parsed, DEFAULT_NETWORK_POLICY);
+}

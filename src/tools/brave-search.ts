@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validateEgressDestination } from "../security/ssrf-guard";
+import { validateEgressUrl } from "../security/network-policy";
 import type { Env } from "../types";
 
 export const BraveSearchSchema = z.object({
@@ -13,7 +13,7 @@ export async function braveSearch(
 ): Promise<{ content: string }> {
 	const input = BraveSearchSchema.parse(args);
 	const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(input.query)}&count=${input.count}`;
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 
 	const res = await fetch(url, {
 		headers: {
