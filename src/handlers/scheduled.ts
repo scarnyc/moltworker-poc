@@ -41,8 +41,21 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		});
 	} catch (auditErr) {
 		console.error(
-			`[scheduled] Failed to write initial audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			`[scheduled] SECURITY: initial audit failed — aborting scheduled briefing: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
 		);
+		// Best-effort notification to operator
+		try {
+			await sendTelegramMessage.handler(
+				{
+					text: "⚠️ Scheduled briefing skipped — audit service unavailable.",
+					parseMode: "Markdown",
+				},
+				env,
+			);
+		} catch {
+			/* best-effort */
+		}
+		return; // Do NOT proceed without audit trail
 	}
 
 	let container: Awaited<ReturnType<typeof createOpenClawContainer>> | undefined;

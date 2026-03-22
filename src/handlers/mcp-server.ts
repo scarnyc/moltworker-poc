@@ -475,6 +475,17 @@ async function handleToolCall(
 						`[${requestId}] SECURITY: failed to audit credential_scope_violation`,
 						auditErr instanceof Error ? auditErr.message : auditErr,
 					);
+					return c.json(
+						{
+							jsonrpc: "2.0",
+							id: request.id,
+							error: {
+								code: -32000,
+								message: "Audit log unavailable — security event blocked",
+							},
+						},
+						503,
+					);
 				}
 				return c.json(
 					{
@@ -490,6 +501,11 @@ async function handleToolCall(
 					403,
 				);
 			}
+		} else {
+			// Log for tools that might need credential scope but aren't mapped
+			console.warn(
+				`[${requestId}] credential_scope: no domain mapping for tool="${toolName}" — credential scope validation skipped`,
+			);
 		}
 	}
 

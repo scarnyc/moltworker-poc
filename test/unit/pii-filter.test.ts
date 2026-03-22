@@ -58,6 +58,15 @@ describe("PII Filter", () => {
 		});
 	});
 
+	describe("SSN backreference — mixed separator avoidance", () => {
+		it("does NOT redact mixed dash-and-space (123-45 6789)", () => {
+			expect(scrubPii("123-45 6789")).toBe("123-45 6789");
+		});
+		it("does NOT redact date-like string (2024-01-15)", () => {
+			expect(scrubPii("2024-01-15")).toBe("2024-01-15");
+		});
+	});
+
 	describe("false positive avoidance", () => {
 		it("does NOT redact JIRA issue keys", () => {
 			expect(scrubPii("DAO-123")).toBe("DAO-123");

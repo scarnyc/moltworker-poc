@@ -109,16 +109,35 @@ export async function handleTelegramDelegation(
 	const auditLogger = new AuditLogger(env.DB);
 
 	// Invariant #2: audit every delegation request
-	await auditLogger.log({
-		request_id: requestId,
-		action: "telegram_delegation",
-		actor: `telegram:${request.chatId}`,
-		details: JSON.stringify({
-			sessionId,
-			messageId: request.messageId,
-			messageLength: request.messageText.length,
-		}),
-	});
+	try {
+		await auditLogger.log({
+			request_id: requestId,
+			action: "telegram_delegation",
+			actor: `telegram:${request.chatId}`,
+			details: JSON.stringify({
+				sessionId,
+				messageId: request.messageId,
+				messageLength: request.messageText.length,
+			}),
+		});
+	} catch (auditErr) {
+		console.error(
+			`[telegram-delegation] SECURITY: initial audit failed — blocking delegation: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+		);
+		// Fail-closed: if we can't audit, we shouldn't proceed
+		try {
+			await deps.sendMessage(
+				{
+					text: "⚠️ Service temporarily unavailable. Please try again later.",
+					parseMode: "Markdown",
+				},
+				env,
+			);
+		} catch {
+			/* best-effort notification */
+		}
+		return;
+	}
 
 	let container: ContainerInstance | undefined;
 

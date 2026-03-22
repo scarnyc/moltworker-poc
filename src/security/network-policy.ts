@@ -62,6 +62,13 @@ export function validateNetworkPolicy(url: URL, policy: NetworkPolicyConfig): vo
  * Convenience wrapper — replaces direct validateEgressDestination() calls in tools.
  */
 export function validateEgressUrl(url: string | URL): void {
-	const parsed = url instanceof URL ? url : new URL(url);
+	let parsed: URL;
+	try {
+		parsed = url instanceof URL ? url : new URL(url);
+	} catch {
+		throw new EgressError(
+			`Invalid URL for egress validation: "${typeof url === "string" ? url.slice(0, 100) : url}"`,
+		);
+	}
 	validateNetworkPolicy(parsed, DEFAULT_NETWORK_POLICY);
 }

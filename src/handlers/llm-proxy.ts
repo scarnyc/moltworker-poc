@@ -41,7 +41,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 
 	if (!ALLOWED_LLM_PATHS.has(pathSuffix)) {
 		console.warn(`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}"`);
-		return c.json({ error: `Disallowed LLM API path: ${pathSuffix}` }, 400);
+		return c.json({ error: "Disallowed LLM API path" }, 400);
 	}
 
 	// 3. Forward to AI Gateway with real API key — never expose OPENAI_API_KEY to container
@@ -95,7 +95,9 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					);
 				}
 			} catch {
-				// Not JSON or no error code — fall through to return original response
+				console.warn(
+					`[${requestId}] llm_proxy: AI Gateway ${response.status} response not parseable as JSON — forwarding raw response`,
+				);
 			}
 		}
 
