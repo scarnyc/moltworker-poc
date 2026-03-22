@@ -1,18 +1,32 @@
 import type { Context } from "hono";
+import { detectCacheUsage, getCacheStrategy } from "../routing/prompt-cache";
+import { resolveProviderOrDefault } from "../routing/provider-config";
+import { anthropicTransformer } from "../routing/transformers/anthropic";
+import { googleTransformer } from "../routing/transformers/google";
+import { openaiTransformer } from "../routing/transformers/openai";
+import type { RequestTransformer, ResponseNormalizer } from "../routing/transformers/types";
 import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 /**
- * POST /api/sandbox/llm/* — LLM Proxy to AI Gateway
+ * POST /api/sandbox/llm/* — Multi-Provider LLM Proxy via AI Gateway
  *
  * OpenClaw's OPENAI_BASE_URL points here. This handler:
  * 1. Auth pre-validated by sandboxAuth() middleware (see worker.ts)
- * 2. Strips sandbox auth, injects OPENAI_API_KEY
- * 3. Forwards to AI Gateway (which routes to GPT 4.5)
- * 4. Returns response to container
+ * 2. Parses model from request body → resolves provider
+ * 3. Transforms OpenAI-format request to provider-native format
+ * 4. Injects real API key (container never sees credentials)
+ * 5. Forwards to AI Gateway (which routes to the correct provider)
+ * 6. Normalizes response back to OpenAI format for OpenClaw
  *
- * Security: Container never sees OPENAI_API_KEY. Worker injects at proxy time.
+ * Security: Container never sees any LLM API keys. Worker injects at proxy time.
+ *
+ * Supported providers:
+ * - OpenAI (gpt-*, o1*, o3*, o4*) — identity passthrough + prompt_cache_retention
+ * - Anthropic (claude-*) — OpenAI ↔ Messages API conversion + cache_control
+ * - Google (gemini-*) — OpenAI ↔ generateContent conversion
  */
+
 /** Allowlisted OpenAI API paths — only these paths are forwarded to AI Gateway. */
 export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/chat/completions",
@@ -21,14 +35,26 @@ export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/models",
 ]);
 
+/** Get the transformer + normalizer for a given provider */
+function getTransformer(providerName: string): RequestTransformer & ResponseNormalizer {
+	switch (providerName) {
+		case "anthropic":
+			return anthropicTransformer;
+		case "google":
+			return googleTransformer;
+		default:
+			return openaiTransformer;
+	}
+}
+
 export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// Auth validated by sandboxAuth() middleware in worker.ts — no duplicate check needed
 	const requestId = c.req.header("X-Request-Id") ?? crypto.randomUUID();
 
 	// 1. Parse body — reject malformed JSON early
-	let body: unknown;
+	let body: Record<string, unknown>;
 	try {
-		body = await c.req.json();
+		body = (await c.req.json()) as Record<string, unknown>;
 	} catch {
 		return c.json({ error: "Invalid JSON body" }, 400);
 	}
@@ -44,19 +70,32 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		return c.json({ error: "Disallowed LLM API path" }, 400);
 	}
 
-	// 3. Forward to AI Gateway with real API key — never expose OPENAI_API_KEY to container
-	const gatewayUrl = `${c.env.AI_GATEWAY_URL}${pathSuffix}`;
-	console.log(`[${requestId}] llm_proxy: path="${pathSuffix}" gateway="${c.env.AI_GATEWAY_URL}"`);
+	// 3. Resolve provider from model name in request body
+	const model = typeof body.model === "string" ? body.model : "";
+	const provider = resolveProviderOrDefault(model);
+	const transformer = getTransformer(provider.name);
+
+	// Use AI_GATEWAY_BASE for multi-provider routing (provider-agnostic base URL)
+	// Falls back to AI_GATEWAY_URL for backwards compatibility with OpenAI-only config
+	const gatewayBase = c.env.AI_GATEWAY_BASE ?? c.env.AI_GATEWAY_URL?.replace(/\/openai$/, "");
+
+	console.log(
+		`[${requestId}] llm_proxy: model="${model}" provider="${provider.name}" path="${pathSuffix}" cache="${getCacheStrategy(provider.name)}"`,
+	);
+
+	// 4. Transform request to provider-native format
+	const transformedRequest = transformer.transformRequest(
+		body as import("../routing/transformers/types").OpenAIRequestBody,
+		c.env,
+		gatewayBase,
+		pathSuffix,
+	);
 
 	try {
-		const response = await fetch(gatewayUrl, {
+		const response = await fetch(transformedRequest.url, {
 			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
-				"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
-			},
-			body: JSON.stringify(body),
+			headers: transformedRequest.headers,
+			body: transformedRequest.body,
 		});
 
 		// Handle AI Gateway Guardrails blocks (2016 = prompt blocked, 2017 = response blocked)
@@ -77,7 +116,12 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 							request_id: requestId,
 							action: `guardrails_${blockType}`,
 							actor: "ai_gateway",
-							details: JSON.stringify({ code: errCode, path: pathSuffix }),
+							details: JSON.stringify({
+								code: errCode,
+								path: pathSuffix,
+								provider: provider.name,
+								model,
+							}),
 						});
 					} catch (auditErr) {
 						console.error(`[${requestId}] Failed to audit guardrails block:`, auditErr);
@@ -101,7 +145,28 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			}
 		}
 
-		// Stream the response back to the container
+		// 5. Normalize response if needed (non-OpenAI providers)
+		if (transformer.needsNormalization && response.ok && !body.stream) {
+			try {
+				const responseBody = await response.json();
+
+				// Log cache usage for observability
+				const cacheInfo = detectCacheUsage(provider.name, responseBody);
+				if (cacheInfo.cached) {
+					console.log(
+						`[${requestId}] prompt_cache_hit: provider="${provider.name}" cached_tokens=${cacheInfo.cachedTokens}`,
+					);
+				}
+
+				const normalized = transformer.normalizeResponse(responseBody);
+				return c.json(normalized, 200);
+			} catch (normalizeErr) {
+				console.error(`[${requestId}] Response normalization failed:`, normalizeErr);
+				// Fall through to raw response passthrough
+			}
+		}
+
+		// 6. Stream the response back to the container (OpenAI or streaming or fallback)
 		return new Response(response.body, {
 			status: response.status,
 			headers: {
@@ -110,7 +175,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Unknown error";
-		console.error(`[${requestId}] llm_proxy_error: ${message}`);
+		console.error(`[${requestId}] llm_proxy_error: provider="${provider.name}" ${message}`);
 		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
 	}
 }

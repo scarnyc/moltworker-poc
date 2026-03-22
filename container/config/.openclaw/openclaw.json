@@ -9,7 +9,10 @@
 	},
 	"agents": {
 		"defaults": {
-			"model": { "primary": "moltworker/gpt-4.5" },
+			"model": {
+				"primary": "moltworker/gpt-5.4",
+				"fallback": ["moltworker/claude-opus-4-6", "moltworker/gemini-2.0-flash-lite"]
+			},
 			"shell": "/bin/bash"
 		}
 	},
