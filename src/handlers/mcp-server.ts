@@ -43,6 +43,7 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	browser_select: 10_000,
 	browser_screenshot: 30_000,
 	browser_evaluate: 15_000,
+	mem_search: 15_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;

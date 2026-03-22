@@ -1,11 +1,13 @@
 import type { Context } from "hono";
 import { detectCacheUsage, getCacheStrategy } from "../routing/prompt-cache";
-import { resolveProviderOrDefault } from "../routing/provider-config";
+import { ModelNameSchema, resolveProviderOrDefault } from "../routing/provider-config";
 import { anthropicTransformer } from "../routing/transformers/anthropic";
 import { googleTransformer } from "../routing/transformers/google";
 import { openaiTransformer } from "../routing/transformers/openai";
 import type { RequestTransformer, ResponseNormalizer } from "../routing/transformers/types";
 import { AuditLogger } from "../services/audit-logger";
+import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 
 /**
@@ -70,14 +72,26 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		return c.json({ error: "Disallowed LLM API path" }, 400);
 	}
 
-	// 3. Resolve provider from model name in request body
-	const model = typeof body.model === "string" ? body.model : "";
+	// 3. Validate and resolve provider from model name in request body
+	// Model is optional for some paths (e.g., /v1/models), but validated when present
+	let model = "";
+	if (typeof body.model === "string" && body.model.length > 0) {
+		const modelParsed = ModelNameSchema.safeParse(body.model);
+		if (!modelParsed.success) {
+			return c.json({ error: "Invalid model name (max 128 chars, alphanumeric)" }, 400);
+		}
+		model = modelParsed.data;
+	}
 	const provider = resolveProviderOrDefault(model);
 	const transformer = getTransformer(provider.name);
 
 	// Use AI_GATEWAY_BASE for multi-provider routing (provider-agnostic base URL)
 	// Falls back to AI_GATEWAY_URL for backwards compatibility with OpenAI-only config
 	const gatewayBase = c.env.AI_GATEWAY_BASE ?? c.env.AI_GATEWAY_URL?.replace(/\/openai$/, "");
+	if (!gatewayBase) {
+		console.error(`[${requestId}] llm_proxy: AI_GATEWAY_BASE and AI_GATEWAY_URL are both unset`);
+		return c.json({ error: "LLM proxy misconfigured: no AI Gateway URL" }, 500);
+	}
 
 	console.log(
 		`[${requestId}] llm_proxy: model="${model}" provider="${provider.name}" path="${pathSuffix}" cache="${getCacheStrategy(provider.name)}"`,
@@ -147,8 +161,10 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 
 		// 5. Normalize response if needed (non-OpenAI providers)
 		if (transformer.needsNormalization && response.ok && !body.stream) {
+			// Clone before consuming — response.json() drains the body stream
+			const normalizeClone = response.clone();
 			try {
-				const responseBody = await response.json();
+				const responseBody = await normalizeClone.json();
 
 				// Log cache usage for observability
 				const cacheInfo = detectCacheUsage(provider.name, responseBody);
@@ -159,10 +175,23 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 				}
 
 				const normalized = transformer.normalizeResponse(responseBody);
+
+				// Scrub credentials and PII from response content (Invariants #1, #10)
+				if (normalized.choices) {
+					for (const choice of normalized.choices) {
+						if (choice.message?.content && typeof choice.message.content === "string") {
+							choice.message.content = scrubPii(filterCredentials(choice.message.content));
+						}
+					}
+				}
+
 				return c.json(normalized, 200);
 			} catch (normalizeErr) {
-				console.error(`[${requestId}] Response normalization failed:`, normalizeErr);
-				// Fall through to raw response passthrough
+				console.error(
+					`[${requestId}] Response normalization failed, returning raw response:`,
+					normalizeErr instanceof Error ? normalizeErr.message : normalizeErr,
+				);
+				// Fall through to raw response passthrough using the ORIGINAL unconsumed response
 			}
 		}
 
@@ -174,7 +203,9 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			},
 		});
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "Unknown error";
+		const rawMessage = error instanceof Error ? error.message : "Unknown error";
+		// Scrub credentials from error messages — fetch errors can include URLs with API keys
+		const message = filterCredentials(rawMessage);
 		console.error(`[${requestId}] llm_proxy_error: provider="${provider.name}" ${message}`);
 		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
 	}

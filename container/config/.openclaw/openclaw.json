@@ -24,5 +24,23 @@
 				"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
 			}
 		}
+	},
+	"memory": {
+		"memoryFlush": {
+			"enabled": true,
+			"softThresholdTokens": 4000
+		},
+		"memorySearch": {
+			"provider": "openai",
+			"baseUrl": "${OPENAI_BASE_URL}"
+		}
+	},
+	"hooks": {
+		"session-memory": {
+			"enabled": true
+		},
+		"command-logger": {
+			"enabled": true
+		}
 	}
 }

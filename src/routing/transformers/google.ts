@@ -172,6 +172,9 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 	},
 
 	normalizeResponse(responseBody: unknown): NormalizedResponse {
+		if (!responseBody || typeof responseBody !== "object") {
+			throw new Error("Unexpected Gemini response: not an object");
+		}
 		const resp = responseBody as GeminiResponseBody;
 
 		const firstCandidate = resp.candidates?.[0];

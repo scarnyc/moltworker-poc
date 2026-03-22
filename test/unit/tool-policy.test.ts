@@ -23,6 +23,9 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_get", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "query_granola_meetings", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "mem_search", { query: "test" })).toBe(
+				"allow",
+			);
 		});
 
 		it("should return 'ask' for write tools", () => {
@@ -185,7 +188,7 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 29 registered tools", () => {
+		it("should have entries for all 30 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -216,6 +219,7 @@ describe("Tool Policy Engine", () => {
 				"browser_select",
 				"browser_screenshot",
 				"browser_evaluate",
+				"mem_search",
 			];
 			for (const tool of expectedTools) {
 				expect(DEFAULT_TOOL_POLICY[tool]).toBeDefined();

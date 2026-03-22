@@ -34,6 +34,7 @@ import {
 } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
 import { listTasksTool } from "./list-tasks";
+import { memSearchTool } from "./mem-search";
 import { sendTelegramMessageTool } from "./telegram";
 import { updateTaskTool } from "./update-task";
 
@@ -110,6 +111,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 	asToolDef(browserSelectTool, "browser"),
 	asToolDef(browserScreenshotTool, "browser"),
 	asToolDef(browserEvaluateTool, "browser"),
+
+	// Memory (1 tool)
+	asToolDef(memSearchTool, "memory"),
 ];
 
 export function registerAllTools(): void {
