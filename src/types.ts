@@ -16,9 +16,18 @@ export type Env = {
 	R2_WORKSPACE: R2Bucket; // Code Container task workspace
 	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
 
+	// Multi-provider AI bindings
+	AI: Ai;
+	BROWSER: Fetcher;
+	VECTORIZE: VectorizeIndex;
+
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;
 	OPENAI_API_KEY: string;
+	ANTHROPIC_API_KEY: string;
+	GOOGLE_AI_KEY: string;
+	BROWSERBASE_API_KEY: string;
+	BROWSERBASE_PROJECT_ID: string;
 	ATLASSIAN_API_TOKEN: string;
 	ATLASSIAN_EMAIL: string;
 	ATLASSIAN_DOMAIN: string;
@@ -41,6 +50,7 @@ export type Env = {
 	ENVIRONMENT: string;
 	TELEGRAM_CHAT_ID: string;
 	AI_GATEWAY_URL: string;
+	AI_GATEWAY_BASE: string;
 	WORKER_URL: string;
 	CF_ACCOUNT_ID: string;
 	CF_ACCESS_TEAM_DOMAIN: string; // e.g., "myteam.cloudflareaccess.com" — used for JWT JWKS verification
@@ -104,6 +114,7 @@ export type OwaspCategory =
 	| "data-write"
 	| "data-write-destructive"
 	| "web-search"
+	| "web-browse"
 	| "notification"
 	| "code-execution"
 	| "uncategorized";

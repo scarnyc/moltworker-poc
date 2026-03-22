@@ -6,6 +6,7 @@ export const CREDENTIAL_PATTERN_FACTORIES: Array<{
 	{ name: "github_pat", create: () => /ghp_[0-9a-zA-Z]{34,}/g },
 	{ name: "github_fine_grained", create: () => /github_pat_[0-9a-zA-Z_]{82}/g },
 	{ name: "openai_anthropic_key", create: () => /sk-[a-zA-Z0-9]{32,}/g },
+	{ name: "anthropic_api_key", create: () => /sk-ant-[a-zA-Z0-9_-]{90,}/g },
 	{ name: "google_api_key", create: () => /AIza[0-9A-Za-z_-]{35,}/g },
 	{ name: "google_oauth_token", create: () => /ya29\.[0-9A-Za-z_-]+/g },
 	{ name: "atlassian_api_token", create: () => /ATATT[0-9A-Za-z_+/=-]{20,}/g },

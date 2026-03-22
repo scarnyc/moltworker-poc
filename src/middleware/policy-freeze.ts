@@ -99,6 +99,18 @@ export function createPolicyFreezeMiddleware() {
 						placeholder: "MOLTWORKER_PLACEHOLDER_OPENAI_KEY",
 						authType: "bearer" as const,
 					},
+					{
+						service: "anthropic",
+						boundDomains: ["gateway.ai.cloudflare.com"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_ANTHROPIC_KEY",
+						authType: "bearer" as const,
+					},
+					{
+						service: "google-ai",
+						boundDomains: ["gateway.ai.cloudflare.com", "generativelanguage.googleapis.com"],
+						placeholder: "MOLTWORKER_PLACEHOLDER_GOOGLE_AI_KEY",
+						authType: "query_param" as const,
+					},
 				],
 				blockedCategories: [],
 				toolPolicy: DEFAULT_TOOL_POLICY,
