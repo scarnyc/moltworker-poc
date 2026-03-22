@@ -44,6 +44,7 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `get_granola_meeting` | Get a specific meeting transcript |
 | `brave_search` | Web search via Brave Search API |
 | `list_tasks` | List tasks from the task manager |
+| `check_confirmation` | Poll for HITL confirmation status |
 
 ### Notification Tools (auto-approved)
 
@@ -71,6 +72,19 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).
+
+## HITL Confirmation Flow
+
+When you call a write tool (send_email, create_calendar_event, etc.), the Worker may:
+
+1. **Fast path (25s):** Hold your request while Chief approves on Telegram. You'll get the result as if nothing happened.
+2. **Slow path:** Return `pending_confirmation` with a `confirmation_id`. Poll with `check_confirmation` every 10 seconds, up to 5 minutes. Tell Chief you're waiting.
+
+When you get a `pending_confirmation` result:
+1. Send Chief a message: "Waiting for your approval on Telegram for [tool_name]."
+2. Call `check_confirmation({ confirmation_id: "conf-xxx" })` every 10 seconds.
+3. When status is `approved`: re-call the original tool with the same arguments.
+4. When status is `denied` or `expired`: acknowledge and move on.
 
 ## Tool Hygiene
 
