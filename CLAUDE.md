@@ -70,6 +70,10 @@ Remaining to complete later:
 - Zero Trust Access setup (to protect human-facing routes)
 - Smoke test: Send / briefing to your Telegram bot to test the full agent loop (will need Google OAuth to fully work)
 - Sending a message to the Telegram bot to test the webhook
+- ANTHROPIC_API_KEY — `wrangler secret put ANTHROPIC_API_KEY`
+- GOOGLE_AI_KEY — `wrangler secret put GOOGLE_AI_KEY`
+- Vectorize index: `npx wrangler vectorize create moltworker-embeddings --dimensions=384 --metric=cosine`
+- D1 migration 003: `npx wrangler d1 migrations apply moltworker-db`
 
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
@@ -80,13 +84,14 @@ Remaining to complete later:
 | 5 | — | 286+ | Merged — deployed to production |
 | 6 | #10 | 554 | Merged — Granola rewrite + security hardening |
 | 7 | #11 | 660 | Merged — MVP backlog: skills, security invariants, infra, docs |
+| 8 | #15 | 990 | Merged — v.1: model routing, shared memory, browser automation |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (704 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (990 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -101,7 +106,8 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
-- Tool policy completeness test (`tool-policy.test.ts`) hardcodes expected tool count (currently 22) — update when adding/removing tools
+- Tool policy completeness test hardcodes expected tool count (currently 30) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 
 ---
 
@@ -125,7 +131,7 @@ The Worker remains the security boundary — all real credentials live there.
 | Executor (trusted, Docker) | Worker (Hono) — security boundary | MCP server, LLM proxy, credential injection, audit |
 | Agent (untrusted, Docker `internal: true`) | Container (OpenClaw, `enableInternet: true`) | Calls Worker MCP + LLM proxy; no real API keys |
 | `/proxy/llm/*` LLM proxy | Worker LLM proxy (`/api/sandbox/llm`) | Injects real OPENAI_API_KEY, routes to AI Gateway |
-| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 22 tools with Zod validation, credential injection |
+| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 30 tools with Zod validation, credential injection |
 | SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
 | Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
 | Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container has internet but no real credentials — OPENAI_API_KEY is 'placeholder' |
