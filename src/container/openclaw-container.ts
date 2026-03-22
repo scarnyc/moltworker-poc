@@ -96,7 +96,7 @@ export async function createOpenClawContainer(
 			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
 			MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
-			OPENAI_API_KEY: "placeholder", // Never the real key — Worker injects real key at AI Gateway
+			OPENAI_API_KEY: env.SANDBOX_AUTH_TOKEN, // Used as Bearer token to authenticate to Worker LLM proxy
 			GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
 		};
 
