@@ -2,6 +2,15 @@ import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
 import { braveSearchTool } from "./brave-search";
+import {
+	browserClickTool,
+	browserEvaluateTool,
+	browserFillTool,
+	browserNavigateTool,
+	browserScreenshotTool,
+	browserSelectTool,
+	browserSnapshotTool,
+} from "./browser";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { deleteTaskTool } from "./delete-task";
@@ -92,6 +101,15 @@ const ALL_TOOLS: ToolDefinition[] = [
 	asToolDef(createTaskTool, "tasks"),
 	asToolDef(updateTaskTool, "tasks"),
 	asToolDef(deleteTaskTool, "tasks"),
+
+	// Browser (7 tools — CF Browser Rendering)
+	asToolDef(browserNavigateTool, "browser"),
+	asToolDef(browserSnapshotTool, "browser"),
+	asToolDef(browserClickTool, "browser"),
+	asToolDef(browserFillTool, "browser"),
+	asToolDef(browserSelectTool, "browser"),
+	asToolDef(browserScreenshotTool, "browser"),
+	asToolDef(browserEvaluateTool, "browser"),
 ];
 
 export function registerAllTools(): void {
