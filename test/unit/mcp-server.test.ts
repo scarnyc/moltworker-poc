@@ -154,10 +154,15 @@ describe("MCP Server Handler", () => {
 		dangerousHandler.mockResolvedValue({ content: "should not execute" });
 		mockDbRun.mockResolvedValue({});
 		mockDbFirst.mockResolvedValue(null);
-		mockDbPrepare.mockImplementation(() => ({
+		mockDbPrepare.mockImplementation((sql: string) => ({
 			bind: (..._args: unknown[]) => ({
 				run: mockDbRun,
-				first: mockDbFirst,
+				first: sql.includes("SELECT status, created_at FROM pending_confirmations")
+					? vi.fn().mockResolvedValue({
+							status: "pending",
+							created_at: new Date().toISOString(),
+						})
+					: mockDbFirst,
 			}),
 		}));
 		mockAuditLogger.log.mockResolvedValue(undefined);
@@ -274,10 +279,6 @@ describe("MCP Server Handler", () => {
 
 		globalThis.fetch = originalFetch;
 		vi.useRealTimers();
-
-		console.log("HITL mockDbPrepare calls:", mockDbPrepare.mock.calls.length);
-		const debugBody = await res.clone().text();
-		console.log("HITL test response:", res.status, debugBody);
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
