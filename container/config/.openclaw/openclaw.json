@@ -53,17 +53,10 @@
       "elevatedDefault": "off",
       "timeoutSeconds": 300,
 
-      "identity": {
-        "name": "Achilles",
-        "theme": "security-aware chief of staff",
-        "emoji": "\ud83c\udfdb\ufe0f"
-      },
-
       "heartbeat": {
         "every": "30m",
         "target": "none",
         "lightContext": true,
-        "isolatedSession": true,
         "ackMaxChars": 300,
         "prompt": "Read HEARTBEAT.md. Check pending tasks, calendar, and inbox highlights. If nothing urgent, reply HEARTBEAT_OK."
       },
