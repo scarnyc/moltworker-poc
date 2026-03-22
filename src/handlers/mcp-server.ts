@@ -36,6 +36,13 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	create_task: 10_000,
 	update_task: 10_000,
 	delete_task: 10_000,
+	browser_navigate: 30_000,
+	browser_snapshot: 15_000,
+	browser_click: 10_000,
+	browser_fill: 10_000,
+	browser_select: 10_000,
+	browser_screenshot: 30_000,
+	browser_evaluate: 15_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;
@@ -649,6 +656,10 @@ function extractTargetDomain(
 	}
 	if (toolName === "send_telegram_message") {
 		return "api.telegram.org";
+	}
+	if (toolName.startsWith("browser_")) {
+		// Browser tools target arbitrary domains — credential scope N/A
+		return null;
 	}
 
 	return null;
