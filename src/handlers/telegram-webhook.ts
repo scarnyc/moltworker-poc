@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { timingSafeEqual } from "../security/timing-safe";
 import type { Env } from "../types";
 import { handleTelegramDelegation } from "./telegram-delegation";
 
@@ -34,14 +35,14 @@ const TextMessageSchema = z.object({
  */
 export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Promise<Response> {
 	const configuredSecret = (c.env as unknown as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
-	if (configuredSecret) {
-		const webhookSecret = c.req.header("X-Telegram-Bot-Api-Secret-Token");
-		if (!webhookSecret || webhookSecret !== configuredSecret) {
-			console.warn("Telegram webhook: invalid or missing secret token");
-			return c.json({ ok: false, error: "Invalid webhook secret" }, 401);
-		}
-	} else {
-		console.warn("SECURITY: TELEGRAM_WEBHOOK_SECRET not configured");
+	if (!configuredSecret) {
+		console.error("SECURITY: TELEGRAM_WEBHOOK_SECRET not configured — webhook disabled");
+		return c.json({ ok: false, error: "Webhook not configured" }, 503);
+	}
+	const webhookSecret = c.req.header("X-Telegram-Bot-Api-Secret-Token");
+	if (!webhookSecret || !timingSafeEqual(webhookSecret, configuredSecret)) {
+		console.warn("Telegram webhook: invalid or missing secret token");
+		return c.json({ ok: false, error: "Invalid webhook secret" }, 401);
 	}
 
 	const body = await c.req.json().catch(() => null);
@@ -87,7 +88,13 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	const action = callback_query.data.slice(0, colonIndex);
 	const confirmationId = callback_query.data.slice(colonIndex + 1);
 
-	if (!confirmationId || !["approve", "deny"].includes(action)) {
+	// Validate confirmation ID format (defense-in-depth before D1 query)
+	const CONFIRMATION_ID_REGEX = /^conf-[a-f0-9]{8,36}$/;
+	if (
+		!confirmationId ||
+		!CONFIRMATION_ID_REGEX.test(confirmationId) ||
+		!["approve", "deny"].includes(action)
+	) {
 		return c.json({ error: "Invalid callback data" }, 400);
 	}
 
@@ -102,6 +109,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 
 	if (result.meta.changes === 0) {
 		console.warn(`[telegram-webhook] Confirmation ${confirmationId} not found or already resolved`);
+		return c.json({ ok: true, status: "already_resolved" });
 	}
 
 	// Answer callback query (removes loading spinner in Telegram)

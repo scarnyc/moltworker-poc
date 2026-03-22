@@ -13,7 +13,8 @@ const PII_REDACTED = "[PII_REDACTED]";
 
 const PII_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
 	// US Social Security Number: 123-45-6789 or 123 45 6789
-	{ name: "ssn", pattern: /\b\d{3}[-\s]\d{2}[-\s]\d{4}\b/g },
+	// Backreferences ensure consistent separator (all dashes OR all spaces) to avoid false positives on dates
+	{ name: "ssn", pattern: /\b\d{3}(-)\d{2}\1\d{4}\b|\b\d{3}( )\d{2}\2\d{4}\b/g },
 	// US phone numbers — requires either:
 	//   - parenthesized area code: (123) 456-7890
 	//   - country code prefix: +1-123-456-7890, +1 123.456.7890

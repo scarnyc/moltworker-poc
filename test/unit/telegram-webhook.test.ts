@@ -64,7 +64,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-001",
-					data: "approve:conf-001",
+					data: "approve:conf-a1b2c3d4e5f60001",
 					from: { id: 12345 },
 				},
 			}),
@@ -90,7 +90,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-002",
-					data: "deny:conf-002",
+					data: "deny:conf-a1b2c3d4e5f60002",
 					from: { id: 12345 },
 				},
 			}),
@@ -111,7 +111,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-003",
-					data: "approve:conf-001",
+					data: "approve:conf-a1b2c3d4e5f60001",
 					from: { id: 99999 }, // Wrong user
 				},
 			}),
@@ -169,7 +169,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-spinner",
-					data: "approve:conf-999",
+					data: "approve:conf-a1b2c3d4e5f60999",
 					from: { id: 12345 },
 				},
 			}),
@@ -182,5 +182,119 @@ describe("Telegram Webhook Handler", () => {
 		);
 		const fetchBody = JSON.parse((mockFetch.mock.calls[0]?.[1] as RequestInit).body as string);
 		expect(fetchBody.callback_query_id).toBe("cq-spinner");
+	});
+
+	describe("fail-closed webhook secret", () => {
+		it("returns 503 when TELEGRAM_WEBHOOK_SECRET is not set", async () => {
+			const db = makeDb();
+			const app = new Hono<{ Bindings: Env }>();
+			app.post("/api/telegram/webhook", handleTelegramWebhook);
+
+			const envWithoutSecret = {
+				DB: db,
+				TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
+				TELEGRAM_CHAT_ID: "12345",
+				// TELEGRAM_WEBHOOK_SECRET intentionally omitted
+			} as unknown as Env;
+
+			const res = await app.fetch(
+				new Request("http://localhost/api/telegram/webhook", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Telegram-Bot-Api-Secret-Token": "some-token",
+					},
+					body: JSON.stringify({ message: { text: "hello" } }),
+				}),
+				envWithoutSecret,
+			);
+
+			expect(res.status).toBe(503);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("not configured");
+		});
+
+		it("returns 503 when TELEGRAM_WEBHOOK_SECRET is empty string", async () => {
+			const db = makeDb();
+			const app = new Hono<{ Bindings: Env }>();
+			app.post("/api/telegram/webhook", handleTelegramWebhook);
+
+			const envWithEmptySecret = {
+				DB: db,
+				TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
+				TELEGRAM_CHAT_ID: "12345",
+				TELEGRAM_WEBHOOK_SECRET: "",
+			} as unknown as Env;
+
+			const res = await app.fetch(
+				new Request("http://localhost/api/telegram/webhook", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Telegram-Bot-Api-Secret-Token": "some-token",
+					},
+					body: JSON.stringify({ message: { text: "hello" } }),
+				}),
+				envWithEmptySecret,
+			);
+
+			expect(res.status).toBe(503);
+		});
+	});
+
+	describe("confirmation ID format validation", () => {
+		it("rejects old-format short IDs (conf-001)", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db);
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					callback_query: {
+						id: "cq-bad-short",
+						data: "approve:conf-001",
+						from: { id: 12345 },
+					},
+				}),
+				mockEnv,
+			);
+
+			expect(res.status).toBe(400);
+		});
+
+		it("rejects uppercase hex with dashes (conf-XXXX-YYYY)", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db);
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					callback_query: {
+						id: "cq-bad-upper",
+						data: "approve:conf-XXXX-YYYY",
+						from: { id: 12345 },
+					},
+				}),
+				mockEnv,
+			);
+
+			expect(res.status).toBe(400);
+		});
+
+		it("rejects SQL injection in confirmation ID", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db);
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					callback_query: {
+						id: "cq-bad-sqli",
+						data: "approve:evil';DROP TABLE--",
+						from: { id: 12345 },
+					},
+				}),
+				mockEnv,
+			);
+
+			expect(res.status).toBe(400);
+		});
 	});
 });

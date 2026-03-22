@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { DEFAULT_NETWORK_POLICY } from "../security/network-policy";
+import { checkRegexSafety } from "../security/regex-safety";
 import { DEFAULT_TOOL_POLICY } from "../security/tool-policy";
 import type { Env, PolicyConfig, ToolPolicyConfig } from "../types";
 
@@ -15,6 +16,10 @@ function deepFreezeToolPolicy(policy: ToolPolicyConfig): ToolPolicyConfig {
 					throw new Error(
 						`Invalid regex in tool policy conditional rule for "${key}": ${rule.pattern} — ${err instanceof Error ? err.message : "invalid pattern"}`,
 					);
+				}
+				const issue = checkRegexSafety(rule.pattern);
+				if (issue) {
+					throw new Error(`Unsafe conditional rule pattern for tool "${key}": ${issue}`);
 				}
 			}
 		}
