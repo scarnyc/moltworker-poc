@@ -33,10 +33,10 @@ echo "  SESSION_ID:    ${SESSION_ID:-unset}"
 echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
 echo "  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-unset}"
 echo "  MCP_SERVER_URL:  ${MCP_SERVER_URL:-unset}"
-echo "  SANDBOX_AUTH_TOKEN: ${SANDBOX_AUTH_TOKEN:+[SET]}${SANDBOX_AUTH_TOKEN:-[UNSET]}"
+echo "  SANDBOX_AUTH_TOKEN: $([ -n "${SANDBOX_AUTH_TOKEN:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  OPENAI_API_KEY:    ${OPENAI_API_KEY:-[UNSET]}"
-echo "  CF_ACCOUNT_ID:     ${CF_ACCOUNT_ID:+[SET]}${CF_ACCOUNT_ID:-[UNSET]}"
-echo "  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:+[SET]}${AWS_ACCESS_KEY_ID:-[UNSET]}"
+echo "  CF_ACCOUNT_ID:     $([ -n "${CF_ACCOUNT_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
+echo "  AWS_ACCESS_KEY_ID: $([ -n "${AWS_ACCESS_KEY_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
 echo "========================================"
@@ -166,18 +166,14 @@ if [ -f "$PROMPT_FILE" ]; then
     echo "Found prompt at ${PROMPT_FILE}"
     echo "  Content: $(cat "$PROMPT_FILE" | head -5)"
     PROMPT_CONTENT=$(cat "$PROMPT_FILE")
-    echo "Running OpenClaw..."
+    echo "Running OpenClaw agent..."
     echo "  OPENCLAW_LOG_LEVEL: ${OPENCLAW_LOG_LEVEL:-info}"
 
     # Run openclaw with verbose logging
     export OPENCLAW_LOG_LEVEL="${OPENCLAW_LOG_LEVEL:-debug}"
 
-    # Discover available CLI commands
-    echo "  openclaw help output:"
-    openclaw --help 2>&1 | head -20 || true
-
-    # Try: pipe prompt via stdin with -p (print mode, non-interactive)
-    if echo "$PROMPT_CONTENT" | openclaw -p > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
+    # openclaw agent --message runs a single agent turn
+    if openclaw agent --message "$PROMPT_CONTENT" --local --json > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
         echo "Briefing complete — response written to ${RESPONSE_FILE}"
         echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
     else
