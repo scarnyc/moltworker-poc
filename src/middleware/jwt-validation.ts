@@ -40,6 +40,10 @@ async function fetchJwks(teamDomain: string): Promise<Map<string, CryptoKey>> {
 		return jwksCache.keys;
 	}
 
+	if (!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(teamDomain)) {
+		throw new AuthenticationError("CF_ACCESS_TEAM_DOMAIN must match *.cloudflareaccess.com");
+	}
+
 	const url = `https://${teamDomain}/cdn-cgi/access/certs`;
 	const response = await fetch(url);
 	if (!response.ok) {
@@ -107,7 +111,21 @@ function base64urlDecode(str: string): Uint8Array {
 // JWT verification
 // ---------------------------------------------------------------------------
 
-async function verifyJwtSignature(token: string, keys: Map<string, CryptoKey>): Promise<JwtClaims> {
+interface VerifyJwtOptions {
+	token: string;
+	teamDomain: string;
+	expectedAud?: string;
+	forceRefresh?: boolean;
+}
+
+interface VerifyJwtResult {
+	userId: string;
+	payload: JwtClaims;
+}
+
+async function verifyJwtSignature(options: VerifyJwtOptions): Promise<VerifyJwtResult> {
+	const { token, teamDomain, expectedAud, forceRefresh = false } = options;
+
 	const parts = token.split(".");
 	if (parts.length !== 3) {
 		throw new AuthenticationError("Malformed JWT: expected 3 parts");
@@ -137,8 +155,14 @@ async function verifyJwtSignature(token: string, keys: Map<string, CryptoKey>): 
 		throw new AuthenticationError("JWT missing kid in header");
 	}
 
+	const keys = await fetchJwks(teamDomain);
 	const key = keys.get(header.kid);
 	if (!key) {
+		// Retry once with a fresh JWKS fetch in case keys were rotated
+		if (!forceRefresh) {
+			jwksCache = null;
+			return verifyJwtSignature({ ...options, forceRefresh: true });
+		}
 		throw new AuthenticationError(`JWT kid "${header.kid}" not found in JWKS`);
 	}
 
@@ -172,12 +196,23 @@ async function verifyJwtSignature(token: string, keys: Map<string, CryptoKey>): 
 		throw new AuthenticationError("JWT expired or missing expiration");
 	}
 
+	// Validate audience claim when CF_ACCESS_AUD is configured
+	if (expectedAud) {
+		const tokenAud = payload.aud;
+		const audMatch = Array.isArray(tokenAud)
+			? tokenAud.includes(expectedAud)
+			: tokenAud === expectedAud;
+		if (!audMatch) {
+			throw new AuthenticationError("JWT audience mismatch");
+		}
+	}
+
 	const userId = payload.sub || payload.email;
 	if (!userId) {
 		throw new AuthenticationError("JWT missing identity claim: neither 'sub' nor 'email' present");
 	}
 
-	return payload;
+	return { userId, payload };
 }
 
 // ---------------------------------------------------------------------------
@@ -206,10 +241,12 @@ export const jwtValidationMiddleware: MiddlewareHandler<{
 	}
 
 	try {
-		const keys = await fetchJwks(teamDomain);
-		const payload = await verifyJwtSignature(jwtHeader, keys);
+		const { userId, payload } = await verifyJwtSignature({
+			token: jwtHeader,
+			teamDomain,
+			expectedAud: c.env.CF_ACCESS_AUD,
+		});
 
-		const userId = payload.sub || payload.email;
 		c.set("userId", userId);
 		c.set("jwtClaims", payload);
 	} catch (err) {

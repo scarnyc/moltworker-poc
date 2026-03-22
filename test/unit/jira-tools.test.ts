@@ -101,6 +101,35 @@ describe("Jira Tools", () => {
 		});
 	});
 
+	describe("ATLASSIAN_DOMAIN validation", () => {
+		it("rejects non-atlassian.net domain (evil.com)", async () => {
+			const evilEnv = { ...mockEnv, ATLASSIAN_DOMAIN: "evil.com" };
+			await expect(searchJira({ jql: "project = PROJ" }, evilEnv)).rejects.toThrow(
+				"Invalid ATLASSIAN_DOMAIN",
+			);
+		});
+
+		it("rejects subdomain injection (evil.com.atlassian.net.evil.com)", async () => {
+			const evilEnv = {
+				...mockEnv,
+				ATLASSIAN_DOMAIN: "evil.com.atlassian.net.evil.com",
+			};
+			await expect(searchJira({ jql: "project = PROJ" }, evilEnv)).rejects.toThrow(
+				"Invalid ATLASSIAN_DOMAIN",
+			);
+		});
+
+		it("accepts valid company.atlassian.net domain", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ issues: [] }),
+			});
+			const validEnv = { ...mockEnv, ATLASSIAN_DOMAIN: "company.atlassian.net" };
+			// Should not throw — valid domain
+			await expect(searchJira({ jql: "project = PROJ" }, validEnv)).resolves.toBeDefined();
+		});
+	});
+
 	describe("createJiraIssue", () => {
 		it("is marked as requiring HITL", () => {
 			expect(createJiraIssue.requiresHitl).toBe(true);

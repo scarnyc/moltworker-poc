@@ -4,6 +4,7 @@ import type {
 	ToolPolicyConfig,
 	ToolPolicyEntry,
 } from "../types";
+import { checkRegexSafety } from "./regex-safety";
 
 /**
  * Default tool policy — three-tier approval model (Rampart-inspired).
@@ -114,15 +115,9 @@ function evaluateConditionalRules(
 
 		const strValue = String(fieldValue);
 		// ReDoS safety: reject patterns that are too long or contain nested quantifiers
-		if (rule.pattern.length > 200) {
-			console.error(
-				`Tool policy: pattern too long (${rule.pattern.length} chars) for field "${rule.field}" — denying`,
-			);
-			return "deny";
-		}
-		if (/(\+|\*|\{[^}]+\})\)?(\+|\*|\{[^}]+\})/.test(rule.pattern)) {
-			console.error(`Tool policy: potential ReDoS pattern for field "${rule.field}" — denying`);
-			return "deny";
+		const issue = checkRegexSafety(rule.pattern);
+		if (issue) {
+			return "deny"; // Unsafe pattern — deny as precaution
 		}
 		try {
 			const regex = new RegExp(rule.pattern, "i");
