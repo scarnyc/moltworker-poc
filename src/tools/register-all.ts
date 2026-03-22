@@ -2,6 +2,7 @@ import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
 import { braveSearchTool } from "./brave-search";
+import { checkConfirmationTool } from "./check-confirmation";
 import {
 	browserClickTool,
 	browserEvaluateTool,
@@ -114,6 +115,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Memory (1 tool)
 	asToolDef(memSearchTool, "memory"),
+
+	// HITL Confirmation (1 tool — read-only, auto-approved)
+	asToolDef(checkConfirmationTool, "confirmation"),
 ];
 
 export function registerAllTools(): void {
