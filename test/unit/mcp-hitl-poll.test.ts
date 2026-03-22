@@ -49,9 +49,7 @@ describe("HITL poll helpers", () => {
 			expect(result).toBe(true);
 
 			// Verify the correct SQL was used
-			expect(mockDb.prepare).toHaveBeenCalledWith(
-				expect.stringContaining("pending_confirmations"),
-			);
+			expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("pending_confirmations"));
 			expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("status = 'approved'"));
 		});
 

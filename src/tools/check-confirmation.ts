@@ -60,10 +60,7 @@ export const checkConfirmationTool = {
 	requiresHitl: false as const,
 	credentialKey: undefined,
 
-	async handler(
-		args: unknown,
-		env: Record<string, unknown>,
-	): Promise<{ content: string }> {
+	async handler(args: unknown, env: Record<string, unknown>): Promise<{ content: string }> {
 		const parsed = CheckConfirmationSchema.parse(args);
 		const result = await checkConfirmation(env, parsed);
 		return { content: JSON.stringify(result) };

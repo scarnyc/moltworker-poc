@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	CheckConfirmationSchema,
 	checkConfirmation,
 	checkConfirmationTool,
-	CheckConfirmationSchema,
 } from "../../src/tools/check-confirmation";
 
 function makeDb(
@@ -46,16 +46,12 @@ describe("check_confirmation tool", () => {
 		});
 
 		it("rejects invalid confirmation ID formats", () => {
-			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "invalid" }).success).toBe(
+			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "invalid" }).success).toBe(false);
+			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "" }).success).toBe(false);
+			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "conf-abc!@#" }).success).toBe(
 				false,
 			);
-			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "" }).success).toBe(false);
-			expect(
-				CheckConfirmationSchema.safeParse({ confirmation_id: "conf-abc!@#" }).success,
-			).toBe(false);
-			expect(
-				CheckConfirmationSchema.safeParse({ confirmation_id: "conf-" }).success,
-			).toBe(false);
+			expect(CheckConfirmationSchema.safeParse({ confirmation_id: "conf-" }).success).toBe(false);
 		});
 
 		it("rejects missing confirmation_id", () => {
@@ -103,10 +99,9 @@ describe("check_confirmation tool", () => {
 
 		it("throws for non-existent confirmation", async () => {
 			await expect(
-				checkConfirmation(
-					{ DB: makeEmptyDb() } as unknown as Record<string, unknown>,
-					{ confirmation_id: "conf-nonexistent" },
-				),
+				checkConfirmation({ DB: makeEmptyDb() } as unknown as Record<string, unknown>, {
+					confirmation_id: "conf-nonexistent",
+				}),
 			).rejects.toThrow("not found");
 		});
 	});
