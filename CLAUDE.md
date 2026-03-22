@@ -85,13 +85,14 @@ Remaining to complete later:
 | 6 | #10 | 554 | Merged — Granola rewrite + security hardening |
 | 7 | #11 | 660 | Merged — MVP backlog: skills, security invariants, infra, docs |
 | 8 | #15 | 990 | Merged — v.1: model routing, shared memory, browser automation |
+| 9 | #16 | 1054 | Merged — v.2: HITL confirmation, adaptive reasoning, OpenClaw config |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (990 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1054 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -106,7 +107,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
-- Tool policy completeness test hardcodes expected tool count (currently 30) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- Tool policy completeness test hardcodes expected tool count (currently 31) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
 - `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 
 ---
