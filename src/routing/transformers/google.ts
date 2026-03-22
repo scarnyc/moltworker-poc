@@ -38,6 +38,7 @@ interface GeminiRequestBody {
 	generationConfig?: {
 		temperature?: number;
 		maxOutputTokens?: number;
+		thinkingConfig?: { thinkingLevel: string };
 	};
 }
 
@@ -61,6 +62,27 @@ interface GeminiResponseBody {
 }
 
 // --- Transformer ---
+
+/**
+ * Map OpenAI reasoning effort levels to Gemini thinkingLevel.
+ */
+function mapReasoningEffort(effort: string): string {
+	switch (effort) {
+		case "none":
+		case "minimal":
+			return "minimal";
+		case "low":
+			return "low";
+		case "medium":
+			return "medium";
+		case "high":
+		case "xhigh":
+		case "max":
+			return "high";
+		default:
+			return "medium";
+	}
+}
 
 /**
  * Convert OpenAI messages to Gemini contents format.
@@ -153,6 +175,14 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 		if (body.max_tokens !== undefined) {
 			generationConfig.maxOutputTokens = body.max_tokens;
 		}
+		// Map reasoning.effort → Gemini thinkingConfig
+		const reasoning = body.reasoning as { effort?: string } | undefined;
+		if (reasoning?.effort) {
+			generationConfig.thinkingConfig = {
+				thinkingLevel: mapReasoningEffort(reasoning.effort),
+			};
+		}
+
 		if (Object.keys(generationConfig).length > 0) {
 			geminiBody.generationConfig = generationConfig;
 		}
