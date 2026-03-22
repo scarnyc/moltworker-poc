@@ -172,21 +172,22 @@ if [ -f "$PROMPT_FILE" ]; then
     # Run openclaw with verbose logging
     export OPENCLAW_LOG_LEVEL="${OPENCLAW_LOG_LEVEL:-debug}"
 
-    # openclaw agent --message runs a single agent turn (plain text output, not --json)
-    if openclaw agent --message "$PROMPT_CONTENT" --local > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
-        echo "Briefing complete — response written to ${RESPONSE_FILE}"
-        echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
-    else
-        exit_code=$?
+    # openclaw agent --message runs a single agent turn
+    # Capture ALL output (stdout + stderr) to response file for debugging
+    echo "--- openclaw agent output ---" > "$RESPONSE_FILE"
+    openclaw agent --message "$PROMPT_CONTENT" --local >> "$RESPONSE_FILE" 2>&1
+    exit_code=$?
+    echo "" >> "$RESPONSE_FILE"
+    echo "--- exit code: ${exit_code} ---" >> "$RESPONSE_FILE"
+
+    if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
-        echo "" >> "$RESPONSE_FILE"
-        echo "--- OpenClaw failed (exit code ${exit_code}) ---" >> "$RESPONSE_FILE"
-        echo "" >> "$RESPONSE_FILE"
-        echo "--- stderr ---" >> "$RESPONSE_FILE"
-        cat "${SESSION_DIR}/stderr.log" >> "$RESPONSE_FILE" 2>/dev/null || true
         echo "" >> "$RESPONSE_FILE"
         echo "--- Debug Log ---" >> "$RESPONSE_FILE"
         cat "$DEBUG_LOG" >> "$RESPONSE_FILE" 2>/dev/null || true
+    else
+        echo "Briefing complete — response written to ${RESPONSE_FILE}"
+        echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
     fi
     sleep infinity
 fi
