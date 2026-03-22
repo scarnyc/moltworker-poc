@@ -20,6 +20,7 @@
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md`
 - [ ] onboard OC and set preferences + config + reasoning + hooks etc.
 - [ ] Create guide to make it more intuitive and user friendly
+- [ ] Create state machine diagram
 - [ ] Pen test, JWT, OWASP Top 10
 
 ## v.3
