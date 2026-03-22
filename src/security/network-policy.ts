@@ -10,6 +10,7 @@ export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
 		"api.search.brave.com",
 		"api.telegram.org",
 		"gateway.ai.cloudflare.com",
+		"api.browserbase.com",
 	],
 	deniedDomains: [
 		"ngrok-free.app",
@@ -54,6 +55,42 @@ export function validateNetworkPolicy(url: URL, policy: NetworkPolicyConfig): vo
 	// Check allowed domains
 	if (!isDomainAllowed(hostname, policy.allowedDomains)) {
 		throw new EgressError(`Domain ${hostname} not in allowed domains`);
+	}
+}
+
+/**
+ * Validate a URL for browser tools: SSRF guard + exfiltration domain blocklist.
+ * Does NOT enforce the domain allowlist (browser tools navigate to arbitrary URLs).
+ */
+export function validateBrowserUrl(url: string | URL): void {
+	let parsed: URL;
+	try {
+		parsed = url instanceof URL ? url : new URL(url);
+	} catch {
+		throw new EgressError(
+			`Invalid URL for browser validation: "${typeof url === "string" ? url.slice(0, 100) : url}"`,
+		);
+	}
+
+	// SSRF guard — blocks private IPs, metadata, non-HTTPS
+	validateEgressDestination(parsed);
+
+	const hostname = parsed.hostname.toLowerCase();
+
+	// Check denied domains (exfiltration blocklist)
+	const policy = DEFAULT_NETWORK_POLICY;
+	if (policy.deniedDomains.some((d) => hostname === d || hostname.endsWith(`.${d}`))) {
+		throw new EgressError(`Domain explicitly denied: ${hostname}`);
+	}
+
+	// Check denied patterns
+	if (
+		policy.deniedPatterns.some((p) => {
+			p.lastIndex = 0;
+			return p.test(hostname);
+		})
+	) {
+		throw new EgressError(`Domain matches denied pattern: ${hostname}`);
 	}
 }
 

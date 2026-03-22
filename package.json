@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/containers": "^0.1.1",
+		"@cloudflare/playwright": "^1.1.2",
 		"hono": "^4",
 		"zod": "^3"
 	},

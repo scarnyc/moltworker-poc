@@ -6,6 +6,8 @@
 // Container gets 10 env vars: SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth,
 // placeholder key, Google read-only token, R2 FUSE credentials (3).
 
+import type { BrowserWorker } from "@cloudflare/playwright";
+
 export type Env = {
 	// Cloudflare bindings
 	DB: D1Database;
@@ -15,6 +17,7 @@ export type Env = {
 	R2_SESSIONS: R2Bucket;
 	R2_WORKSPACE: R2Bucket; // Code Container task workspace
 	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
+	BROWSER: BrowserWorker; // Cloudflare Browser Rendering binding
 
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;
@@ -104,6 +107,7 @@ export type OwaspCategory =
 	| "data-write"
 	| "data-write-destructive"
 	| "web-search"
+	| "web-browse"
 	| "notification"
 	| "code-execution"
 	| "uncategorized";
