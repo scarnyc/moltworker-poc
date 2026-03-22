@@ -232,6 +232,7 @@ PERSONA_FILES=(
     "persona/USER.md"
     "persona/TOOLS.md"
     "persona/IDENTITY.md"
+    "persona/HEARTBEAT.md"
 )
 
 for persona_file in "${PERSONA_FILES[@]}"; do
@@ -251,7 +252,24 @@ for persona_file in "${PERSONA_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 8b. Sync productivity-hub data to R2 workspace
+# 8b. Upload openclaw.json to R2 workspace
+# ---------------------------------------------------------------------------
+heading "Uploading openclaw.json to R2"
+
+if [[ -f "openclaw.json" ]]; then
+    if wrangler r2 object put "moltworker-workspace/openclaw.json" --file "openclaw.json" &>/dev/null; then
+        info "Uploaded openclaw.json"
+    else
+        err "Failed to upload openclaw.json"
+        exit 1
+    fi
+else
+    err "openclaw.json not found at project root"
+    exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# 8c. Sync productivity-hub data to R2 workspace
 # ---------------------------------------------------------------------------
 heading "Syncing productivity-hub to R2 workspace"
 
