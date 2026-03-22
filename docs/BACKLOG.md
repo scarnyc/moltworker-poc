@@ -10,40 +10,49 @@
 - [x] v0 State Machine diagram & quick start guide (Wave 7 — docs/state-machine-v0.md + docs/QUICKSTART.md)
 
 ## v.1
-- [ ] Plano model routing with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
-- [ ] LT Memory via sqlite-vec https://github.com/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
+- [ ] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
+- [ ] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
 - [ ] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
-- [ ] Rename resources from moltworker -> achilles: Important: Use a custom domain that's already owned to enable cloudflare WAF as described in detail here: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/WAF & Custom Domains.md` | Changing name in wrangler.toml creates a new worker on deploy. Secrets must be re-set, Telegram webhook re-pointed, and the old worker deleted | In CF dashboard (or via API): create AI Gateway named achilles | The D1 database (`moltworker-db`) and R2 buckets (`moltworker-storage`, etc.) also have 'moltworker' in their names. These can't be renamed without recreating + migrating data
+
+## v.2
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Claude Code integrations and heartbeats for coding tasks via notes
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md`
+- [ ] onboard OC and set preferences + config + reasoning + hooks etc.
 - [ ] Create guide to make it more intuitive and user friendly
+- [ ] Pen test, JWT, OWASP Top 10
 
-## v.2
+## v.3
 - [ ] Wire new job hunter agent, using job-hunter for inspiration; but make sure it's able to adapt and reflect (to avoid issues we experienced with CC's job-hunter) expand to messaging and referrals on LinkedIn, and using the Indeed MCP and greenhouse job search
 - [ ] SSH into claude code via android app (set up remote access)
 - [ ] Write-action HITL via ag-ui — replace TUI confirmation with rich ag-ui frontend
 - [ ] In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ 
 - [ ] Promptfoo for evals and red teaming (pen testing, adversarial attacks): https://github.com/promptfoo/promptfoo
 - [ ] Decide if Posthog is still needed for app analytics or whether we should use CF: https://posthog.com/
+- [ ] Rename resources from moltworker -> achilles: Important: Use a custom domain that's already owned to enable cloudflare WAF as described in detail here: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/WAF & Custom Domains.md` | Changing name in wrangler.toml creates a new worker on deploy. Secrets must be re-set, Telegram webhook re-pointed, and the old worker deleted | In CF dashboard (or via API): create AI Gateway named achilles | The D1 database (`moltworker-db`) and R2 buckets (`moltworker-storage`, etc.) also have 'moltworker' in their names. These can't be renamed without recreating + migrating data
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] Add Google Model Armor
 - [ ] JIRA setup for briefing
+- [ ] Pen test, JWT, OWASP Top 10
 
-## v.3
+## v.4
 - [ ] A2A for multi-agent orchestration
+- [ ] Evaluate Plano Arch-router for LLM-based model orchestration: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Plano Model Orchestration.md`
 - [ ] Wire new social media agent starting with LinkedIn and Substack
 - [ ] Wire new AI newsletter and briefing agent
 - [ ] CopilotKit integration — dedicated chatbot use case + AI learning prototype; ag-ui evaluation for MCP app integration
 - [ ] Wire new Financial agent for expense management, budgeting and retirement planning using retirement planner for inspiration
 - [ ] UCP integration — unified commerce protocol with x402 & Stripe MCP tools for shopping
+- [ ] Browserbase, Stagehand and Actionbook for Web Browsing
+- [ ] Pen test, JWT, OWASP Top 10
 
-## v.4
+## v.5
 - [ ] Build support for Claude API, Langchain, Pydantic, and Responses API
 - [ ] Build for CF workers support
 - [ ] Build for OSS (HF), deepseek, qwen and kimi as the top models
 - [ ] Paperclip: Open-source orchestration for zero-human companies | https://github.com/paperclipai/paperclip
 - [ ] Add OpenAI content moderation API
 - [ ] Build rampart-style LLM-based classification via workers: https://github.com/peg/rampart | Pattern matching handles 95%+ of decisions instantly. The optional rampart-verify sidecar adds LLM-based classification for ambiguous commands. All decisions go to a hash-chained audit trail.
-- Enable DLP in CF (requires upgrade of zero trust account)
-- Explore SSH into mac mini for desktop tasks
+- [ ] Enable DLP in CF (requires upgrade of zero trust account)
+- [ ] Explore SSH into mac mini for desktop tasks
+- [ ] Pen test, JWT, OWASP Top 10

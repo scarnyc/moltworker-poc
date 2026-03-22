@@ -184,22 +184,30 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 	},
 
 	normalizeResponse(responseBody: unknown): NormalizedResponse {
-		const resp = responseBody as AnthropicResponseBody;
+		const resp = responseBody as Record<string, unknown>;
+		if (!resp || typeof resp !== "object" || !Array.isArray(resp.content)) {
+			const respType = (resp as Record<string, unknown>)?.type ?? "unknown";
+			throw new Error(
+				`Unexpected Anthropic response shape: missing 'content' array (type="${respType}")`,
+			);
+		}
+		const typedResp = responseBody as AnthropicResponseBody;
 
 		// Extract text content from Anthropic content blocks
-		const textContent = resp.content
+		const textContent = typedResp.content
 			.filter((block) => block.type === "text")
 			.map((block) => block.text)
 			.join("");
 
 		const cachedTokens =
-			(resp.usage.cache_read_input_tokens ?? 0) + (resp.usage.cache_creation_input_tokens ?? 0);
+			(typedResp.usage.cache_read_input_tokens ?? 0) +
+			(typedResp.usage.cache_creation_input_tokens ?? 0);
 
 		return {
-			id: resp.id,
+			id: typedResp.id,
 			object: "chat.completion",
 			created: Math.floor(Date.now() / 1000),
-			model: resp.model,
+			model: typedResp.model,
 			choices: [
 				{
 					index: 0,
@@ -207,13 +215,13 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 						role: "assistant",
 						content: textContent || null,
 					},
-					finish_reason: mapStopReason(resp.stop_reason),
+					finish_reason: mapStopReason(typedResp.stop_reason),
 				},
 			],
 			usage: {
-				prompt_tokens: resp.usage.input_tokens,
-				completion_tokens: resp.usage.output_tokens,
-				total_tokens: resp.usage.input_tokens + resp.usage.output_tokens,
+				prompt_tokens: typedResp.usage.input_tokens,
+				completion_tokens: typedResp.usage.output_tokens,
+				total_tokens: typedResp.usage.input_tokens + typedResp.usage.output_tokens,
 				prompt_tokens_details:
 					cachedTokens > 0
 						? {

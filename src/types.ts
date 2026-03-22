@@ -20,17 +20,16 @@ export type Env = {
 	BROWSER: BrowserWorker; // Cloudflare Browser Rendering binding
 
 	// Multi-provider AI bindings
-	AI: Ai;
-	BROWSER: Fetcher;
-	VECTORIZE: VectorizeIndex;
+	AI: Ai; // Workers AI (embeddings: @cf/baai/bge-small-en-v1.5)
+	VECTORIZE: VectorizeIndex; // Memory search index (384-dim, cosine)
 
 	// Workers Secrets (set via `wrangler secret put`)
 	SANDBOX_AUTH_TOKEN: string;
 	OPENAI_API_KEY: string;
 	ANTHROPIC_API_KEY: string;
 	GOOGLE_AI_KEY: string;
-	BROWSERBASE_API_KEY: string;
-	BROWSERBASE_PROJECT_ID: string;
+	BROWSERBASE_API_KEY: string; // v.1.1: Browserbase API fallback for anti-detection browsing
+	BROWSERBASE_PROJECT_ID: string; // v.1.1: Browserbase project for persistent sessions
 	ATLASSIAN_API_TOKEN: string;
 	ATLASSIAN_EMAIL: string;
 	ATLASSIAN_DOMAIN: string;

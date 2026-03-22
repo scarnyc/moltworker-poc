@@ -574,8 +574,8 @@ describe("Browser Tools", () => {
 			}
 		});
 
-		it("total tool policy count is 29", () => {
-			expect(Object.keys(DEFAULT_TOOL_POLICY).length).toBe(29);
+		it("total tool policy count is 30", () => {
+			expect(Object.keys(DEFAULT_TOOL_POLICY).length).toBe(30);
 		});
 	});
 

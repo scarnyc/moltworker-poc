@@ -15,13 +15,23 @@ async function withBrowser<T>(
 	env: BrowserEnv,
 	fn: (browser: { newPage: () => Promise<BrowserPage> }) => Promise<T>,
 ): Promise<T> {
-	// Dynamic import to avoid bundling issues when BROWSER binding is not present
-	const playwright = await import("@cloudflare/playwright");
-	const browser = await playwright.launch(env.BROWSER);
+	let browser: { newPage: () => Promise<BrowserPage>; close: () => Promise<void> };
+	try {
+		// Dynamic import to avoid bundling issues when BROWSER binding is not present
+		const playwright = await import("@cloudflare/playwright");
+		browser = await playwright.launch(env.BROWSER);
+	} catch (launchErr) {
+		const msg = launchErr instanceof Error ? launchErr.message : "unknown";
+		throw new Error(`Browser Rendering unavailable (launch failed: ${msg}). Check BROWSER binding.`);
+	}
 	try {
 		return await fn(browser);
 	} finally {
-		await browser.close();
+		try {
+			await browser.close();
+		} catch {
+			/* browser already closed or disconnected */
+		}
 	}
 }
 
