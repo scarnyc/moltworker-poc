@@ -13,8 +13,17 @@ import type { Env } from "../types";
  *
  * Security: Container never sees OPENAI_API_KEY. Worker injects at proxy time.
  */
+/** Allowlisted OpenAI API paths — only these paths are forwarded to AI Gateway. */
+export const ALLOWED_LLM_PATHS = new Set([
+	"/v1/chat/completions",
+	"/v1/responses",
+	"/v1/embeddings",
+	"/v1/models",
+]);
+
 export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// Auth validated by sandboxAuth() middleware in worker.ts — no duplicate check needed
+	const requestId = c.req.header("X-Request-Id") ?? crypto.randomUUID();
 
 	// 1. Parse body — reject malformed JSON early
 	let body: unknown;
@@ -24,15 +33,19 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		return c.json({ error: "Invalid JSON body" }, 400);
 	}
 
-	// 3. Extract the path suffix (e.g., /v1/chat/completions)
+	// 2. Extract and validate the path suffix (e.g., /v1/chat/completions)
 	const url = new URL(c.req.url);
-	const pathSuffix = url.pathname.replace("/api/sandbox/llm", "");
+	const rawSuffix = url.pathname.replace("/api/sandbox/llm", "");
+	// Normalize to prevent path traversal (e.g., /v1/../admin → /admin)
+	const pathSuffix = new URL(rawSuffix || "/", "https://placeholder").pathname;
 
-	// 4. Forward to AI Gateway with real API key — never expose OPENAI_API_KEY to container
+	if (!ALLOWED_LLM_PATHS.has(pathSuffix)) {
+		console.warn(`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}"`);
+		return c.json({ error: `Disallowed LLM API path: ${pathSuffix}` }, 400);
+	}
+
+	// 3. Forward to AI Gateway with real API key — never expose OPENAI_API_KEY to container
 	const gatewayUrl = `${c.env.AI_GATEWAY_URL}${pathSuffix}`;
-
-	// 5. Audit log the request before forwarding
-	const requestId = c.req.header("X-Request-Id") ?? crypto.randomUUID();
 	console.log(`[${requestId}] llm_proxy: path="${pathSuffix}" gateway="${c.env.AI_GATEWAY_URL}"`);
 
 	try {

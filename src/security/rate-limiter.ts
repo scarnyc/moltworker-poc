@@ -1,9 +1,15 @@
 /**
  * Per-session rate limiter (Invariant #9).
  *
- * Sliding window rate limiter using in-memory timestamp arrays.
- * Workers are short-lived, so in-memory state is acceptable.
- * AI Gateway provides the durable rate limiting layer.
+ * Sliding-window rate limiter using in-memory timestamp arrays.
+ *
+ * LIMITATION: State is ephemeral — it resets when the Worker isolate is recycled.
+ * This provides within-invocation burst protection only. Durable cross-request rate
+ * limiting is enforced by Cloudflare AI Gateway (the primary control).
+ *
+ * If multi-tenant or cross-request durability is needed, migrate to KV-backed
+ * sliding window: key pattern `rate:${sessionId}`, value = JSON timestamp array,
+ * TTL = 120s. Accept eventual consistency as acceptable for rate limiting.
  */
 
 export interface RateLimiterConfig {

@@ -8,7 +8,7 @@
  */
 
 import { z } from "zod";
-import { validateEgressDestination } from "../security/ssrf-guard";
+import { validateEgressUrl } from "../security/network-policy";
 import { refreshFullScopeToken } from "../services/google-oauth";
 import type { Env } from "../types";
 
@@ -63,7 +63,7 @@ async function sendEmailHandler(
 
 	const sendUrl = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
 	// Invariant #8: SSRF guard even for hardcoded Google API URLs (defense-in-depth)
-	validateEgressDestination(new URL(sendUrl));
+	validateEgressUrl(sendUrl);
 
 	const res = await fetch(sendUrl, {
 		method: "POST",
@@ -89,7 +89,7 @@ async function createCalendarEventHandler(
 	const token = await getWriteToken(env);
 
 	const calUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
-	validateEgressDestination(new URL(calUrl));
+	validateEgressUrl(calUrl);
 
 	const res = await fetch(calUrl, {
 		method: "POST",
@@ -165,7 +165,7 @@ async function createKeepNoteHandler(
 	const token = await getWriteToken(env);
 
 	const createUrl = "https://keep.googleapis.com/v1/notes";
-	validateEgressDestination(new URL(createUrl));
+	validateEgressUrl(createUrl);
 
 	const res = await fetch(createUrl, {
 		method: "POST",
@@ -200,7 +200,7 @@ async function deleteKeepNoteHandler(
 	const token = await getWriteToken(env);
 
 	const deleteUrl = `https://keep.googleapis.com/v1/notes/${input.noteId}`;
-	validateEgressDestination(new URL(deleteUrl));
+	validateEgressUrl(deleteUrl);
 
 	const res = await fetch(deleteUrl, {
 		method: "DELETE",

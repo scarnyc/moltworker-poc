@@ -113,6 +113,17 @@ function evaluateConditionalRules(
 		if (fieldValue === undefined) continue;
 
 		const strValue = String(fieldValue);
+		// ReDoS safety: reject patterns that are too long or contain nested quantifiers
+		if (rule.pattern.length > 200) {
+			console.error(
+				`Tool policy: pattern too long (${rule.pattern.length} chars) for field "${rule.field}" — denying`,
+			);
+			return "deny";
+		}
+		if (/(\+|\*|\{[^}]+\})\)?(\+|\*|\{[^}]+\})/.test(rule.pattern)) {
+			console.error(`Tool policy: potential ReDoS pattern for field "${rule.field}" — denying`);
+			return "deny";
+		}
 		try {
 			const regex = new RegExp(rule.pattern, "i");
 			if (regex.test(strValue)) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validateEgressDestination } from "../security/ssrf-guard";
+import { validateEgressUrl } from "../security/network-policy";
 import type { Env } from "../types";
 
 const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
@@ -32,7 +32,11 @@ function jiraHeaders(
 }
 
 function jiraBaseUrl(env: Pick<Env, "ATLASSIAN_DOMAIN">): string {
-	return `https://${env.ATLASSIAN_DOMAIN}/rest/api/3`;
+	const domain = env.ATLASSIAN_DOMAIN;
+	if (!/^[a-zA-Z0-9-]+\.atlassian\.net$/.test(domain)) {
+		throw new Error(`Invalid ATLASSIAN_DOMAIN: must match *.atlassian.net, got "${domain}"`);
+	}
+	return `https://${domain}/rest/api/3`;
 }
 
 export async function searchJira(
@@ -41,7 +45,7 @@ export async function searchJira(
 ): Promise<{ content: string }> {
 	const input = SearchJiraSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/search?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}`;
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	if (!res.ok) {
@@ -57,7 +61,7 @@ export async function getJiraIssue(
 ): Promise<{ content: string }> {
 	const input = GetJiraIssueSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/issue/${input.key}`;
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	if (!res.ok) {
@@ -73,7 +77,7 @@ async function createJiraIssueHandler(
 ): Promise<{ content: string }> {
 	const input = CreateJiraIssueSchema.parse(args);
 	const url = `${jiraBaseUrl(env)}/issue`;
-	validateEgressDestination(new URL(url));
+	validateEgressUrl(url);
 
 	const body: Record<string, unknown> = {
 		fields: {
