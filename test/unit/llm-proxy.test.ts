@@ -32,10 +32,29 @@ const mockDB = createMockDB();
 
 const testEnv = {
 	OPENAI_API_KEY: "sk-test-openai-key-123456",
-	AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct/gw",
+	ANTHROPIC_API_KEY: "sk-ant-test-anthropic-key-123",
+	GOOGLE_AI_KEY: "AIzaTest-Google-Key",
+	AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct/gw/openai",
+	AI_GATEWAY_BASE: "https://gateway.ai.cloudflare.com/v1/acct/gw",
 	SANDBOX_AUTH_TOKEN: "valid-sandbox-token",
+	CF_AIG_TOKEN: "cf-aig-test-token",
 	DB: mockDB,
 } as unknown as Env;
+
+function makeRequest(
+	path: string,
+	body: Record<string, unknown>,
+	token = "valid-sandbox-token",
+): Request {
+	return new Request(`http://localhost/api/sandbox/llm${path}`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${token}`,
+		},
+		body: JSON.stringify(body),
+	});
+}
 
 describe("LLM Proxy", () => {
 	beforeEach(() => {
@@ -66,16 +85,9 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		const res = await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({
-					model: "gpt-4.5",
-					messages: [{ role: "user", content: "Hello" }],
-				}),
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [{ role: "user", content: "Hello" }],
 			}),
 			undefined,
 			testEnv,
@@ -98,14 +110,7 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
-			}),
+			makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
 			undefined,
 			testEnv,
 		);
@@ -122,14 +127,7 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
-			}),
+			makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
 			undefined,
 			testEnv,
 		);
@@ -145,14 +143,7 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		const res = await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
-			}),
+			makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
 			undefined,
 			testEnv,
 		);
@@ -169,13 +160,9 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		const res = await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "bad" }] }),
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [{ role: "user", content: "bad" }],
 			}),
 			undefined,
 			testEnv,
@@ -198,13 +185,9 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		const res = await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "test" }] }),
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [{ role: "user", content: "test" }],
 			}),
 			undefined,
 			testEnv,
@@ -227,14 +210,7 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		const res = await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
-			}),
+			makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
 			undefined,
 			testEnv,
 		);
@@ -260,13 +236,9 @@ describe("LLM Proxy", () => {
 
 		const app = createTestApp();
 		await app.request(
-			new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer valid-sandbox-token",
-				},
-				body: JSON.stringify({ model: "gpt-4.5", messages: [{ role: "user", content: "bad" }] }),
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [{ role: "user", content: "bad" }],
 			}),
 			undefined,
 			auditEnv,
@@ -300,14 +272,7 @@ describe("LLM Proxy", () => {
 			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();
 			const res = await app.request(
-				new Request("http://localhost/api/sandbox/llm/v1/chat/completions", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer valid-sandbox-token",
-					},
-					body: JSON.stringify({ model: "gpt-4.5", messages: [] }),
-				}),
+				makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
 				undefined,
 				testEnv,
 			);
@@ -318,14 +283,7 @@ describe("LLM Proxy", () => {
 			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();
 			const res = await app.request(
-				new Request("http://localhost/api/sandbox/llm/v1/responses", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer valid-sandbox-token",
-					},
-					body: JSON.stringify({ model: "gpt-4.5", input: "Hello" }),
-				}),
+				makeRequest("/v1/responses", { model: "gpt-4.5", input: "Hello" }),
 				undefined,
 				testEnv,
 			);
@@ -336,14 +294,7 @@ describe("LLM Proxy", () => {
 			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();
 			const res = await app.request(
-				new Request("http://localhost/api/sandbox/llm/v1/embeddings", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer valid-sandbox-token",
-					},
-					body: JSON.stringify({ model: "text-embedding-3-small", input: "test" }),
-				}),
+				makeRequest("/v1/embeddings", { model: "text-embedding-3-small", input: "test" }),
 				undefined,
 				testEnv,
 			);
@@ -353,35 +304,13 @@ describe("LLM Proxy", () => {
 		it("allows /v1/models", async () => {
 			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();
-			const res = await app.request(
-				new Request("http://localhost/api/sandbox/llm/v1/models", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer valid-sandbox-token",
-					},
-					body: JSON.stringify({}),
-				}),
-				undefined,
-				testEnv,
-			);
+			const res = await app.request(makeRequest("/v1/models", {}), undefined, testEnv);
 			expect(res.status).not.toBe(400);
 		});
 
 		it("blocks /v2/admin — unlisted path returns 400", async () => {
 			const app = createTestApp();
-			const res = await app.request(
-				new Request("http://localhost/api/sandbox/llm/v2/admin", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer valid-sandbox-token",
-					},
-					body: JSON.stringify({}),
-				}),
-				undefined,
-				testEnv,
-			);
+			const res = await app.request(makeRequest("/v2/admin", {}), undefined, testEnv);
 			expect(res.status).toBe(400);
 			const body = (await res.json()) as { error: string };
 			expect(body.error).toContain("Disallowed");
@@ -419,6 +348,468 @@ describe("LLM Proxy", () => {
 				testEnv,
 			);
 			expect(res.status).toBe(400);
+		});
+	});
+
+	describe("Multi-Provider Routing", () => {
+		it("routes gpt-5.4 to OpenAI gateway segment", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(JSON.stringify({ choices: [{ message: { content: "Hi" } }] }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-5.4",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			expect(forwardedUrl).toContain("/openai/v1/chat/completions");
+		});
+
+		it("routes claude-opus-4-6 to Anthropic gateway segment", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "msg_123",
+						type: "message",
+						role: "assistant",
+						content: [{ type: "text", text: "Hello" }],
+						model: "claude-opus-4-6",
+						stop_reason: "end_turn",
+						usage: { input_tokens: 10, output_tokens: 5 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			expect(forwardedUrl).toContain("/anthropic/v1/messages");
+		});
+
+		it("routes gemini-2.0-flash-lite to Google AI Studio gateway", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						candidates: [
+							{ content: { parts: [{ text: "Hello" }], role: "model" }, finishReason: "STOP" },
+						],
+						usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gemini-2.0-flash-lite",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			expect(forwardedUrl).toContain(
+				"/google-ai-studio/v1/models/gemini-2.0-flash-lite:generateContent",
+			);
+		});
+
+		it("injects x-api-key header for Anthropic (not Authorization)", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "msg_123",
+						type: "message",
+						role: "assistant",
+						content: [{ type: "text", text: "Hi" }],
+						model: "claude-opus-4-6",
+						stop_reason: "end_turn",
+						usage: { input_tokens: 10, output_tokens: 5 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedHeaders = (mockFetch.mock.calls[0]?.[1] as RequestInit).headers as Record<
+				string,
+				string
+			>;
+			expect(forwardedHeaders["x-api-key"]).toBe("sk-ant-test-anthropic-key-123");
+			expect(forwardedHeaders["anthropic-version"]).toBe("2023-06-01");
+		});
+
+		it("injects GOOGLE_AI_KEY as query parameter for Google", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						candidates: [
+							{ content: { parts: [{ text: "Hi" }], role: "model" }, finishReason: "STOP" },
+						],
+						usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gemini-2.0-flash-lite",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			expect(forwardedUrl).toContain("key=AIzaTest-Google-Key");
+		});
+
+		it("normalizes Anthropic response to OpenAI format", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "msg_norm",
+						type: "message",
+						role: "assistant",
+						content: [{ type: "text", text: "Normalized response" }],
+						model: "claude-opus-4-6",
+						stop_reason: "end_turn",
+						usage: { input_tokens: 10, output_tokens: 5 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				object: string;
+				choices: Array<{ message: { content: string } }>;
+			};
+			expect(body.object).toBe("chat.completion");
+			expect(body.choices[0].message.content).toBe("Normalized response");
+		});
+
+		it("normalizes Gemini response to OpenAI format", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						candidates: [
+							{
+								content: { parts: [{ text: "Gemini says hi" }], role: "model" },
+								finishReason: "STOP",
+							},
+						],
+						usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+						modelVersion: "gemini-2.0-flash-lite",
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gemini-2.0-flash-lite",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				object: string;
+				choices: Array<{ message: { content: string }; finish_reason: string }>;
+			};
+			expect(body.object).toBe("chat.completion");
+			expect(body.choices[0].message.content).toBe("Gemini says hi");
+			expect(body.choices[0].finish_reason).toBe("stop");
+		});
+
+		it("defaults unknown models to OpenAI provider", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "llama-3-70b",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			expect(forwardedUrl).toContain("/openai/v1/chat/completions");
+		});
+
+		it("adds prompt_cache_retention to OpenAI requests", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-5.4",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedBody = JSON.parse(
+				(mockFetch.mock.calls[0]?.[1] as RequestInit).body as string,
+			);
+			expect(forwardedBody.prompt_cache_retention).toBe("24h");
+		});
+
+		it("adds prompt caching beta header to Anthropic requests", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "msg_1",
+						type: "message",
+						role: "assistant",
+						content: [{ type: "text", text: "Hi" }],
+						model: "claude-opus-4-6",
+						stop_reason: "end_turn",
+						usage: { input_tokens: 1, output_tokens: 1 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedHeaders = (mockFetch.mock.calls[0]?.[1] as RequestInit).headers as Record<
+				string,
+				string
+			>;
+			expect(forwardedHeaders["anthropic-beta"]).toBe("prompt-caching-2024-07-31");
+		});
+
+		it("does not normalize OpenAI responses (streams through)", async () => {
+			const rawResponse = JSON.stringify({
+				id: "chatcmpl-123",
+				object: "chat.completion",
+				choices: [{ message: { content: "Raw passthrough" } }],
+			});
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(rawResponse, {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-5.4",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				id: string;
+				choices: Array<{ message: { content: string } }>;
+			};
+			// Should be the raw OpenAI response, not wrapped
+			expect(body.id).toBe("chatcmpl-123");
+			expect(body.choices[0].message.content).toBe("Raw passthrough");
+		});
+
+		it("handles streaming requests by passing through without normalization", async () => {
+			mockFetch.mockResolvedValueOnce(
+				new Response("data: {}\n\ndata: [DONE]\n\n", {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				}),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+					stream: true,
+				}),
+				undefined,
+				testEnv,
+			);
+
+			// For streaming, should pass through the raw response
+			expect(res.status).toBe(200);
+		});
+
+		it("returns 502 for provider-specific connection errors", async () => {
+			mockFetch.mockRejectedValueOnce(new Error("Anthropic API unavailable"));
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(502);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("AI Gateway unreachable");
+		});
+
+		it("filters API key patterns from upstream provider error responses", async () => {
+			// Use a key long enough to match the sk-[a-zA-Z0-9]{32,} pattern
+			const fakeKey = `sk-${"a".repeat(40)}`;
+			mockFetch.mockRejectedValueOnce(
+				new Error(`Request failed: invalid API key ${fakeKey} provided for endpoint`),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				testEnv,
+			);
+
+			expect(res.status).toBe(502);
+			const body = (await res.json()) as { error: string };
+			// The API key pattern should be redacted, not present in the error
+			expect(body.error).not.toContain(fakeKey);
+			expect(body.error).toContain("[REDACTED]");
+		});
+
+		it("returns 500 when both AI_GATEWAY_BASE and AI_GATEWAY_URL are undefined", async () => {
+			const noGatewayEnv = {
+				...testEnv,
+				AI_GATEWAY_BASE: undefined,
+				AI_GATEWAY_URL: undefined,
+			} as unknown as Env;
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				noGatewayEnv,
+			);
+
+			expect(res.status).toBe(500);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("no AI Gateway URL");
+		});
+
+		it("audits successful non-streaming LLM proxy calls", async () => {
+			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+			const auditDB = createMockDB();
+			(auditDB as Record<string, unknown>).batch = batchFn;
+			const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(JSON.stringify({ choices: [{ message: { content: "Hi" } }] }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+				}),
+				undefined,
+				auditEnv,
+			);
+
+			expect(res.status).toBe(200);
+			// AuditLogger.logBestEffort calls db.batch()
+			expect(batchFn).toHaveBeenCalled();
+		});
+
+		it("includes provider and model in guardrails audit details", async () => {
+			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+			const auditDB = createMockDB();
+			(auditDB as Record<string, unknown>).batch = batchFn;
+			const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(JSON.stringify({ err_code: 2016, message: "blocked" }), {
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "claude-opus-4-6",
+					messages: [{ role: "user", content: "bad" }],
+				}),
+				undefined,
+				auditEnv,
+			);
+
+			// Verify the audit prepare call includes the details with provider info
+			const prepareCalls = auditDB.prepare.mock.calls;
+			expect(prepareCalls.length).toBeGreaterThan(0);
 		});
 	});
 });

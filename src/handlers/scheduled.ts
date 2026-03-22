@@ -15,6 +15,7 @@
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
+import { indexR2Files } from "../memory/indexer";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
@@ -56,6 +57,21 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			/* best-effort */
 		}
 		return; // Do NOT proceed without audit trail
+	}
+
+	// Memory indexing — index R2 markdown files into D1 (best-effort, non-blocking for briefing)
+	try {
+		const indexResult = await indexR2Files(env.DB, env.R2_SESSIONS, "memory/", "openclaw");
+		await logger.logBestEffort({
+			request_id: requestId,
+			action: "memory_index_complete",
+			actor: "cron",
+			details: JSON.stringify(indexResult),
+		});
+	} catch (indexErr) {
+		console.error(
+			`[scheduled] Memory indexing failed (non-fatal): ${indexErr instanceof Error ? indexErr.message : String(indexErr)}`,
+		);
 	}
 
 	let container: Awaited<ReturnType<typeof createOpenClawContainer>> | undefined;
