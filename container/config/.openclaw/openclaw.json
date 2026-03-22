@@ -4,7 +4,7 @@
     "providers": {
       "moltworker": {
         "baseUrl": "${OPENAI_BASE_URL}",
-        "apiKey": "placeholder",
+        "apiKey": "${SANDBOX_AUTH_TOKEN}",
         "api": "openai-completions",
         "models": [
           {
