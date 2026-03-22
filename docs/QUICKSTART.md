@@ -159,3 +159,65 @@ launchctl load ~/Library/LaunchAgents/com.moltworker.obsidian-sync.plist
 ```
 
 See [docs/state-machine-v0.md](state-machine-v0.md) for the full request pipeline.
+
+---
+
+## v.2 Operator Guide
+
+### Persona Customization
+
+The agent's identity lives in `persona/`:
+
+| File | Purpose |
+|------|---------|
+| `SOUL.md` | Core values, behavior rules, security identity |
+| `USER.md` | About the user (name, role, preferences) |
+| `AGENTS.md` | Workspace config, session startup, task management |
+| `TOOLS.md` | Tool inventory, HITL flow docs, gotchas |
+| `IDENTITY.md` | Name, emoji, theme |
+| `HEARTBEAT.md` | 30-min briefing checklist |
+
+After editing, upload to R2:
+```bash
+npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file persona/SOUL.md --remote
+# Repeat for each file, or run scripts/setup-cloudflare.sh
+```
+
+### OpenClaw Configuration
+
+`openclaw.json` configures the agent runtime:
+
+- **Model routing:** Custom `moltworker` provider routes GPT 5.4 (primary) → Claude Opus 4.6 → Gemini 3.1 Flash Lite through the Worker's LLM proxy
+- **Reasoning:** `thinkingDefault: "adaptive"` — model decides when to think. Worker translates per provider (OpenAI `reasoning.effort`, Anthropic `thinking.type: "adaptive"` + `output_config.effort`, Gemini `thinkingConfig.thinkingLevel`)
+- **Heartbeat:** Every 30 min, reads `HEARTBEAT.md`, surfaces urgent items via Telegram
+- **Security:** `tools.profile: "minimal"`, exec denied, elevated disabled, loop detection enabled
+
+### HITL Confirmation Flow
+
+Write tools (`send_email`, `create_calendar_event`, etc.) require Telegram approval:
+
+1. **Fast path (15s):** Worker holds the MCP request, polls D1 every 2s. If you tap Approve on Telegram within 15s, the tool executes seamlessly.
+2. **Slow path:** After 15s, returns `pending_confirmation` to the agent. Agent polls via `check_confirmation` tool every 10s, up to 5 minutes.
+3. **Re-call bypass:** If you approved the exact same tool+args within the last 5 minutes, it executes without re-prompting.
+
+### Heartbeat / Daily Briefings
+
+The heartbeat runs every 30 minutes with an isolated session (low token cost). Edit `persona/HEARTBEAT.md` to customize what gets checked:
+
+```markdown
+## Morning (before 9 AM ET)
+- Check Gmail for urgent/unread from last 12h
+- Check today's calendar
+- Check active JIRA tasks
+```
+
+### Troubleshooting
+
+| Issue | Fix |
+|-------|-----|
+| Container not starting | Check Docker is running, `npx wrangler deploy` rebuilds image |
+| MCP timeout | Worker has 15s poll window; if Telegram is slow, agent falls back to `check_confirmation` |
+| Confirmation expired | 5-minute TTL. Tap faster or increase TTL in `confirmation-gate.ts` |
+| Missing persona files | Run `npx wrangler r2 object put moltworker-workspace/workspace/<file> --file persona/<file> --remote` |
+| Vectorize not working | Verify index exists: `npx wrangler vectorize list` |
+| Memory API 401 | Set `ADMIN_API_KEY`: `wrangler secret put ADMIN_API_KEY` |
