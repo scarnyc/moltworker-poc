@@ -174,8 +174,7 @@ if [ -f "$PROMPT_FILE" ]; then
 
     # openclaw agent --message runs a single agent turn
     # Capture ALL output (stdout + stderr) to response file for debugging
-    echo "--- openclaw agent output ---" > "$RESPONSE_FILE"
-    openclaw agent --message "$PROMPT_CONTENT" --local >> "$RESPONSE_FILE" 2>&1
+    openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" > "$RESPONSE_FILE" 2>&1
     exit_code=$?
     echo "" >> "$RESPONSE_FILE"
     echo "--- exit code: ${exit_code} ---" >> "$RESPONSE_FILE"
