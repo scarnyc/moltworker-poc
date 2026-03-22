@@ -16,6 +16,9 @@ export type AguiEventType =
 	| "TEXT_MESSAGE_CONTENT"
 	| "TEXT_MESSAGE_END"
 	| "STATE_SNAPSHOT"
+	| "STATE_DELTA"
+	| "STEP_STARTED"
+	| "STEP_FINISHED"
 	| "RUN_FINISHED"
 	| "RUN_ERROR";
 
@@ -76,6 +79,25 @@ export interface RunErrorEvent extends AguiBaseEvent {
 	error: string;
 }
 
+export interface StateDeltaEvent extends AguiBaseEvent {
+	type: "STATE_DELTA";
+	delta: Array<{
+		op: "replace" | "add" | "remove";
+		path: string;
+		value?: unknown;
+	}>;
+}
+
+export interface StepStartedEvent extends AguiBaseEvent {
+	type: "STEP_STARTED";
+	stepName: string;
+}
+
+export interface StepFinishedEvent extends AguiBaseEvent {
+	type: "STEP_FINISHED";
+	stepName: string;
+}
+
 export type AguiEvent =
 	| RunStartedEvent
 	| ToolCallStartEvent
@@ -84,6 +106,9 @@ export type AguiEvent =
 	| TextMessageContentEvent
 	| TextMessageEndEvent
 	| StateSnapshotEvent
+	| StateDeltaEvent
+	| StepStartedEvent
+	| StepFinishedEvent
 	| RunFinishedEvent
 	| RunErrorEvent;
 
