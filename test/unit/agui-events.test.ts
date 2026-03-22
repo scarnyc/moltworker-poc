@@ -207,6 +207,89 @@ describe("AG-UI Event Types", () => {
 		expect(parsed.result).toBeUndefined();
 	});
 
+	it("formats STATE_DELTA event with JSON Patch operations", () => {
+		const event: AguiEvent = {
+			type: "STATE_DELTA",
+			timestamp: "2026-03-22T12:00:00Z",
+			runId: "run-123",
+			delta: [
+				{
+					op: "replace",
+					path: "/confirmations/0/status",
+					value: "approved",
+				},
+			],
+		};
+		const formatted = formatSseEvent(event);
+		const parsed = JSON.parse(formatted.slice(6).trim());
+		expect(parsed.type).toBe("STATE_DELTA");
+		expect(parsed.delta[0].op).toBe("replace");
+		expect(parsed.delta[0].path).toBe("/confirmations/0/status");
+		expect(parsed.delta[0].value).toBe("approved");
+	});
+
+	it("formats STATE_DELTA with add and remove operations", () => {
+		const event: AguiEvent = {
+			type: "STATE_DELTA",
+			timestamp: "2026-03-22T12:00:01Z",
+			runId: "run-123",
+			delta: [
+				{ op: "add", path: "/confirmations/-", value: { id: "conf-abc" } },
+				{ op: "remove", path: "/confirmations/0" },
+			],
+		};
+		const formatted = formatSseEvent(event);
+		const parsed = JSON.parse(formatted.slice(6).trim());
+		expect(parsed.delta).toHaveLength(2);
+		expect(parsed.delta[0].op).toBe("add");
+		expect(parsed.delta[1].op).toBe("remove");
+	});
+
+	it("formats STEP_STARTED event", () => {
+		const event: AguiEvent = {
+			type: "STEP_STARTED",
+			timestamp: "2026-03-22T12:00:00Z",
+			runId: "run-123",
+			stepName: "awaiting_confirmation",
+		};
+		const formatted = formatSseEvent(event);
+		const parsed = JSON.parse(formatted.slice(6).trim());
+		expect(parsed.type).toBe("STEP_STARTED");
+		expect(parsed.stepName).toBe("awaiting_confirmation");
+	});
+
+	it("formats STEP_FINISHED event", () => {
+		const event: AguiEvent = {
+			type: "STEP_FINISHED",
+			timestamp: "2026-03-22T12:00:00Z",
+			runId: "run-123",
+			stepName: "awaiting_confirmation",
+		};
+		const formatted = formatSseEvent(event);
+		const parsed = JSON.parse(formatted.slice(6).trim());
+		expect(parsed.type).toBe("STEP_FINISHED");
+		expect(parsed.stepName).toBe("awaiting_confirmation");
+	});
+
+	it("STEP_STARTED and STEP_FINISHED serialize to valid SSE", () => {
+		const started: AguiEvent = {
+			type: "STEP_STARTED",
+			timestamp: "2026-03-22T12:00:00Z",
+			runId: "run-456",
+			stepName: "tool_execution",
+		};
+		const finished: AguiEvent = {
+			type: "STEP_FINISHED",
+			timestamp: "2026-03-22T12:00:05Z",
+			runId: "run-456",
+			stepName: "tool_execution",
+		};
+		expect(formatSseEvent(started)).toMatch(/^data: /);
+		expect(formatSseEvent(started)).toMatch(/\n\n$/);
+		expect(formatSseEvent(finished)).toMatch(/^data: /);
+		expect(formatSseEvent(finished)).toMatch(/\n\n$/);
+	});
+
 	it("SSE output always ends with double newline", () => {
 		const event: AguiEvent = {
 			type: "RUN_STARTED",
