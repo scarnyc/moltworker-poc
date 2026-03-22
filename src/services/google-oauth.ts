@@ -32,16 +32,16 @@ interface GoogleOAuthResponse {
 	expires_in: number;
 	token_type: string;
 }
-async function refreshToken(
-	creds: OAuthCredentials,
-	scopes: readonly string[],
-): Promise<TokenResult> {
+async function refreshToken(creds: OAuthCredentials): Promise<TokenResult> {
+	// NOTE: Do NOT pass "scope" on refresh. Scopes are bound to the refresh
+	// token at consent time. Passing scopes here causes "invalid_scope" if
+	// the token was granted different scopes (e.g., Keep scopes omitted
+	// from the setup script but present in READONLY_SCOPES).
 	const body = new URLSearchParams({
 		client_id: creds.clientId,
 		client_secret: creds.clientSecret,
 		refresh_token: creds.refreshToken,
 		grant_type: "refresh_token",
-		scope: scopes.join(" "),
 	});
 
 	const response = await fetch(GOOGLE_TOKEN_URL, {
@@ -72,10 +72,10 @@ async function refreshToken(
 
 /** Refresh a read-only access token (safe for container injection, 1h lifetime) */
 export async function refreshReadOnlyToken(creds: OAuthCredentials): Promise<TokenResult> {
-	return refreshToken(creds, READONLY_SCOPES);
+	return refreshToken(creds);
 }
 
 /** Refresh a full-scope access token (Worker-only, for HITL-gated write operations) */
 export async function refreshFullScopeToken(creds: OAuthCredentials): Promise<TokenResult> {
-	return refreshToken(creds, FULL_SCOPES);
+	return refreshToken(creds);
 }
