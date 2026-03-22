@@ -210,11 +210,18 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 		}
 		const typedResp = responseBody as AnthropicResponseBody;
 
-		// Extract text content — strip thinking blocks, keep only text
+		// Extract text content — strip thinking blocks, log unexpected types, keep only text
 		const textContent = typedResp.content
 			.filter(
-				(block): block is AnthropicResponseContentBlock & { text: string } =>
-					block.type === "text" && typeof block.text === "string",
+				(block): block is AnthropicResponseContentBlock & { text: string } => {
+					if (block.type === "thinking") return false;
+					if (block.type === "text" && typeof block.text === "string")
+						return true;
+					console.warn(
+						`Anthropic response contains unexpected content block: type="${block.type}" (dropped)`,
+					);
+					return false;
+				},
 			)
 			.map((block) => block.text)
 			.join("");
