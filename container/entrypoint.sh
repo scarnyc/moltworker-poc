@@ -172,8 +172,8 @@ if [ -f "$PROMPT_FILE" ]; then
     # Run openclaw with verbose logging
     export OPENCLAW_LOG_LEVEL="${OPENCLAW_LOG_LEVEL:-debug}"
 
-    # openclaw agent --message runs a single agent turn
-    if openclaw agent --message "$PROMPT_CONTENT" --local --json > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
+    # openclaw agent --message runs a single agent turn (plain text output, not --json)
+    if openclaw agent --message "$PROMPT_CONTENT" --local > "$RESPONSE_FILE" 2>"${SESSION_DIR}/stderr.log"; then
         echo "Briefing complete — response written to ${RESPONSE_FILE}"
         echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
     else
