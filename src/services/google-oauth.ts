@@ -6,14 +6,12 @@ export const READONLY_SCOPES = [
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events.readonly",
 	"https://www.googleapis.com/auth/drive.readonly",
-	"https://www.googleapis.com/auth/keep.readonly",
 ] as const;
 
 /** Full scopes — Worker-only, used for HITL-gated write operations */
 export const FULL_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.send",
 	"https://www.googleapis.com/auth/calendar.events",
-	"https://www.googleapis.com/auth/keep",
 ] as const;
 
 interface OAuthCredentials {
