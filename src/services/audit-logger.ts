@@ -55,11 +55,11 @@ export class AuditLogger {
 				.first<{ entry_hash: string | null }>();
 			return row?.entry_hash ?? "GENESIS";
 		} catch (err) {
-			console.error(
-				"SECURITY: audit hash chain fetch failed — falling back to GENESIS (potential chain fork)",
-				err instanceof Error ? err.message : err,
+			// Fail-closed: do NOT fall back to GENESIS — this would silently fork the hash chain.
+			// Callers (mcp-server.ts, telegram-delegation.ts) block execution on audit failure.
+			throw new Error(
+				`Audit hash chain fetch failed — refusing to fork chain: ${err instanceof Error ? err.message : "D1 error"}`,
 			);
-			return "GENESIS";
 		}
 	}
 }

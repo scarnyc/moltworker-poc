@@ -18,8 +18,9 @@ function createTestApp() {
 function createMockDB() {
 	const runFn = vi.fn().mockResolvedValue({ success: true });
 	const bindFn = vi.fn().mockReturnValue({ run: runFn });
-	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn });
-	return { prepare: prepareFn, _bind: bindFn, _run: runFn };
+	const firstFn = vi.fn().mockResolvedValue(null); // AuditLogger.fetchPrevHash() calls prepare().first()
+	const prepareFn = vi.fn().mockReturnValue({ bind: bindFn, first: firstFn });
+	return { prepare: prepareFn, batch: vi.fn().mockResolvedValue([{ success: true }]), _bind: bindFn, _run: runFn };
 }
 
 const mockDB = createMockDB();

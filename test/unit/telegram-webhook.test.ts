@@ -64,7 +64,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-001",
-					data: "approve:conf-001",
+					data: "approve:conf-a1b2c3d4e5f60001",
 					from: { id: 12345 },
 				},
 			}),
@@ -90,7 +90,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-002",
-					data: "deny:conf-002",
+					data: "deny:conf-a1b2c3d4e5f60002",
 					from: { id: 12345 },
 				},
 			}),
@@ -111,7 +111,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-003",
-					data: "approve:conf-001",
+					data: "approve:conf-a1b2c3d4e5f60001",
 					from: { id: 99999 }, // Wrong user
 				},
 			}),
@@ -169,7 +169,7 @@ describe("Telegram Webhook Handler", () => {
 			makeWebhookRequest({
 				callback_query: {
 					id: "cq-spinner",
-					data: "approve:conf-999",
+					data: "approve:conf-a1b2c3d4e5f60999",
 					from: { id: 12345 },
 				},
 			}),

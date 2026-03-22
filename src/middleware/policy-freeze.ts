@@ -16,6 +16,14 @@ function deepFreezeToolPolicy(policy: ToolPolicyConfig): ToolPolicyConfig {
 						`Invalid regex in tool policy conditional rule for "${key}": ${rule.pattern} — ${err instanceof Error ? err.message : "invalid pattern"}`,
 					);
 				}
+				if (rule.pattern.length > 200) {
+					throw new Error(
+						`Tool policy regex too long for "${key}": ${rule.pattern.length} chars (max 200)`,
+					);
+				}
+				if (/(\+|\*|\{[^}]+\})\)?(\+|\*|\{[^}]+\})/.test(rule.pattern)) {
+					throw new Error(`Tool policy regex has potential ReDoS for "${key}": ${rule.pattern}`);
+				}
 			}
 		}
 		frozen[key] = Object.freeze({

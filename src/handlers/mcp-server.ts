@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
+import { validateCredentialScope } from "../security/credential-scope";
 import { LoopGuard } from "../security/loop-guard";
 import { scrubPii } from "../security/pii-filter";
 import { scanForInjection } from "../security/prompt-injection";
@@ -446,6 +447,52 @@ async function handleToolCall(
 
 	// approval === "allow" — proceed to execution
 
+	// Credential scope validation (Invariant #1 defense-in-depth)
+	const credentialBindings = policy?.credentialBindings ?? [];
+	if (credentialBindings.length > 0) {
+		const targetDomain = extractTargetDomain(
+			toolName,
+			(inputParsed.data ?? {}) as Record<string, unknown>,
+			c.env,
+		);
+		if (targetDomain) {
+			const scopeResult = validateCredentialScope(tool.service, targetDomain, credentialBindings);
+			if (!scopeResult.valid) {
+				try {
+					await auditLogger.log({
+						request_id: requestId,
+						action: "credential_scope_violation",
+						actor: "sandbox",
+						details: JSON.stringify({
+							tool: toolName,
+							service: tool.service,
+							domain: targetDomain,
+							reason: scopeResult.reason,
+						}),
+					});
+				} catch (auditErr) {
+					console.error(
+						`[${requestId}] SECURITY: failed to audit credential_scope_violation`,
+						auditErr instanceof Error ? auditErr.message : auditErr,
+					);
+				}
+				return c.json(
+					{
+						jsonrpc: "2.0",
+						id: request.id,
+						error: {
+							code: -32603,
+							message: filterCredentials(
+								`Credential scope violation: ${scopeResult.reason ?? "unknown"}`,
+							),
+						},
+					},
+					403,
+				);
+			}
+		}
+	}
+
 	// Execute tool with per-tool timeout via Promise.race (Invariant #11)
 	// Note: Promise.race stops *waiting* but the handler may still complete in the background.
 	// True cancellation requires passing AbortSignal through the handler chain (future work).
@@ -550,4 +597,43 @@ function truncateToByteLimit(text: string, maxBytes: number): string {
 		}
 	}
 	return `${text.slice(0, low)}... [TRUNCATED]`;
+}
+
+/** Extract the target domain for credential scope validation based on tool service. */
+function extractTargetDomain(
+	toolName: string,
+	_args: Record<string, unknown>,
+	env: unknown,
+): string | null {
+	const envRecord = env as Record<string, string>;
+
+	if (
+		toolName.startsWith("google_") ||
+		toolName === "send_email" ||
+		toolName === "create_calendar_event"
+	) {
+		return "googleapis.com";
+	}
+	if (
+		toolName.startsWith("search_jira") ||
+		toolName.startsWith("get_jira") ||
+		toolName.startsWith("create_jira")
+	) {
+		return envRecord.ATLASSIAN_DOMAIN ?? "atlassian.net";
+	}
+	if (
+		toolName.startsWith("list_granola") ||
+		toolName.startsWith("get_granola") ||
+		toolName.startsWith("query_granola")
+	) {
+		return "api.granola.ai";
+	}
+	if (toolName === "brave_search") {
+		return "api.search.brave.com";
+	}
+	if (toolName === "send_telegram_message") {
+		return "api.telegram.org";
+	}
+
+	return null;
 }

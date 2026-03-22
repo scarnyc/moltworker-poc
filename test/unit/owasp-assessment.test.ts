@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	DEFAULT_TOOL_POLICY,
-	evaluateToolPolicy,
-} from "../../src/security/tool-policy";
+import { DEFAULT_TOOL_POLICY, evaluateToolPolicy } from "../../src/security/tool-policy";
 import { registerAllTools } from "../../src/tools/register-all";
 import { TOOL_REGISTRY } from "../../src/tools/registry";
 
@@ -21,10 +18,7 @@ describe("OWASP Agentic Security Assessment", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
 			expect(tools.length).toBe(22);
 			for (const tool of tools) {
-				expect(
-					tool.inputSchema,
-					`Tool "${tool.name}" missing inputSchema`,
-				).toBeDefined();
+				expect(tool.inputSchema, `Tool "${tool.name}" missing inputSchema`).toBeDefined();
 				// Verify it's a Zod schema (has safeParse method)
 				expect(
 					typeof (tool.inputSchema as Record<string, unknown>).safeParse,
@@ -39,80 +33,38 @@ describe("OWASP Agentic Security Assessment", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
 			for (const tool of tools) {
 				const policy = DEFAULT_TOOL_POLICY[tool.name];
-				expect(
-					policy,
-					`Tool "${tool.name}" missing from DEFAULT_TOOL_POLICY`,
-				).toBeDefined();
-				expect(
-					policy.owaspCategory,
-					`Tool "${tool.name}" missing owaspCategory`,
-				).toBeTruthy();
+				expect(policy, `Tool "${tool.name}" missing from DEFAULT_TOOL_POLICY`).toBeDefined();
+				expect(policy.owaspCategory, `Tool "${tool.name}" missing owaspCategory`).toBeTruthy();
 			}
 		});
 
 		it("unknown tools are denied by default (fail-closed)", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "unknown_evil_tool", {}),
-			).toBe("deny");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "unknown_evil_tool", {})).toBe("deny");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "", {})).toBe("deny");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "drop_database", {}),
-			).toBe("deny");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "drop_database", {})).toBe("deny");
 		});
 	});
 
 	describe("ASI03 — Sandboxing (tool approval modes)", () => {
 		it("destructive tools are denied", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", {}),
-			).toBe("deny");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_delete", {}),
-			).toBe("deny");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", {})).toBe("deny");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_delete", {})).toBe("deny");
 		});
 
 		it("write tools require confirmation", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {}),
-			).toBe("ask");
-			expect(
-				evaluateToolPolicy(
-					DEFAULT_TOOL_POLICY,
-					"create_calendar_event",
-					{},
-				),
-			).toBe("ask");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {}),
-			).toBe("ask");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_task", {}),
-			).toBe("ask");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "update_task", {}),
-			).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {})).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_calendar_event", {})).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {})).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_task", {})).toBe("ask");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "update_task", {})).toBe("ask");
 		});
 
 		it("read tools are allowed without confirmation", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "search_jira", {}),
-			).toBe("allow");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_gmail_list", {}),
-			).toBe("allow");
-			expect(
-				evaluateToolPolicy(
-					DEFAULT_TOOL_POLICY,
-					"list_granola_meetings",
-					{},
-				),
-			).toBe("allow");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "brave_search", {}),
-			).toBe("allow");
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {}),
-			).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "search_jira", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_gmail_list", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_granola_meetings", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "brave_search", {})).toBe("allow");
+			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
 		});
 	});
 
@@ -120,10 +72,7 @@ describe("OWASP Agentic Security Assessment", () => {
 		it("all tools have a service field for credential binding", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
 			for (const tool of tools) {
-				expect(
-					tool.service,
-					`Tool "${tool.name}" missing service field`,
-				).toBeTruthy();
+				expect(tool.service, `Tool "${tool.name}" missing service field`).toBeTruthy();
 			}
 		});
 	});
