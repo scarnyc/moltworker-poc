@@ -160,7 +160,6 @@
   },
 
   "env": {
-    "OPENAI_BASE_URL": "${OPENAI_BASE_URL}",
-    "OPENAI_API_KEY": "placeholder"
+    "OPENAI_BASE_URL": "${OPENAI_BASE_URL}"
   }
 }

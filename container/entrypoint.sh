@@ -173,20 +173,23 @@ if [ -f "$PROMPT_FILE" ]; then
     export OPENCLAW_LOG_LEVEL="${OPENCLAW_LOG_LEVEL:-debug}"
 
     # openclaw agent --message runs a single agent turn
-    # Capture ALL output (stdout + stderr) to response file for debugging
-    openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" > "$RESPONSE_FILE" 2>&1
+    # stdout = agent response (clean text for Telegram)
+    # stderr = debug logs (saved separately, NOT in response.md)
+    STDERR_LOG="${SESSION_DIR}/stderr.log"
+    openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" > "$RESPONSE_FILE" 2>"$STDERR_LOG"
     exit_code=$?
-    echo "" >> "$RESPONSE_FILE"
-    echo "--- exit code: ${exit_code} ---" >> "$RESPONSE_FILE"
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
-        echo "" >> "$RESPONSE_FILE"
-        echo "--- Debug Log ---" >> "$RESPONSE_FILE"
-        cat "$DEBUG_LOG" >> "$RESPONSE_FILE" 2>/dev/null || true
+        # On failure: write a clean error message (not raw logs) so Telegram can send it
+        echo "OpenClaw encountered an error (exit code ${exit_code}). Check container logs for details." > "$RESPONSE_FILE"
     else
         echo "Briefing complete — response written to ${RESPONSE_FILE}"
         echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
+        # If response is empty (openclaw produced no stdout), write a fallback
+        if [ ! -s "$RESPONSE_FILE" ]; then
+            echo "Agent processed the request but produced no visible output." > "$RESPONSE_FILE"
+        fi
     fi
     sleep infinity
 fi
