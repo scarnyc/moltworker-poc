@@ -193,8 +193,20 @@ if [ -f "$PROMPT_FILE" ]; then
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
-        # On failure: write a clean error message (not raw logs) so Telegram can send it
-        echo "OpenClaw encountered an error (exit code ${exit_code}). Check container logs for details." > "$RESPONSE_FILE"
+        # DIAGNOSTIC: include stderr + debug log in response so it reaches Telegram
+        {
+            echo "OpenClaw exit code ${exit_code}"
+            echo ""
+            echo "--- stderr (last 40 lines) ---"
+            tail -40 "$LOCAL_STDERR" 2>/dev/null || echo "(empty)"
+            echo ""
+            echo "--- config hash ---"
+            md5sum /root/.openclaw/openclaw.json 2>/dev/null || echo "(no config)"
+            echo ""
+            echo "--- openclaw version ---"
+            openclaw --version 2>&1 || echo "(unknown)"
+        } > /tmp/diag_response.md
+        cp /tmp/diag_response.md "$RESPONSE_FILE"
     else
         echo "Briefing complete — response written to ${RESPONSE_FILE}"
         echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
