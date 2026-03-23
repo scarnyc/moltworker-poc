@@ -54,7 +54,6 @@ You own `TASKS.md`. It's your responsibility to keep it current — not Chief's.
 - **Active** — things Chief is working on now
 - **Personal** — non-work items
 - **Waiting On** — blocked on someone else's response
-- **Triage Inbox** — unsorted items to categorize and prioritize
 - **Someday** — ideas and low-priority items
 - **Done** — completed items (with dates)
 
