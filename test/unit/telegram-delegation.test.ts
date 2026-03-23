@@ -663,6 +663,352 @@ describe("handleTelegramDelegation", () => {
 		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "");
 	});
 
+	// -------------------------------------------------------------------------
+	// Poll audit events (telegram_delegation_poll_start / poll_done)
+	// -------------------------------------------------------------------------
+
+	it("audit-logs telegram_delegation_poll_start before polling begins", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Check poll start audit",
+				messageId: 200,
+			},
+			deps,
+		);
+
+		// All prepare() calls return the same mock chain, so bind() accumulates
+		// all calls in a single mock. Extract from the first result's bind mock.
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindMock = db.prepare.mock.results[0]?.value.bind as ReturnType<typeof vi.fn>;
+		const pollStartCalls = bindMock.mock.calls.filter(
+			(args: unknown[]) => args[1] === "telegram_delegation_poll_start",
+		);
+		expect(pollStartCalls.length).toBeGreaterThanOrEqual(1);
+
+		const details = JSON.parse(pollStartCalls[0][3] as string);
+		expect(details).toHaveProperty("sessionId");
+		expect(details).toHaveProperty("responseKey");
+		expect(details).toHaveProperty("timeoutMs");
+		expect(typeof details.timeoutMs).toBe("number");
+	});
+
+	it("audit-logs telegram_delegation_poll_done with outcome 'found' when poll returns content", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Response from agent"),
+		});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Check poll done found",
+				messageId: 201,
+			},
+			deps,
+		);
+
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindMock = db.prepare.mock.results[0]?.value.bind as ReturnType<typeof vi.fn>;
+		const pollDoneCalls = bindMock.mock.calls.filter(
+			(args: unknown[]) => args[1] === "telegram_delegation_poll_done",
+		);
+		expect(pollDoneCalls.length).toBeGreaterThanOrEqual(1);
+
+		const details = JSON.parse(pollDoneCalls[0][3] as string);
+		expect(details.outcome).toBe("found");
+		expect(details.responseLength).toBe("Response from agent".length);
+		expect(details).toHaveProperty("sessionId");
+	});
+
+	it("audit-logs telegram_delegation_poll_done with outcome 'timeout' when poll returns null", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(null),
+		});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Check poll done timeout",
+				messageId: 202,
+			},
+			deps,
+		);
+
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindMock = db.prepare.mock.results[0]?.value.bind as ReturnType<typeof vi.fn>;
+		const pollDoneCalls = bindMock.mock.calls.filter(
+			(args: unknown[]) => args[1] === "telegram_delegation_poll_done",
+		);
+		expect(pollDoneCalls.length).toBeGreaterThanOrEqual(1);
+
+		const details = JSON.parse(pollDoneCalls[0][3] as string);
+		expect(details.outcome).toBe("timeout");
+		expect(details.responseLength).toBe(0);
+	});
+
+	// -------------------------------------------------------------------------
+	// Timeout sendMessage error isolation
+	// -------------------------------------------------------------------------
+
+	it("does not propagate timeout sendMessage errors to outer catch", async () => {
+		const sendMessageSpy = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("Telegram API 502 Bad Gateway"));
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(null),
+			sendMessage: sendMessageSpy,
+		});
+		const env = createMockEnv();
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Timeout send failure test",
+				messageId: 203,
+			},
+			deps,
+		);
+
+		// The timeout sendMessage should have been called and failed
+		expect(sendMessageSpy).toHaveBeenCalledOnce();
+
+		// Error should be logged via console.error (timeout notification failure)
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to send timeout notification"),
+		);
+
+		// The outer catch block should NOT have sent a second "something went wrong" message
+		// because the timeout path caught its own error. sendMessage was called exactly once
+		// (the failed timeout notification), not twice.
+		expect(sendMessageSpy).toHaveBeenCalledTimes(1);
+
+		consoleSpy.mockRestore();
+	});
+
+	// -------------------------------------------------------------------------
+	// Success-path sendMessage failure isolation
+	// -------------------------------------------------------------------------
+
+	it("success-path sendMessage failure does not propagate to outer catch", async () => {
+		const sendMessageSpy = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("Telegram API 429 Too Many Requests"));
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Agent completed the task."),
+			sendMessage: sendMessageSpy,
+		});
+		const env = createMockEnv();
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Success send failure test",
+				messageId: 300,
+			},
+			deps,
+		);
+
+		// sendMessage should have been called exactly once (the failed delivery),
+		// NOT a second time with "something went wrong" from the outer catch
+		expect(sendMessageSpy).toHaveBeenCalledTimes(1);
+
+		// The error should be logged
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to deliver response to Telegram"),
+		);
+
+		// A telegram_delegation_send_failed audit event should have been logged
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindMock = db.prepare.mock.results[0]?.value.bind as ReturnType<typeof vi.fn>;
+		const sendFailedCalls = bindMock.mock.calls.filter(
+			(args: unknown[]) => args[1] === "telegram_delegation_send_failed",
+		);
+		expect(sendFailedCalls.length).toBeGreaterThanOrEqual(1);
+
+		const details = JSON.parse(sendFailedCalls[0][3] as string);
+		expect(details).toHaveProperty("sessionId");
+		expect(details).toHaveProperty("error");
+		expect(details).toHaveProperty("responseLength");
+		expect(details.error).toContain("429");
+
+		consoleSpy.mockRestore();
+	});
+
+	// -------------------------------------------------------------------------
+	// Fail-closed initial audit path
+	// -------------------------------------------------------------------------
+
+	it("fails closed when initial audit log throws — sends unavailable message and returns early", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps();
+
+		// Make DB.batch throw to simulate initial audit failure
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		db.batch = vi.fn().mockRejectedValue(new Error("D1 unavailable"));
+
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Audit failure test",
+				messageId: 301,
+			},
+			deps,
+		);
+
+		// Should send "Service temporarily unavailable" message
+		expect(deps.sendMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("Service temporarily unavailable"),
+			}),
+			env,
+		);
+
+		// The unavailable message should NOT include parseMode
+		const sendCall = (deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0];
+		const messagePayload = sendCall?.[0] as Record<string, unknown>;
+		expect(messagePayload).not.toHaveProperty("parseMode");
+		expect(messagePayload).not.toHaveProperty("parse_mode");
+
+		// Should return early — never call createContainer or poll
+		expect(deps.createContainer).not.toHaveBeenCalled();
+		expect(deps.poll).not.toHaveBeenCalled();
+
+		// Should log the security-critical audit failure
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("SECURITY: initial audit failed"),
+		);
+
+		consoleSpy.mockRestore();
+	});
+
+	// -------------------------------------------------------------------------
+	// R2 context write failure is non-fatal
+	// -------------------------------------------------------------------------
+
+	it("R2 context write failure is non-fatal — does not send error message to user", async () => {
+		const r2 = createMockR2();
+		const env = createMockEnv(r2);
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue("Here is your answer."),
+		});
+
+		// Allow the prompt write and initial get to succeed, but fail the context.json put
+		const originalPut = r2.put;
+		let callCount = 0;
+		r2.put = vi.fn(async (key: string, value: string) => {
+			callCount++;
+			if (key.endsWith("context.json")) {
+				throw new Error("R2 write timeout");
+			}
+			return originalPut(key, value);
+		}) as typeof r2.put;
+
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Context write failure test",
+				messageId: 302,
+			},
+			deps,
+		);
+
+		// sendMessage should have been called exactly once — the successful response delivery
+		expect(deps.sendMessage).toHaveBeenCalledTimes(1);
+		const sentPayload = (deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+			text: string;
+		};
+		expect(sentPayload.text).toContain("Here is your answer");
+		// NOT "something went wrong"
+		expect(sentPayload.text).not.toContain("something went wrong");
+
+		// The context write error should be logged
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("Non-critical: failed to persist session context"),
+		);
+
+		// telegram_delegation_complete audit should still be logged (via logBestEffort)
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindMock = db.prepare.mock.results[0]?.value.bind as ReturnType<typeof vi.fn>;
+		const completeCalls = bindMock.mock.calls.filter(
+			(args: unknown[]) => args[1] === "telegram_delegation_complete",
+		);
+		expect(completeCalls.length).toBeGreaterThanOrEqual(1);
+
+		consoleSpy.mockRestore();
+	});
+
+	// -------------------------------------------------------------------------
+	// No parseMode in fallback messages
+	// -------------------------------------------------------------------------
+
+	it("timeout message does not include parseMode", async () => {
+		const deps = createMockDeps({
+			poll: vi.fn().mockResolvedValue(null),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Timeout parseMode test",
+				messageId: 204,
+			},
+			deps,
+		);
+
+		const sendCall = (deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0];
+		const messagePayload = sendCall?.[0] as Record<string, unknown>;
+		expect(messagePayload).not.toHaveProperty("parseMode");
+		expect(messagePayload).not.toHaveProperty("parse_mode");
+	});
+
+	it("error handler message does not include parseMode", async () => {
+		const deps = createMockDeps({
+			createContainer: vi.fn().mockRejectedValue(new Error("Spawn failure")),
+		});
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Error parseMode test",
+				messageId: 205,
+			},
+			deps,
+		);
+
+		const sendCall = (deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0];
+		const messagePayload = sendCall?.[0] as Record<string, unknown>;
+		expect(messagePayload).not.toHaveProperty("parseMode");
+		expect(messagePayload).not.toHaveProperty("parse_mode");
+		// Verify it's the error message
+		expect(messagePayload.text).toContain("something went wrong");
+	});
+
+	// -------------------------------------------------------------------------
+	// Error handling (continued)
+	// -------------------------------------------------------------------------
+
 	it("strips credential patterns from error messages (Invariant #1)", async () => {
 		const fakeKey = `sk-${"a".repeat(32)}`;
 		const deps = createMockDeps({
