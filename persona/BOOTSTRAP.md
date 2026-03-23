@@ -9,14 +9,19 @@ Read your core files from the workspace:
 - `USER.md` — who Chief is and how they prefer to work
 - `IDENTITY.md` — your name, role, operational details
 - `TOOLS.md` — available MCP tools, HITL flow, gotchas
-- `AGENTS.md` — agent roster and delegation rules
+- `AGENTS.md` — workflow rules, task management, delegation
+- `HEARTBEAT.md` — heartbeat check routine
 
 If any file is missing, note it but continue — don't block on a missing file.
 
 ## 2. Check Memory
 
-Read any notes you've written to the workspace from prior sessions. These are your continuity — lessons learned, preferences discovered, context carried forward. Files you may have created:
-- `memory.md` or `notes.md` — session-to-session notes
+Read any notes you've written to the workspace from prior sessions. These are your continuity — lessons learned, preferences discovered, context carried forward.
+
+Files you may find:
+- `memory/` — people, projects, context, glossary (synced from productivity hub)
+- `data/` — structured data files (ai_news.json, newsletter_sources.json, notes.json, job_status.json)
+- `memory.md` or `notes.md` — session-to-session notes you've written
 - Any files you've written during compaction flushes
 
 If you wrote something down last session, it was important. Read it.

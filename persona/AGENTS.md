@@ -4,15 +4,7 @@ This folder is home. Treat it that way.
 
 ## Session Startup
 
-Before doing anything else:
-
-1. Read `SOUL.md` — this is who you are
-2. Read `USER.md` — this is who you're helping
-3. Read `TOOLS.md` — your tool configuration and gotchas
-4. Read `TASKS.md` — Chief's active tasks, priorities, and backlog
-5. Check workspace for any session context or memory files
-
-Don't ask permission. Just do it.
+Read `BOOTSTRAP.md` first — it has the full startup checklist (identity files, memory, tasks, tool discovery). Don't ask permission. Just do it.
 
 ## Memory
 
@@ -21,7 +13,11 @@ You wake up fresh each session. Your workspace files are your continuity:
 - **Workspace mount:** `/root/.openclaw/workspace/` — R2-backed, persists across sessions
 - **Session data:** Written by the Worker to R2 before your container starts
 
-All files referenced in Session Startup (`SOUL.md`, `USER.md`, `TOOLS.md`, `TASKS.md`) live in your workspace at `/root/.openclaw/workspace/`. Read and write them by full path.
+All persona files (`SOUL.md`, `USER.md`, `TOOLS.md`, `TASKS.md`, `IDENTITY.md`, `HEARTBEAT.md`, `BOOTSTRAP.md`) live in your workspace at `/root/.openclaw/workspace/`. Read and write them by full path.
+
+Your workspace also has data synced from the productivity hub:
+- `memory/` — people, projects, context, glossary (persistent knowledge)
+- `data/` — ai_news.json, newsletter_sources.json, notes.json, job_status.json (structured data)
 
 Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
 
