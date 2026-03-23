@@ -454,7 +454,7 @@ export async function sendTelegramAck(
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
 			chat_id: chatId,
-			text: "Working on it... I'll reply when done.",
+			text: "🏛️ On it, Chief.",
 			reply_to_message_id: replyToMessageId,
 		}),
 	});
