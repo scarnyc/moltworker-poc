@@ -14,6 +14,12 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 
+/** LLM proxy timeout — longer than MCP tool default (30s) because reasoning models can take 60-90s */
+export const LLM_PROXY_TIMEOUT_MS = 120_000; // 2 minutes
+
+/** Streaming LLM timeout — longer because SSE streams may have long gaps between chunks during reasoning */
+export const LLM_PROXY_STREAM_TIMEOUT_MS = 300_000; // 5 minutes
+
 /**
  * POST /api/sandbox/llm/* — Multi-Provider LLM Proxy via AI Gateway
  *
@@ -38,6 +44,7 @@ export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/chat/completions",
 	"/chat/completions", // OpenClaw omits /v1/ prefix
 	"/v1/responses",
+	"/responses", // OpenClaw may omit /v1/ prefix
 	"/v1/embeddings",
 	"/v1/models",
 ]);
@@ -60,6 +67,8 @@ function getTransformer(providerName: ProviderName): RequestTransformer & Respon
 export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Response> {
 	// Auth validated by sandboxAuth() middleware in worker.ts — no duplicate check needed
 	const requestId = c.req.header("X-Request-Id") ?? crypto.randomUUID();
+	const auditLogger =
+		(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
 
 	// 1. Parse body — reject malformed JSON early
 	let body: Record<string, unknown>;
@@ -80,8 +89,8 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	} else {
 		pathSuffix = new URL(rawSuffix, "https://placeholder").pathname;
 		// OpenClaw omits /v1/ prefix — normalize for AI Gateway
-		if (pathSuffix === "/chat/completions") {
-			pathSuffix = "/v1/chat/completions";
+		if (pathSuffix === "/chat/completions" || pathSuffix === "/responses") {
+			pathSuffix = `/v1${pathSuffix}`;
 		}
 	}
 
@@ -89,10 +98,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		console.warn(
 			`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}" (raw="${rawSuffix}" url="${url.pathname}")`,
 		);
-		return c.json(
-			{ error: `Disallowed LLM API path: ${pathSuffix}` },
-			400,
-		);
+		return c.json({ error: `Disallowed LLM API path: ${pathSuffix}` }, 400);
 	}
 
 	// 3. Validate and resolve provider from model name in request body
@@ -128,12 +134,44 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		pathSuffix,
 	);
 
+	// Log the URL for diagnostics — strip query params to avoid leaking API keys
+	// (Google transformer embeds GOOGLE_AI_KEY as ?key= query param)
+	const sanitizedUrl = new URL(transformedRequest.url);
+	sanitizedUrl.search = "";
+	console.log(
+		`[${requestId}] llm_proxy_fetch: url="${sanitizedUrl.toString()}" stream=${!!body.stream}`,
+	);
+
+	// Audit LLM proxy request initiation (Invariant #2 — log before execution)
+	try {
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "llm_proxy_request",
+			actor: "sandbox",
+			details: JSON.stringify({
+				model,
+				provider: provider.name,
+				path: pathSuffix,
+				stream: !!body.stream,
+			}),
+		});
+	} catch {
+		// Best-effort — don't block the LLM call
+	}
+
+	// Select timeout based on streaming mode — streams need longer timeouts
+	const timeoutMs = body.stream ? LLM_PROXY_STREAM_TIMEOUT_MS : LLM_PROXY_TIMEOUT_MS;
+	const controller = new AbortController();
+	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
 	try {
 		const response = await fetch(transformedRequest.url, {
 			method: "POST",
 			headers: transformedRequest.headers,
 			body: transformedRequest.body,
+			signal: controller.signal,
 		});
+		clearTimeout(timeoutId);
 
 		// Handle AI Gateway Guardrails blocks (2016 = prompt blocked, 2017 = response blocked)
 		if (response.status === 400 || response.status === 403) {
@@ -145,9 +183,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					const blockType = errCode === 2016 ? "prompt_blocked" : "response_blocked";
 					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
 
-					// Audit the guardrails block via AuditLogger (Invariant #7 — hash chain)
-					const auditLogger =
-						(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+					// Audit the guardrails block (Invariant #2 — all actions audited)
 					try {
 						await auditLogger.log({
 							request_id: requestId,
@@ -209,8 +245,6 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 				}
 
 				// Audit successful LLM proxy call (Invariant #2 — non-streaming only)
-				const auditLogger =
-					(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
 				try {
 					await auditLogger.logBestEffort({
 						request_id: requestId,
@@ -235,14 +269,14 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			}
 		}
 
-		// Audit successful non-streaming LLM proxy calls for OpenAI passthrough (Invariant #2)
-		if (response.ok && !body.stream) {
-			const auditLogger =
-				(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
+		// Audit successful LLM proxy calls (Invariant #2)
+		// Covers: OpenAI passthrough, streaming, and normalization-failed fallback.
+		// Non-streaming normalized providers (Anthropic, Google) are audited above after transformation.
+		if (response.ok && (!transformer.needsNormalization || !!body.stream)) {
 			try {
 				await auditLogger.logBestEffort({
 					request_id: requestId,
-					action: "llm_proxy_success",
+					action: body.stream ? "llm_proxy_stream_success" : "llm_proxy_success",
 					actor: "sandbox",
 					details: JSON.stringify({
 						model,
@@ -262,10 +296,52 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			},
 		});
 	} catch (error) {
+		clearTimeout(timeoutId);
+
+		// Distinguish timeout from other errors
+		if (error instanceof DOMException && error.name === "AbortError") {
+			console.error(
+				`[${requestId}] llm_proxy_timeout: provider="${provider.name}" model="${model}" path="${pathSuffix}" timeout=${timeoutMs}ms`,
+			);
+			try {
+				await auditLogger.logBestEffort({
+					request_id: requestId,
+					action: "llm_proxy_timeout",
+					actor: "system",
+					details: JSON.stringify({
+						provider: provider.name,
+						model,
+						path: pathSuffix,
+						timeoutMs,
+					}),
+				});
+			} catch {
+				// Best-effort
+			}
+			return c.json({ error: `LLM request timed out after ${timeoutMs / 1000}s` }, 504);
+		}
+
 		const rawMessage = error instanceof Error ? error.message : "Unknown error";
-		// Scrub credentials from error messages — fetch errors can include URLs with API keys
 		const message = filterCredentials(rawMessage);
 		console.error(`[${requestId}] llm_proxy_error: provider="${provider.name}" ${message}`);
+
+		// Audit the error (Invariant #2)
+		try {
+			await auditLogger.logBestEffort({
+				request_id: requestId,
+				action: "llm_proxy_error",
+				actor: "system",
+				details: JSON.stringify({
+					model,
+					provider: provider.name,
+					path: pathSuffix,
+					error: message,
+				}),
+			});
+		} catch {
+			// Best-effort
+		}
+
 		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
 	}
 }

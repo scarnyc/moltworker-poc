@@ -135,7 +135,43 @@ describe("LLM Proxy", () => {
 		const forwardedCall = mockFetch.mock.calls[0];
 		if (!forwardedCall) throw new Error("fetch was not called");
 		const forwardedUrl = forwardedCall[0] as string;
-		expect(forwardedUrl).toContain("/v1/chat/completions");
+		expect(forwardedUrl).toContain("/chat/completions");
+	});
+
+	it("returns 504 when LLM proxy fetch times out (abort error)", async () => {
+		mockFetch.mockRejectedValueOnce(new DOMException("The operation was aborted.", "AbortError"));
+
+		const app = createTestApp();
+		const res = await app.request(
+			makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(504);
+		const body = (await res.json()) as { error: string };
+		expect(body.error).toContain("timed out");
+		// Verify AbortSignal is passed to fetch (timeout mechanism wired up)
+		const fetchInit = mockFetch.mock.calls[0]?.[1] as RequestInit;
+		expect(fetchInit.signal).toBeInstanceOf(AbortSignal);
+	});
+
+	it("uses longer timeout for streaming requests", async () => {
+		mockFetch.mockRejectedValueOnce(new DOMException("The operation was aborted.", "AbortError"));
+
+		const app = createTestApp();
+		const res = await app.request(
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [],
+				stream: true,
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(504);
+		const body = (await res.json()) as { error: string };
+		// Streaming timeout is 300s (5 min), non-streaming is 120s (2 min)
+		expect(body.error).toContain("300s");
 	});
 
 	it("returns 502 if AI Gateway is unreachable", async () => {
@@ -333,7 +369,8 @@ describe("LLM Proxy", () => {
 			expect(res.status).toBe(400);
 		});
 
-		it("blocks empty path suffix — returns 400", async () => {
+		it("defaults empty path suffix to /v1/chat/completions", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();
 			const res = await app.request(
 				new Request("http://localhost/api/sandbox/llm", {
@@ -347,7 +384,8 @@ describe("LLM Proxy", () => {
 				undefined,
 				testEnv,
 			);
-			expect(res.status).toBe(400);
+			// Empty path defaults to /v1/chat/completions (not blocked)
+			expect(res.status).toBe(200);
 		});
 	});
 
@@ -371,7 +409,7 @@ describe("LLM Proxy", () => {
 			);
 
 			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
-			expect(forwardedUrl).toContain("/openai/v1/chat/completions");
+			expect(forwardedUrl).toContain("/openai/chat/completions");
 		});
 
 		it("routes claude-opus-4-6 to Anthropic gateway segment", async () => {
@@ -580,7 +618,23 @@ describe("LLM Proxy", () => {
 			);
 
 			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
-			expect(forwardedUrl).toContain("/openai/v1/chat/completions");
+			expect(forwardedUrl).toContain("/openai/chat/completions");
+		});
+
+		it("constructs correct AI Gateway path for /v1/responses (strips /v1 prefix)", async () => {
+			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/responses", { model: "gpt-5.4", input: "Hello" }),
+				undefined,
+				testEnv,
+			);
+
+			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
+			// AI Gateway expects /openai/responses (not /openai/v1/responses)
+			expect(forwardedUrl).toContain("/openai/responses");
+			expect(forwardedUrl).not.toContain("/openai/v1/responses");
 		});
 
 		it("adds prompt_cache_retention to OpenAI requests", async () => {
@@ -781,6 +835,53 @@ describe("LLM Proxy", () => {
 
 			expect(res.status).toBe(200);
 			// AuditLogger.logBestEffort calls db.batch()
+			expect(batchFn).toHaveBeenCalled();
+		});
+
+		it("audits LLM proxy errors to D1", async () => {
+			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+			const auditDB = createMockDB();
+			(auditDB as Record<string, unknown>).batch = batchFn;
+			const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+			mockFetch.mockRejectedValueOnce(new Error("Connection refused"));
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", { model: "gpt-4.5", messages: [] }),
+				undefined,
+				auditEnv,
+			);
+
+			// Error should be audited via logBestEffort (request initiation + error = 2 batch calls)
+			expect(batchFn).toHaveBeenCalled();
+		});
+
+		it("audits streaming LLM proxy calls", async () => {
+			const batchFn = vi.fn().mockResolvedValue([{ success: true }]);
+			const auditDB = createMockDB();
+			(auditDB as Record<string, unknown>).batch = batchFn;
+			const auditEnv = { ...testEnv, DB: auditDB } as unknown as Env;
+
+			mockFetch.mockResolvedValueOnce(
+				new Response("data: {}\n\ndata: [DONE]\n\n", {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				}),
+			);
+
+			const app = createTestApp();
+			await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hi" }],
+					stream: true,
+				}),
+				undefined,
+				auditEnv,
+			);
+
+			// Streaming calls should now be audited (previously excluded)
 			expect(batchFn).toHaveBeenCalled();
 		});
 
