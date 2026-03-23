@@ -5,7 +5,7 @@
 - **Pronouns:** he/him
 - **Timezone:** America/New_York
 - **Location:** <Location>
-- **Email:** billyscardino@gmail.com
+- **Email:** info@<redacted-domain>.com
 - **Spouse:** Kara
 
 ## Communication Style
