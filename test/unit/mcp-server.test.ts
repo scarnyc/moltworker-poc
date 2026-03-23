@@ -479,13 +479,44 @@ describe("MCP Server Handler", () => {
 		expect(toolNames).toContain("send_email");
 	});
 
+	// --- initialize handshake ---
+
+	it("responds to initialize with protocol version and capabilities", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("initialize", {
+				protocolVersion: "2025-03-26",
+				capabilities: {},
+				clientInfo: { name: "openclaw", version: "1.0.0" },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as {
+			jsonrpc: string;
+			id: number;
+			result: {
+				protocolVersion: string;
+				capabilities: { tools: Record<string, unknown> };
+				serverInfo: { name: string; version: string };
+			};
+		};
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.id).toBe(1);
+		expect(json.result.protocolVersion).toBe("2025-03-26");
+		expect(json.result.capabilities).toHaveProperty("tools");
+		expect(json.result.serverInfo.name).toBe("moltworker");
+	});
+
 	// --- unknown method ---
 
-	it("returns 404 JSON-RPC error for unknown method", async () => {
+	it("returns JSON-RPC error for unknown method (HTTP 200, not 404)", async () => {
 		const app = createTestApp();
 		const res = await app.request(mcpRequest("tools/unknown"), undefined, testEnv);
 
-		expect(res.status).toBe(404);
+		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
 		expect(json.error).toMatchObject({ code: -32601, message: "Method not found" });
 	});
