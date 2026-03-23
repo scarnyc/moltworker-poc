@@ -24,18 +24,29 @@ if (!MCP_URL || !AUTH_TOKEN) {
 	process.exit(1);
 }
 
+/** Safely extract error message from any thrown value. */
+function errMsg(err) {
+	return err instanceof Error ? err.message : String(err);
+}
+
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
 rl.on("line", async (line) => {
 	if (!line.trim()) return;
 
-	// Detect notifications (no id) — forward but suppress response
+	// Detect notifications (no id) — forward but suppress response.
+	// Per JSON-RPC 2.0, notifications MUST omit the id field entirely.
+	// We only check for undefined (not null) to match the Worker's Zod schema.
 	let isNotification = false;
+	let requestId;
 	try {
 		const parsed = JSON.parse(line);
-		isNotification = parsed.id === undefined || parsed.id === null;
-	} catch {
-		// Not valid JSON — forward anyway, let Worker reject it
+		requestId = parsed.id;
+		isNotification = parsed.id === undefined;
+	} catch (parseErr) {
+		process.stderr.write(
+			`mcp-bridge: failed to parse stdin as JSON (forwarding as request): ${errMsg(parseErr)} — line: ${line.slice(0, 200)}\n`,
+		);
 	}
 
 	try {
@@ -50,25 +61,37 @@ rl.on("line", async (line) => {
 		// Only write response to stdout for requests (not notifications)
 		if (!isNotification) {
 			const text = await res.text();
-			process.stdout.write(text + "\n");
-		}
-	} catch (err) {
-		// Only send error response for requests (not notifications)
-		if (!isNotification) {
-			try {
-				const parsed = JSON.parse(line);
+			if (!res.ok) {
+				process.stderr.write(
+					`mcp-bridge: Worker returned HTTP ${res.status}: ${text.slice(0, 200)}\n`,
+				);
+				// Wrap non-2xx in JSON-RPC error so OpenClaw gets a valid response
 				process.stdout.write(
 					JSON.stringify({
 						jsonrpc: "2.0",
-						id: parsed.id ?? null,
-						error: { code: -32603, message: err.message },
+						id: requestId ?? null,
+						error: { code: -32603, message: `Worker HTTP ${res.status}` },
 					}) + "\n",
 				);
-			} catch {
-				process.stderr.write(`mcp-bridge: parse error: ${err.message}\n`);
+			} else {
+				process.stdout.write(text + "\n");
 			}
+		}
+	} catch (err) {
+		const msg = errMsg(err);
+		// Only send error response for requests (not notifications)
+		if (!isNotification) {
+			// Always emit a JSON-RPC error so OpenClaw doesn't hang
+			process.stdout.write(
+				JSON.stringify({
+					jsonrpc: "2.0",
+					id: requestId ?? null,
+					error: { code: -32603, message: msg },
+				}) + "\n",
+			);
+			process.stderr.write(`mcp-bridge: fetch failed: ${msg}\n`);
 		} else {
-			process.stderr.write(`mcp-bridge: notification forward failed: ${err.message}\n`);
+			process.stderr.write(`mcp-bridge: notification forward failed: ${msg}\n`);
 		}
 	}
 });

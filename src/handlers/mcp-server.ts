@@ -102,8 +102,10 @@ export async function checkRecentApproval(
 			const storedArgs = JSON.parse(row.tool_args) as Record<string, unknown>;
 			const storedHash = await hashArgs(storedArgs);
 			if (storedHash === currentArgsHash) return true;
-		} catch {
-			// Skip rows with malformed tool_args JSON
+		} catch (parseErr) {
+			console.warn(
+				`[checkRecentApproval] skipping malformed tool_args for session="${sessionId}" tool="${toolName}": ${parseErr instanceof Error ? parseErr.message : parseErr}`,
+			);
 		}
 	}
 	return false;
@@ -167,6 +169,7 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 
 	// JSON-RPC 2.0 notifications have no id — acknowledge silently (no response body)
 	if (request.id === undefined) {
+		console.log(`[mcp] notification received: method="${request.method ?? "unknown"}"`);
 		return new Response(null, { status: 204 });
 	}
 

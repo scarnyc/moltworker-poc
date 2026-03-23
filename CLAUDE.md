@@ -271,7 +271,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Container runCommand results: always check exitCode, call destroy() on failure
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
-- MCP server config: OpenClaw has NO native MCP client. `mcpServers`, `mcp.servers`, `commands.mcp`, `allow: ["group:fs"]`, `fs.workspaceOnly`, and `consoleLevel: "off"` ALL crash OpenClaw on config validation (0-byte output). OpenClaw uses `mcporter` for MCP (external bridge). Backlog item to investigate.
+- MCP server config: `mcp.servers` works in OpenClaw v2026.3.22+ (NOT v2026.3.13 which rejects it as "Unrecognized key"). `mcpServers` (top-level) still crashes due to `.strict()` schema. `commands.mcp` enables the `/mcp` slash command (separate concern). `allow: ["group:fs"]`, `fs.workspaceOnly` — untested on v2026.3.22, deferred to config reconciliation. `consoleLevel: "off"` crashes — use `"error"` instead.
 - Tool profile: `minimal` + explicit `allow: ["group:fs"]` — minimal profile does NOT include fs tools by default; must be explicitly allowed
 - Workspace-only fs: `fs.workspaceOnly: true` confines all file operations to `/root/.openclaw/workspace/`
 - Shell exec: `exec.security: "deny"` — no shell commands in container
@@ -281,7 +281,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Env var interpolation: `${VAR_NAME}` syntax works in openclaw.json (used by hooks, env sections)
 - FUSE write atomicity: pipe directly to FUSE mount causes partial syncs — write to local `/tmp` first, then `cp` to FUSE mount
 - `consoleLevel: "error"` works but doesn't suppress `diagnostic` subsystem — use `grep -v '^{"time":'` filter in entrypoint
-- Root-level `openclaw.json` must stay in sync with `container/config/.openclaw/openclaw.json`
+- Root-level `openclaw.json` is the desired reference config; `container/config/.openclaw/openclaw.json` is the deployed config that omits crash-inducing keys (`allow`, `fs.workspaceOnly`). Keep `mcp.servers` and other stable keys in sync between both.
 - Docker COPY layer caching: `docker builder prune -f` does NOT invalidate COPY layers whose source files changed. Docker's content-addressable storage hashes layers independently. To force COPY rebuild, change a RUN instruction BEFORE the COPY (e.g., `RUN echo "bust-TIMESTAMP" > /dev/null`). Without this, `wrangler deploy` shows "Image already exists remotely, skipping push" even after file changes.
 - Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
 

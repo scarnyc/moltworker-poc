@@ -587,6 +587,45 @@ describe("MCP Server Handler", () => {
 		expect(res.status).toBe(204);
 	});
 
+	it("routes request with id: 0 normally (falsy but valid JSON-RPC id)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 0,
+					method: "initialize",
+					params: {},
+				}),
+			}),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as { id: number; result: { serverInfo: { name: string } } };
+		expect(json.id).toBe(0);
+		expect(json.result.serverInfo.name).toBe("moltworker");
+	});
+
+	it("responds to initialize with empty params (stateless handshake)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			mcpRequest("initialize"),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as { result: { protocolVersion: string } };
+		expect(json.result.protocolVersion).toBe("2025-03-26");
+	});
+
 	// --- malformed request ---
 
 	it("returns 400 for malformed JSON-RPC request (missing jsonrpc field)", async () => {
