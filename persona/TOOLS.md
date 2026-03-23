@@ -38,8 +38,6 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `google_gmail_list` | List/search Gmail messages (read-only) |
 | `google_calendar_events` | Get today's calendar events |
 | `google_drive_list` | List/search Google Drive files |
-| `google_keep_list` | List Google Keep notes |
-| `google_keep_get` | Get a specific Keep note |
 | `search_jira` | Search Jira issues via JQL |
 | `get_jira_issue` | Get details of a specific Jira issue |
 | `list_granola_meetings` | List Granola meeting notes |
@@ -78,7 +76,6 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 |------|-------------|
 | `send_email` | Send email via Gmail |
 | `create_calendar_event` | Create a Google Calendar event |
-| `google_keep_create` | Create a Google Keep note |
 | `create_jira_issue` | Create a new Jira issue |
 | `create_task` | Create a task in the task manager |
 | `update_task` | Update an existing task |
@@ -88,7 +85,6 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 | Tool | Description |
 |------|-------------|
-| `google_keep_delete` | Delete a Keep note (destructive) |
 | `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).
@@ -120,7 +116,6 @@ When you get a `pending_confirmation` result:
 Stuff you've learned the hard way. Add to this as you go.
 
 - Telegram doesn't render markdown tables well — use bullet lists instead.
-- Google Keep API requires Workspace service account with domain-wide delegation. May not work for personal accounts.
 - The Worker's credential filter will redact patterns matching API keys, tokens, and secrets from tool results before you see them.
 
 ## Your Notes
