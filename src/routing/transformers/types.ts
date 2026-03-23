@@ -8,6 +8,7 @@ import type { Env } from "../../types";
 export interface OpenAIRequestBody {
 	model: string;
 	messages: OpenAIMessage[];
+	input?: unknown; // Responses API (string, array, or message objects)
 	temperature?: number;
 	max_tokens?: number;
 	stream?: boolean;

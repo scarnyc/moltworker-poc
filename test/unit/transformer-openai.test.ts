@@ -51,7 +51,7 @@ describe("OpenAI Transformer", () => {
 			expect(parsed.prompt_cache_retention).toBe("24h");
 		});
 
-		it("constructs correct AI Gateway URL with openai segment", () => {
+		it("constructs correct AI Gateway URL (strips /v1 prefix)", () => {
 			const body: OpenAIRequestBody = {
 				model: "gpt-5.4",
 				messages: [],
@@ -63,7 +63,25 @@ describe("OpenAI Transformer", () => {
 				gatewayBase,
 				"/v1/chat/completions",
 			);
-			expect(result.url).toBe(`${gatewayBase}/openai/v1/chat/completions`);
+			// AI Gateway convention: /openai/chat/completions (not /openai/v1/chat/completions)
+			expect(result.url).toBe(`${gatewayBase}/openai/chat/completions`);
+		});
+
+		it("constructs correct AI Gateway URL for Responses API", () => {
+			const body: OpenAIRequestBody = {
+				model: "gpt-5.4",
+				messages: [],
+				input: "Hello",
+			};
+
+			const result = openaiTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/responses",
+			);
+			// AI Gateway convention: /openai/responses (not /openai/v1/responses)
+			expect(result.url).toBe(`${gatewayBase}/openai/responses`);
 		});
 
 		it("includes Authorization header with OPENAI_API_KEY", () => {
