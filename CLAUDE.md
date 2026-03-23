@@ -271,7 +271,7 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Container runCommand results: always check exitCode, call destroy() on failure
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
-- MCP server config: `mcpServers.moltworker` points to `${MCP_SERVER_URL}` with Bearer `${SANDBOX_AUTH_TOKEN}` — this is how OpenClaw discovers the Worker's 31 tools
+- MCP server config: `mcp.servers.moltworker` (NOT `mcpServers`) points to `${MCP_SERVER_URL}` with Bearer `${SANDBOX_AUTH_TOKEN}` — this is how OpenClaw discovers the Worker's 31 tools
 - Tool profile: `minimal` + explicit `allow: ["group:fs"]` — minimal profile does NOT include fs tools by default; must be explicitly allowed
 - Workspace-only fs: `fs.workspaceOnly: true` confines all file operations to `/root/.openclaw/workspace/`
 - Shell exec: `exec.security: "deny"` — no shell commands in container
