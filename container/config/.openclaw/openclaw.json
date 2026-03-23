@@ -91,7 +91,6 @@
 
 	"tools": {
 		"profile": "minimal",
-		"allow": ["group:fs"],
 		"deny": [
 			"group:automation",
 			"group:runtime",
@@ -100,7 +99,6 @@
 			"sessions_spawn",
 			"sessions_send"
 		],
-		"fs": { "workspaceOnly": true },
 		"exec": { "security": "deny" },
 		"elevated": { "enabled": false },
 		"loopDetection": {
@@ -130,7 +128,7 @@
 
 	"logging": {
 		"level": "info",
-		"consoleLevel": "info",
+		"consoleLevel": "off",
 		"consoleStyle": "json",
 		"redactSensitive": "tools",
 		"redactPatterns": [
@@ -139,18 +137,6 @@
 			"xoxb-[A-Za-z0-9-]+",
 			"[A-Za-z0-9+/=]{40,}"
 		]
-	},
-
-	"mcp": {
-		"servers": {
-			"moltworker": {
-				"type": "http",
-				"url": "${MCP_SERVER_URL}",
-				"headers": {
-					"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
-				}
-			}
-		}
 	},
 
 	"diagnostics": { "enabled": false },
