@@ -6,6 +6,9 @@
  * OpenClaw spawns this as a local stdio MCP server. It bridges to the Worker's
  * HTTP MCP endpoint at MCP_SERVER_URL with Bearer auth via SANDBOX_AUTH_TOKEN.
  *
+ * Notifications (messages without "id") are forwarded but responses are
+ * suppressed — MCP notifications must not receive replies per JSON-RPC 2.0.
+ *
  * No dependencies — Node 24 has native fetch and readline.
  */
 
@@ -26,6 +29,15 @@ const rl = readline.createInterface({ input: process.stdin, terminal: false });
 rl.on("line", async (line) => {
 	if (!line.trim()) return;
 
+	// Detect notifications (no id) — forward but suppress response
+	let isNotification = false;
+	try {
+		const parsed = JSON.parse(line);
+		isNotification = parsed.id === undefined || parsed.id === null;
+	} catch {
+		// Not valid JSON — forward anyway, let Worker reject it
+	}
+
 	try {
 		const res = await fetch(MCP_URL, {
 			method: "POST",
@@ -35,20 +47,28 @@ rl.on("line", async (line) => {
 			},
 			body: line,
 		});
-		const text = await res.text();
-		process.stdout.write(text + "\n");
+		// Only write response to stdout for requests (not notifications)
+		if (!isNotification) {
+			const text = await res.text();
+			process.stdout.write(text + "\n");
+		}
 	} catch (err) {
-		try {
-			const parsed = JSON.parse(line);
-			process.stdout.write(
-				JSON.stringify({
-					jsonrpc: "2.0",
-					id: parsed.id ?? null,
-					error: { code: -32603, message: err.message },
-				}) + "\n",
-			);
-		} catch {
-			process.stderr.write(`mcp-bridge: parse error: ${err.message}\n`);
+		// Only send error response for requests (not notifications)
+		if (!isNotification) {
+			try {
+				const parsed = JSON.parse(line);
+				process.stdout.write(
+					JSON.stringify({
+						jsonrpc: "2.0",
+						id: parsed.id ?? null,
+						error: { code: -32603, message: err.message },
+					}) + "\n",
+				);
+			} catch {
+				process.stderr.write(`mcp-bridge: parse error: ${err.message}\n`);
+			}
+		} else {
+			process.stderr.write(`mcp-bridge: notification forward failed: ${err.message}\n`);
 		}
 	}
 });
