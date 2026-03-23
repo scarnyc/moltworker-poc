@@ -135,7 +135,7 @@ echo "  RESPONSE_FILE: ${RESPONSE_FILE}"
 
 # Validate required env vars for OpenClaw-driven modes
 MISSING=""
-for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY; do
+for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY WORKER_URL SESSION_ID; do
     if [ -z "${!var:-}" ]; then
         MISSING="${MISSING} ${var}"
     fi
@@ -292,6 +292,8 @@ if [ -f "$PROMPT_FILE" ]; then
                 echo "  WARN callback retry also failed (HTTP ${RETRY_CODE})"
             fi
         fi
+    else
+        echo "ERROR: Cannot send delegation callback — WORKER_URL=${WORKER_URL:+set}${WORKER_URL:-unset}, SANDBOX_AUTH_TOKEN=${SANDBOX_AUTH_TOKEN:+set}${SANDBOX_AUTH_TOKEN:-unset}, SESSION_ID=${SESSION_ID:+set}${SESSION_ID:-unset}" >&2
     fi
 
     set -e

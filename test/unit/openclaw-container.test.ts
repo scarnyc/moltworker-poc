@@ -116,6 +116,7 @@ describe("OpenClawContainer", () => {
 				"https://moltworker.example.com/api/sandbox/llm",
 			);
 			expect(startCall.envVars.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
+			expect(startCall.envVars.WORKER_URL).toBe("https://moltworker.example.com");
 		});
 
 		it("OPENAI_API_KEY equals SANDBOX_AUTH_TOKEN — authenticates to Worker LLM proxy", async () => {
@@ -132,6 +133,21 @@ describe("OpenClawContainer", () => {
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
 			expect(Object.keys(startCall.envVars)).toHaveLength(8);
+		});
+
+		it("includes R2 FUSE credentials when provided — 11 env vars total", async () => {
+			const env = makeEnv({
+				R2_ACCESS_KEY_ID: "test-r2-access-key",
+				R2_SECRET_ACCESS_KEY: "test-r2-secret-key",
+				CF_ACCOUNT_ID: "test-cf-account-id",
+			});
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(Object.keys(startCall.envVars)).toHaveLength(11);
+			expect(startCall.envVars.AWS_ACCESS_KEY_ID).toBe("test-r2-access-key");
+			expect(startCall.envVars.AWS_SECRET_ACCESS_KEY).toBe("test-r2-secret-key");
+			expect(startCall.envVars.CF_ACCOUNT_ID).toBe("test-cf-account-id");
 		});
 
 		it("never exposes Worker-only secrets to the container", async () => {
