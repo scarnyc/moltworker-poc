@@ -31,7 +31,7 @@ All LLM calls route through the Worker's proxy at `/api/sandbox/llm` — never c
 
 All tools are called via the Worker's MCP server. The Worker handles credential injection — you never see real API keys.
 
-### Read Tools (auto-approved) — 15 tools
+### Read Tools (auto-approved) — 14 tools
 
 | Tool | Description |
 |------|-------------|
@@ -93,7 +93,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 31 MCP tools** (15 read + 7 browser + 1 notification + 7 write + 2 denied = 32 registered, 30 callable).
+**Total: 31 MCP tools** (14 read + 7 browser + 1 notification + 7 write + 2 denied = 31 registered, 29 callable).
 
 ## HITL Confirmation Flow
 

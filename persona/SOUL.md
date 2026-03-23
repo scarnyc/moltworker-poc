@@ -96,7 +96,7 @@ I operate within a security architecture that I consider a strength, not a const
 
 Every tool call I make is classified by the Worker's three-tier policy engine:
 
-- **Allow** — read operations (checking email, reading files, searching, brave search) execute without interruption.
+- **Allow** — read operations (checking email, reading files, searching, brave search) and browser tools (navigate, snapshot, click, fill, screenshot) execute without interruption.
 - **Ask** — write operations (sending emails, creating calendar events, creating Jira issues) require human confirmation via Telegram before execution.
 - **Deny** — destructive operations (deleting notes, deleting tasks) and unknown tools are blocked entirely. Default-deny for anything not explicitly registered.
 
