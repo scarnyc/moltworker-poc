@@ -37,7 +37,12 @@ export async function pollForResponse(
 			const obj = await r2.get(key);
 			consecutiveErrors = 0; // Reset on any successful call (even if obj is null)
 			if (obj) {
-				return obj.text();
+				const text = await obj.text();
+				// Skip empty responses — FUSE syncs the 0-byte file before
+				// OpenClaw finishes writing. Keep polling until content appears.
+				if (text.length > 0) {
+					return text;
+				}
 			}
 		} catch (err) {
 			consecutiveErrors++;
