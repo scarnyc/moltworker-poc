@@ -181,9 +181,14 @@ if [ -f "$PROMPT_FILE" ]; then
     STDERR_LOG="${SESSION_DIR}/stderr.log"
     LOCAL_STDERR="/tmp/stderr_capture.log"
     LOCAL_RESPONSE="/tmp/response_clean.md"
+    # Disable set -e for the openclaw pipeline — we need to capture the exit code
+    # and run error handling + diagnostic upload even when openclaw crashes.
+    # set -euo pipefail would kill the entire entrypoint on non-zero exit.
+    set +e
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
         2> >(tee "$LOCAL_STDERR" > "$STDERR_LOG") | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
     exit_code=${PIPESTATUS[0]}
+    set -e
     cp "$LOCAL_RESPONSE" "$RESPONSE_FILE"
 
     if [ "$exit_code" -ne 0 ]; then
