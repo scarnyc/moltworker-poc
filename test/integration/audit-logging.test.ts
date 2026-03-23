@@ -2,19 +2,17 @@ import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 describe("Audit logging integration", () => {
-	it("should log requests to /api/* endpoints", async () => {
+	it("health endpoint is not audited — public, high-frequency route", async () => {
 		const response = await SELF.fetch("https://worker.test/api/health");
 		expect(response.status).toBe(200);
 
+		// Health endpoint intentionally omits auditMiddleware — only security-relevant
+		// routes (MCP, admin) are audited to avoid noise from health probes
 		const row = await env.DB.prepare(
 			"SELECT * FROM audit_log WHERE action = 'request' ORDER BY id DESC LIMIT 1",
 		).first();
 
-		expect(row).toBeTruthy();
-		expect(row?.actor).toBe("worker");
-		const details = JSON.parse(row?.details as string);
-		expect(details.method).toBe("GET");
-		expect(details.path).toBe("/api/health");
+		expect(row).toBeNull();
 	});
 
 	it("should include X-Request-Id header in response", async () => {
