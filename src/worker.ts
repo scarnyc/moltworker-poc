@@ -6,6 +6,7 @@ import type { Env } from "./types";
 export { OpenClawContainer } from "./container/openclaw-do";
 
 import { handleAguiEvents } from "./handlers/agui-events";
+import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
@@ -64,6 +65,7 @@ app.post("/api/mcp", auditMiddleware, handleMcpRequest);
 app.post("/api/sandbox/llm", handleLlmProxy);
 app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
+app.post("/api/sandbox/delegation-callback", (c) => handleDelegationCallback(c));
 
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);
