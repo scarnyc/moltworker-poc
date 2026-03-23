@@ -13,7 +13,8 @@ RUN ARCH=$(dpkg --print-architecture) && \
     rm /tmp/tigrisfs.deb
 
 # OpenClaw (skill framework + shell environment)
-RUN npm install -g openclaw
+# Pin to latest at build time; bust cache to upgrade: change the echo string
+RUN npm install -g openclaw && echo "openclaw-upgrade-2026-03-22"
 
 # OpenClaw environment
 ENV OPENCLAW_HOME=/root/.openclaw
