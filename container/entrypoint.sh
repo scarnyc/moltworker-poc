@@ -193,18 +193,16 @@ if [ -f "$PROMPT_FILE" ]; then
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
-        # DIAGNOSTIC: include stderr + debug log in response so it reaches Telegram
+        # Include stderr summary in response for remote diagnosis
         {
             echo "OpenClaw exit code ${exit_code}"
             echo ""
-            echo "--- stderr (last 40 lines) ---"
-            tail -40 "$LOCAL_STDERR" 2>/dev/null || echo "(empty)"
-            echo ""
-            echo "--- config hash ---"
-            md5sum /root/.openclaw/openclaw.json 2>/dev/null || echo "(no config)"
-            echo ""
-            echo "--- openclaw version ---"
-            openclaw --version 2>&1 || echo "(unknown)"
+            STDERR_CONTENT=$(tail -20 "$LOCAL_STDERR" 2>/dev/null || echo "(no stderr)")
+            if [ -n "$STDERR_CONTENT" ] && [ "$STDERR_CONTENT" != "(no stderr)" ]; then
+                echo "$STDERR_CONTENT"
+            else
+                echo "No stderr output. Check container logs."
+            fi
         } > /tmp/diag_response.md
         cp /tmp/diag_response.md "$RESPONSE_FILE"
     else

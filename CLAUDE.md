@@ -282,6 +282,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - FUSE write atomicity: pipe directly to FUSE mount causes partial syncs — write to local `/tmp` first, then `cp` to FUSE mount
 - `consoleLevel: "error"` works but doesn't suppress `diagnostic` subsystem — use `grep -v '^{"time":'` filter in entrypoint
 - Root-level `openclaw.json` must stay in sync with `container/config/.openclaw/openclaw.json`
+- Docker COPY layer caching: `docker builder prune -f` does NOT invalidate COPY layers whose source files changed. Docker's content-addressable storage hashes layers independently. To force COPY rebuild, change a RUN instruction BEFORE the COPY (e.g., `RUN echo "bust-TIMESTAMP" > /dev/null`). Without this, `wrangler deploy` shows "Image already exists remotely, skipping push" even after file changes.
+- Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
