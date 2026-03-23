@@ -14,10 +14,10 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 
-/** LLM proxy timeout — longer than tool timeouts because reasoning models can take 60-90s */
+/** LLM proxy timeout — longer than MCP tool default (30s) because reasoning models can take 60-90s */
 export const LLM_PROXY_TIMEOUT_MS = 120_000; // 2 minutes
 
-/** Streaming LLM timeout — longer because streams can be slow with large responses */
+/** Streaming LLM timeout — longer because SSE streams may have long gaps between chunks during reasoning */
 export const LLM_PROXY_STREAM_TIMEOUT_MS = 300_000; // 5 minutes
 
 /**
@@ -44,6 +44,7 @@ export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/chat/completions",
 	"/chat/completions", // OpenClaw omits /v1/ prefix
 	"/v1/responses",
+	"/responses", // OpenClaw may omit /v1/ prefix
 	"/v1/embeddings",
 	"/v1/models",
 ]);
@@ -88,8 +89,8 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	} else {
 		pathSuffix = new URL(rawSuffix, "https://placeholder").pathname;
 		// OpenClaw omits /v1/ prefix — normalize for AI Gateway
-		if (pathSuffix === "/chat/completions") {
-			pathSuffix = "/v1/chat/completions";
+		if (pathSuffix === "/chat/completions" || pathSuffix === "/responses") {
+			pathSuffix = `/v1${pathSuffix}`;
 		}
 	}
 
@@ -133,9 +134,12 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		pathSuffix,
 	);
 
-	// Log the exact URL for diagnostics (critical for verifying AI Gateway path)
+	// Log the URL for diagnostics — strip query params to avoid leaking API keys
+	// (Google transformer embeds GOOGLE_AI_KEY as ?key= query param)
+	const sanitizedUrl = new URL(transformedRequest.url);
+	sanitizedUrl.search = "";
 	console.log(
-		`[${requestId}] llm_proxy_fetch: url="${transformedRequest.url}" stream=${!!body.stream}`,
+		`[${requestId}] llm_proxy_fetch: url="${sanitizedUrl.toString()}" stream=${!!body.stream}`,
 	);
 
 	// Audit LLM proxy request initiation (Invariant #2 — log before execution)
@@ -179,7 +183,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					const blockType = errCode === 2016 ? "prompt_blocked" : "response_blocked";
 					console.warn(`[${requestId}] guardrails_block: type="${blockType}" code=${errCode}`);
 
-					// Audit the guardrails block via AuditLogger (Invariant #7 — hash chain)
+					// Audit the guardrails block (Invariant #2 — all actions audited)
 					try {
 						await auditLogger.log({
 							request_id: requestId,
@@ -265,8 +269,10 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			}
 		}
 
-		// Audit successful LLM proxy calls including streaming (Invariant #2)
-		if (response.ok) {
+		// Audit successful LLM proxy calls (Invariant #2)
+		// Covers: OpenAI passthrough, streaming, and normalization-failed fallback.
+		// Non-streaming normalized providers (Anthropic, Google) are audited above after transformation.
+		if (response.ok && (!transformer.needsNormalization || !!body.stream)) {
 			try {
 				await auditLogger.logBestEffort({
 					request_id: requestId,

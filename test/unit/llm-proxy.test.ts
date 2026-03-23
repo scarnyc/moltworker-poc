@@ -150,6 +150,28 @@ describe("LLM Proxy", () => {
 		expect(res.status).toBe(504);
 		const body = (await res.json()) as { error: string };
 		expect(body.error).toContain("timed out");
+		// Verify AbortSignal is passed to fetch (timeout mechanism wired up)
+		const fetchInit = mockFetch.mock.calls[0]?.[1] as RequestInit;
+		expect(fetchInit.signal).toBeInstanceOf(AbortSignal);
+	});
+
+	it("uses longer timeout for streaming requests", async () => {
+		mockFetch.mockRejectedValueOnce(new DOMException("The operation was aborted.", "AbortError"));
+
+		const app = createTestApp();
+		const res = await app.request(
+			makeRequest("/v1/chat/completions", {
+				model: "gpt-4.5",
+				messages: [],
+				stream: true,
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(504);
+		const body = (await res.json()) as { error: string };
+		// Streaming timeout is 300s (5 min), non-streaming is 120s (2 min)
+		expect(body.error).toContain("300s");
 	});
 
 	it("returns 502 if AI Gateway is unreachable", async () => {
