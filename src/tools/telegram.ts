@@ -4,7 +4,7 @@ import type { Env } from "../types";
 
 export const SendTelegramMessageSchema = z.object({
 	text: z.string().min(1, "Message text is required"),
-	parseMode: z.enum(["Markdown", "HTML", "MarkdownV2"]).default("Markdown"),
+	parseMode: z.enum(["Markdown", "HTML", "MarkdownV2"]).optional(),
 });
 
 async function sendTelegramMessageHandler(
@@ -17,14 +17,17 @@ async function sendTelegramMessageHandler(
 	const telegramUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
 	validateEgressUrl(telegramUrl);
 
+	const payload: Record<string, string> = {
+		chat_id: chatId,
+		text: input.text,
+	};
+	if (input.parseMode) {
+		payload.parse_mode = input.parseMode;
+	}
 	const res = await fetch(telegramUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			chat_id: chatId,
-			text: input.text,
-			parse_mode: input.parseMode,
-		}),
+		body: JSON.stringify(payload),
 	});
 
 	if (!res.ok) {
