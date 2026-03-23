@@ -131,10 +131,7 @@ export async function handleTelegramDelegation(
 		// Fail-closed: if we can't audit, we shouldn't proceed
 		try {
 			await deps.sendMessage(
-				{
-					text: "⚠️ Service temporarily unavailable. Please try again later.",
-					parseMode: "Markdown",
-				},
+				{ text: "Service temporarily unavailable. Please try again later." },
 				env,
 			);
 		} catch {
@@ -196,10 +193,7 @@ export async function handleTelegramDelegation(
 				details: JSON.stringify({ sessionId, reason: promptCapCheck.reason }),
 			});
 			await deps.sendMessage(
-				{
-					text: "Your message is too long for me to process. Please try a shorter request.",
-					parseMode: "Markdown",
-				},
+				{ text: "Your message is too long for me to process. Please try a shorter request." },
 				env,
 			);
 			return;
@@ -257,6 +251,21 @@ export async function handleTelegramDelegation(
 
 		// 6. Poll R2 for response (OpenClaw writes to response.md when done)
 		const responseKey = `sessions/${sessionId}/current/response.md`;
+
+		// Audit poll start — closes the diagnostic black hole between spawn and result
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "telegram_delegation_poll_start",
+				actor: `telegram:${request.chatId}`,
+				details: JSON.stringify({ sessionId, responseKey, timeoutMs: POLL_TIMEOUT_MS }),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[telegram-delegation] Failed to write poll_start audit: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			);
+		}
+
 		const rawResponse = await deps.poll(
 			env.R2_SESSIONS,
 			responseKey,
@@ -264,15 +273,38 @@ export async function handleTelegramDelegation(
 			POLL_INTERVAL_MS,
 		);
 
+		// Audit poll completion — if poll_start exists but poll_done doesn't, the handler died
+		try {
+			await auditLogger.log({
+				request_id: requestId,
+				action: "telegram_delegation_poll_done",
+				actor: `telegram:${request.chatId}`,
+				details: JSON.stringify({
+					sessionId,
+					outcome: rawResponse === null ? "timeout" : "found",
+					responseLength: rawResponse?.length ?? 0,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[telegram-delegation] Failed to write poll_done audit: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+			);
+		}
+
 		// 7. Deliver response via Telegram
 		if (rawResponse === null) {
-			await deps.sendMessage(
-				{
-					text: "Sorry, I wasn't able to complete your request in time. Please try again.",
-					parseMode: "Markdown",
-				},
-				env,
-			);
+			// Explicit try/catch — if this throws, the outer catch tries ANOTHER
+			// sendMessage which may also fail, leaving the user with no feedback.
+			try {
+				await deps.sendMessage(
+					{ text: "Sorry, I wasn't able to complete your request in time. Please try again." },
+					env,
+				);
+			} catch (sendErr) {
+				console.error(
+					`[telegram-delegation] Failed to send timeout notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+				);
+			}
 
 			try {
 				await auditLogger.log({
@@ -294,9 +326,7 @@ export async function handleTelegramDelegation(
 			// into response.md. Real LLM responses don't start with {"time":
 			if (safeResponse.startsWith('{"time":') || safeResponse.startsWith('{"level":')) {
 				const lines = safeResponse.split("\n");
-				const nonJsonLines = lines.filter(
-					(l) => !l.startsWith("{") || !l.includes('"subsystem"'),
-				);
+				const nonJsonLines = lines.filter((l) => !l.startsWith("{") || !l.includes('"subsystem"'));
 				safeResponse =
 					nonJsonLines.join("\n").trim() ||
 					"Agent processed the request but the response was filtered. Please try again.";
@@ -383,10 +413,7 @@ export async function handleTelegramDelegation(
 		// Notify user rather than silently failing
 		try {
 			await deps.sendMessage(
-				{
-					text: "Sorry, something went wrong processing your request. Please try again.",
-					parseMode: "Markdown",
-				},
+				{ text: "Sorry, something went wrong processing your request. Please try again." },
 				env,
 			);
 		} catch (notifyErr) {

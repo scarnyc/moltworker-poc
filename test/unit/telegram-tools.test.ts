@@ -39,7 +39,7 @@ describe("Telegram Tools", () => {
 		expect(sendTelegramMessage.requiresHitl).toBe(false);
 	});
 
-	it("defaults parse_mode to Markdown", async () => {
+	it("omits parse_mode when parseMode is not specified", async () => {
 		mockFetch.mockResolvedValueOnce({
 			ok: true,
 			json: async () => ({ ok: true, result: { message_id: 1 } }),
@@ -48,7 +48,7 @@ describe("Telegram Tools", () => {
 		await sendTelegramMessage.handler({ text: "Hello" }, mockEnv);
 
 		const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body as string);
-		expect(body.parse_mode).toBe("Markdown");
+		expect(body.parse_mode).toBeUndefined();
 	});
 
 	it("respects custom parse_mode", async () => {

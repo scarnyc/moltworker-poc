@@ -220,6 +220,22 @@ if [ -f "$PROMPT_FILE" ]; then
     if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
         R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
         echo "Uploading diagnostic logs to R2..."
+        # Upload response directly to R2 (bypasses FUSE sync — ensures response
+        # appears in R2 even if tigrisfs fails or delays)
+        RESPONSE_TO_UPLOAD=""
+        if [ -f "$LOCAL_RESPONSE" ] && [ -s "$LOCAL_RESPONSE" ]; then
+            RESPONSE_TO_UPLOAD="$LOCAL_RESPONSE"
+        elif [ -f "/tmp/diag_response.md" ] && [ -s "/tmp/diag_response.md" ]; then
+            RESPONSE_TO_UPLOAD="/tmp/diag_response.md"
+        fi
+        if [ -n "$RESPONSE_TO_UPLOAD" ]; then
+            curl -sf -X PUT \
+                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/response.md" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@${RESPONSE_TO_UPLOAD}" && echo "  OK response.md uploaded directly" || echo "  WARN response.md direct upload failed"
+        fi
         # Upload debug log
         if [ -f "$DEBUG_LOG" ]; then
             curl -sf -X PUT \
@@ -273,4 +289,4 @@ mkdir -p "${SESSION_DIR}"
 } > "$RESPONSE_FILE"
 
 sleep infinity
-# cache-bust: 1774282800
+# cache-bust: 1774580400
