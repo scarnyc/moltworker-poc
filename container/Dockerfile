@@ -19,9 +19,12 @@ RUN npm install -g openclaw
 ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
-# Pre-configure OpenClaw (minimal — no proxy, no MCP, no LLM config)
+# Pre-configure OpenClaw
 RUN mkdir -p /root/.openclaw
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
+
+# MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
+COPY mcp-bridge.js /root/mcp-bridge.js
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
 COPY entrypoint.sh /root/entrypoint.sh

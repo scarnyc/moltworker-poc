@@ -175,8 +175,10 @@ if [ -f "$PROMPT_FILE" ]; then
     # openclaw agent --message runs a single agent turn
     # stdout = agent response (clean text for Telegram)
     # stderr = debug logs (saved separately, NOT in response.md)
+    # grep -v filters OpenClaw diagnostic JSON lines that leak to stdout
     STDERR_LOG="${SESSION_DIR}/stderr.log"
-    openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" > "$RESPONSE_FILE" 2>"$STDERR_LOG"
+    openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
+        2>"$STDERR_LOG" | grep -v '^{"time":' | grep -v '^{"level":' > "$RESPONSE_FILE"
     exit_code=$?
 
     if [ "$exit_code" -ne 0 ]; then
@@ -214,4 +216,4 @@ mkdir -p "${SESSION_DIR}"
 } > "$RESPONSE_FILE"
 
 sleep infinity
-# cache-bust: 1774281000
+# cache-bust: 1774282000

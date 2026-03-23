@@ -141,14 +141,13 @@
 		]
 	},
 
+	"commands": { "mcp": true },
+
 	"mcp": {
 		"servers": {
 			"moltworker": {
-				"type": "http",
-				"url": "${MCP_SERVER_URL}",
-				"headers": {
-					"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
-				}
+				"command": "node",
+				"args": ["/root/mcp-bridge.js"]
 			}
 		}
 	},
