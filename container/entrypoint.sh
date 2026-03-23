@@ -249,6 +249,38 @@ if [ -f "$PROMPT_FILE" ]; then
         fi
     fi
 
+    # ---------------------------------------------------------------------------
+    # Notify Worker that response is ready — push-based delivery replaces
+    # the old polling pattern which was killed by waitUntil() time limits.
+    # ---------------------------------------------------------------------------
+    if [ -n "${WORKER_URL:-}" ] && [ -n "${SANDBOX_AUTH_TOKEN:-}" ] && [ -n "${SESSION_ID:-}" ]; then
+        echo "Sending delegation callback to Worker..."
+        HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" -X POST \
+            "${WORKER_URL}/api/sandbox/delegation-callback" \
+            -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"sessionId\": \"${SESSION_ID}\"}" \
+            --max-time 30 2>/dev/null || echo "000")
+        if [ "$HTTP_CODE" = "200" ]; then
+            echo "  OK callback delivered (HTTP ${HTTP_CODE})"
+        else
+            echo "  WARN callback failed (HTTP ${HTTP_CODE}) — response still in R2 for manual retrieval"
+            # Retry once after 5 seconds
+            sleep 5
+            RETRY_CODE=$(curl -sf -o /dev/null -w "%{http_code}" -X POST \
+                "${WORKER_URL}/api/sandbox/delegation-callback" \
+                -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d "{\"sessionId\": \"${SESSION_ID}\"}" \
+                --max-time 30 2>/dev/null || echo "000")
+            if [ "$RETRY_CODE" = "200" ]; then
+                echo "  OK callback retry succeeded (HTTP ${RETRY_CODE})"
+            else
+                echo "  WARN callback retry also failed (HTTP ${RETRY_CODE})"
+            fi
+        fi
+    fi
+
     set -e
     sleep infinity
 fi
@@ -273,4 +305,4 @@ mkdir -p "${SESSION_DIR}"
 } > "$RESPONSE_FILE"
 
 sleep infinity
-# cache-bust: 1774282800
+# cache-bust: 1774497600

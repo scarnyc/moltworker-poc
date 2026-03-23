@@ -61,6 +61,7 @@ function createMockEnv(r2Override?: ReturnType<typeof createMockR2>): Delegation
 		GOOGLE_CLIENT_ID: "test-client-id",
 		GOOGLE_CLIENT_SECRET: "test-client-secret",
 		GOOGLE_REFRESH_TOKEN_READONLY: "test-readonly-refresh",
+		CF_ACCOUNT_ID: "test-account-id",
 	};
 }
 
@@ -71,8 +72,6 @@ function createMockDeps(overrides: Partial<DelegationDeps> = {}): DelegationDeps
 			accessToken: "ya29.mock-google-token",
 			expiresIn: 3600,
 		}),
-		poll: vi.fn().mockResolvedValue("Here is your response, Chief."),
-		sendMessage: vi.fn().mockResolvedValue({ content: '{"ok":true}' }),
 		sendAck: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
@@ -132,7 +131,7 @@ describe("handleTelegramDelegation", () => {
 	});
 
 	// -------------------------------------------------------------------------
-	// R2 key paths (bug fix: uses R2_SESSIONS with /current/ prefix)
+	// R2 key paths
 	// -------------------------------------------------------------------------
 
 	it("writes prompt to R2_SESSIONS with correct key path including /current/", async () => {
@@ -171,9 +170,74 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		// R2_SESSIONS should have been used for both prompt write and context
 		expect(r2.put).toHaveBeenCalled();
-		expect(r2.get).toHaveBeenCalled();
+	});
+
+	// -------------------------------------------------------------------------
+	// Delegation metadata (for callback-based delivery)
+	// -------------------------------------------------------------------------
+
+	it("writes delegation metadata to R2 with chatId, messageId, requestId", async () => {
+		const r2 = createMockR2();
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Test metadata",
+				messageId: 200,
+			},
+			deps,
+		);
+
+		const metadataPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("metadata.json"));
+		expect(metadataPut).toBeDefined();
+		const metadata = JSON.parse(metadataPut?.[1] as string);
+		expect(metadata).toHaveProperty("chatId", "12345");
+		expect(metadata).toHaveProperty("messageId", 200);
+		expect(metadata).toHaveProperty("requestId");
+		expect(metadata).toHaveProperty("source", "telegram");
+		expect(metadata).toHaveProperty("createdAt");
+	});
+
+	it("does not poll R2 for response (callback pattern)", async () => {
+		const r2 = createMockR2();
+		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "No polling test",
+				messageId: 201,
+			},
+			deps,
+		);
+
+		// Should NOT have checked for response.md — that's the callback handler's job
+		const responseGet = r2.get.mock.calls.find((c: string[]) => c[0].endsWith("response.md"));
+		expect(responseGet).toBeUndefined();
+	});
+
+	it("does not destroy container (callback handler will destroy)", async () => {
+		const deps = createMockDeps();
+		const env = createMockEnv();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "No destroy test",
+				messageId: 202,
+			},
+			deps,
+		);
+
+		// Container should NOT be destroyed — callback handler does that
+		expect(mockContainerDestroy).not.toHaveBeenCalled();
 	});
 
 	// -------------------------------------------------------------------------
@@ -196,165 +260,6 @@ describe("handleTelegramDelegation", () => {
 
 		expect(deps.sendAck).toHaveBeenCalledOnce();
 		expect(deps.sendAck).toHaveBeenCalledWith(env, "12345", 103);
-	});
-
-	// -------------------------------------------------------------------------
-	// Response polling and delivery
-	// -------------------------------------------------------------------------
-
-	it("polls R2 for response and delivers filtered response via Telegram", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue("Here is your briefing, Chief."),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Give me a briefing",
-				messageId: 104,
-			},
-			deps,
-		);
-
-		expect(deps.poll).toHaveBeenCalledOnce();
-		expect(deps.sendMessage).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("Here is your briefing"),
-			}),
-			env,
-		);
-	});
-
-	it("sends timeout notification when poll returns null", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue(null),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Do something complex",
-				messageId: 105,
-			},
-			deps,
-		);
-
-		expect(deps.sendMessage).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("wasn't able to complete"),
-			}),
-			env,
-		);
-	});
-
-	// -------------------------------------------------------------------------
-	// Security invariants
-	// -------------------------------------------------------------------------
-
-	it("strips credential patterns from response before Telegram send (Invariant #1)", async () => {
-		const fakeKey = `sk-${"a".repeat(32)}`;
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue(`Your key is ${fakeKey}`),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Show config",
-				messageId: 106,
-			},
-			deps,
-		);
-
-		const sentText = (
-			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
-		).text;
-		expect(sentText).not.toContain(fakeKey);
-	});
-
-	it("scrubs PII from response before Telegram send (Invariant #10)", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue("Call (555) 123-4567 for details."),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Get contact info",
-				messageId: 107,
-			},
-			deps,
-		);
-
-		const sentText = (
-			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
-		).text;
-		expect(sentText).not.toContain("(555) 123-4567");
-		expect(sentText).toContain("[PII_REDACTED]");
-	});
-
-	it("blocks context write to R2 when credential is detected (Invariant #5)", async () => {
-		const fakeKey = `sk-${"a".repeat(32)}`;
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue(`Token: ${fakeKey}`),
-		});
-		const r2 = createMockR2();
-		const env = createMockEnv(r2);
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: `my key is ${fakeKey}`,
-				messageId: 108,
-			},
-			deps,
-		);
-
-		// context.json must NOT be written when a credential is present
-		const contextPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
-		expect(contextPut).toBeUndefined();
-	});
-
-	it("enforces memory size cap on session context (Invariant #4)", async () => {
-		const r2 = createMockR2();
-		// Pre-populate with huge context
-		const hugeHistory = "x".repeat(150_000);
-		r2._store.set(
-			"sessions/tg-12345-104/context.json",
-			JSON.stringify([
-				{ role: "user", content: hugeHistory },
-				{ role: "assistant", content: "ok" },
-			]),
-		);
-		const env = createMockEnv(r2);
-		const deps = createMockDeps();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Continue",
-				messageId: 109,
-				replyToMessageId: 104,
-			},
-			deps,
-		);
-
-		// context.json write should be within the cap
-		const contextPutCall = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
-		if (contextPutCall) {
-			const written = contextPutCall[1] as string;
-			expect(new TextEncoder().encode(written).length).toBeLessThanOrEqual(100_000);
-		}
 	});
 
 	// -------------------------------------------------------------------------
@@ -399,83 +304,33 @@ describe("handleTelegramDelegation", () => {
 		expect(prepareCall).toBeDefined();
 	});
 
-	// -------------------------------------------------------------------------
-	// Session context persistence
-	// -------------------------------------------------------------------------
-
-	it("persists assistant response to session context", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue("Here is your answer."),
-		});
-		const r2 = createMockR2();
-		const env = createMockEnv(r2);
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Tell me something",
-				messageId: 112,
-			},
-			deps,
-		);
-
-		const contextPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("context.json"));
-		expect(contextPut).toBeDefined();
-		const written = JSON.parse(contextPut?.[1] as string);
-		expect(written).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ role: "user", content: "Tell me something" }),
-				expect.objectContaining({ role: "assistant", content: "Here is your answer." }),
-			]),
-		);
-	});
-
-	it("loads existing session context for follow-up conversations", async () => {
-		const r2 = createMockR2();
-		r2._store.set(
-			"sessions/tg-12345-101/context.json",
-			JSON.stringify([{ role: "user", content: "previous msg" }]),
-		);
-		const env = createMockEnv(r2);
+	it("audits telegram_delegation_spawned on successful container spawn", async () => {
+		const env = createMockEnv();
 		const deps = createMockDeps();
 
 		await handleTelegramDelegation(
 			env,
 			{
 				chatId: "12345",
-				messageText: "Tell me more about that",
-				messageId: 102,
-				replyToMessageId: 101,
+				messageText: "Spawn audit test",
+				messageId: 203,
 			},
 			deps,
 		);
 
-		expect(r2.get).toHaveBeenCalledWith(expect.stringMatching(/context\.json$/));
-	});
-
-	it("recovers gracefully from malformed session context JSON", async () => {
-		const r2 = createMockR2();
-		// Pre-populate with invalid JSON
-		r2._store.set("sessions/tg-12345-101/context.json", "not valid json {{{");
-		const env = createMockEnv(r2);
-		const deps = createMockDeps();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Follow up",
-				messageId: 102,
-				replyToMessageId: 101,
-			},
-			deps,
+		const db = env.DB as unknown as ReturnType<typeof makeDb>;
+		const bindCalls = db.prepare.mock.results.flatMap(
+			(r: { value: { bind: ReturnType<typeof vi.fn> } }) => r.value.bind.mock.calls,
 		);
-
-		// Should still complete successfully with empty context
-		expect(deps.createContainer).toHaveBeenCalledOnce();
-		expect(deps.poll).toHaveBeenCalledOnce();
+		const spawnAction = bindCalls.find(
+			(args: unknown[]) => args[1] === "telegram_delegation_spawned",
+		);
+		expect(spawnAction).toBeDefined();
 	});
+
+	// -------------------------------------------------------------------------
+	// Session ID resolution
+	// -------------------------------------------------------------------------
 
 	it("uses reply-to message ID as session seed for follow-up conversations", async () => {
 		const r2 = createMockR2();
@@ -518,77 +373,10 @@ describe("handleTelegramDelegation", () => {
 	});
 
 	// -------------------------------------------------------------------------
-	// Container cleanup
-	// -------------------------------------------------------------------------
-
-	it("destroys container after polling completes", async () => {
-		const deps = createMockDeps();
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Test cleanup",
-				messageId: 113,
-			},
-			deps,
-		);
-
-		expect(mockContainerDestroy).toHaveBeenCalledOnce();
-	});
-
-	it("destroys container on timeout path", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockResolvedValue(null),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Timeout test",
-				messageId: 114,
-			},
-			deps,
-		);
-
-		expect(mockContainerDestroy).toHaveBeenCalledOnce();
-	});
-
-	it("destroys container when poll throws after successful spawn", async () => {
-		const deps = createMockDeps({
-			poll: vi.fn().mockRejectedValue(new Error("R2 polling failed after 5 consecutive errors")),
-		});
-		const env = createMockEnv();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "Poll failure test",
-				messageId: 119,
-			},
-			deps,
-		);
-
-		// Container was created, so it should be destroyed in catch block
-		expect(mockContainerDestroy).toHaveBeenCalledOnce();
-		// User should still be notified
-		expect(deps.sendMessage).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("something went wrong"),
-			}),
-			env,
-		);
-	});
-
-	// -------------------------------------------------------------------------
 	// Error handling
 	// -------------------------------------------------------------------------
 
-	it("sends error notification on container spawn failure", async () => {
+	it("destroys container on spawn failure", async () => {
 		const deps = createMockDeps({
 			createContainer: vi.fn().mockRejectedValue(new Error("Container quota exceeded")),
 		});
@@ -604,18 +392,13 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		expect(deps.sendMessage).toHaveBeenCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("something went wrong"),
-			}),
-			env,
-		);
+		// Container was never assigned (spawn failed), so destroy should NOT be called
+		expect(mockContainerDestroy).not.toHaveBeenCalled();
 	});
 
 	it("handles graceful fallback when Google OAuth credentials are missing", async () => {
 		const deps = createMockDeps();
 		const env = createMockEnv();
-		// Remove OAuth credentials
 		env.GOOGLE_CLIENT_ID = undefined;
 		env.GOOGLE_CLIENT_SECRET = undefined;
 		env.GOOGLE_REFRESH_TOKEN_READONLY = undefined;
@@ -630,12 +413,9 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		// Should still spawn container (with empty google token)
 		expect(deps.createContainer).toHaveBeenCalledOnce();
 		const [, paramsArg] = (deps.createContainer as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
 		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "");
-
-		// refreshToken should NOT have been called (credentials missing)
 		expect(deps.refreshToken).not.toHaveBeenCalled();
 	});
 
@@ -657,7 +437,6 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		// Should still spawn container (with empty google token)
 		expect(deps.createContainer).toHaveBeenCalledOnce();
 		const [, paramsArg] = (deps.createContainer as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
 		expect(paramsArg).toHaveProperty("googleReadOnlyToken", "");
@@ -680,7 +459,6 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		// The error audit log should not contain the credential
 		const db = env.DB as unknown as ReturnType<typeof makeDb>;
 		const bindCalls = db.prepare.mock.results.flatMap(
 			(r: { value: { bind: ReturnType<typeof vi.fn> } }) => r.value.bind.mock.calls,
