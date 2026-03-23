@@ -57,6 +57,7 @@ describe("OpenClawContainer", () => {
 						SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 						OPENAI_API_KEY: "test-sandbox-token",
 						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.test-short-lived-token",
+						WORKER_URL: "https://moltworker.example.com",
 					},
 				}),
 			);
@@ -111,7 +112,9 @@ describe("OpenClawContainer", () => {
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
-			expect(startCall.envVars.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
+			expect(startCall.envVars.OPENAI_BASE_URL).toBe(
+				"https://moltworker.example.com/api/sandbox/llm",
+			);
 			expect(startCall.envVars.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
 		});
 
@@ -123,12 +126,12 @@ describe("OpenClawContainer", () => {
 			expect(startCall.envVars.OPENAI_API_KEY).toBe(env.SANDBOX_AUTH_TOKEN);
 		});
 
-		it("container receives exactly 7 env vars — no more, no less", async () => {
+		it("container receives exactly 8 env vars — no more, no less", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
-			expect(Object.keys(startCall.envVars)).toHaveLength(7);
+			expect(Object.keys(startCall.envVars)).toHaveLength(8);
 		});
 
 		it("never exposes Worker-only secrets to the container", async () => {

@@ -18,9 +18,7 @@ const MCP_URL = process.env.MCP_SERVER_URL;
 const AUTH_TOKEN = process.env.SANDBOX_AUTH_TOKEN;
 
 if (!MCP_URL || !AUTH_TOKEN) {
-	process.stderr.write(
-		"mcp-bridge: MCP_SERVER_URL and SANDBOX_AUTH_TOKEN are required\n",
-	);
+	process.stderr.write("mcp-bridge: MCP_SERVER_URL and SANDBOX_AUTH_TOKEN are required\n");
 	process.exit(1);
 }
 
