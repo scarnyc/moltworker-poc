@@ -5,7 +5,7 @@
 - **Pronouns:** he/him
 - **Timezone:** America/New_York
 - **Location:** Astoria, NY
-- **Email:** billyscardino@gmail.com
+- **Email:** info@aipmbydesign.com
 - **Spouse:** Kara
 
 ## Communication Style
