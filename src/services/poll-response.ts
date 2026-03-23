@@ -8,7 +8,7 @@
  */
 
 /** Default polling interval: 10 seconds between R2 get() attempts. */
-export const POLL_INTERVAL_MS = 10_000;
+export const POLL_INTERVAL_MS = 5_000;
 
 /** Default polling timeout: 5 minutes max wait for OpenClaw response. */
 export const POLL_TIMEOUT_MS = 300_000;
