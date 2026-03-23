@@ -141,17 +141,6 @@
 		]
 	},
 
-	"commands": { "mcp": true },
-
-	"mcp": {
-		"servers": {
-			"moltworker": {
-				"command": "node",
-				"args": ["/root/mcp-bridge.js"]
-			}
-		}
-	},
-
 	"diagnostics": { "enabled": false },
 	"skills": { "load": { "extraDirs": ["/root/skills"] } },
 	"plugins": { "enabled": false },
