@@ -15,10 +15,13 @@
 - [x] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
 
 ## v.2  (Deploy)
-- [ ] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
-- [ ] Create guide to make it more intuitive and user friendly
-- [ ] Clean up & rotate API keys - set for Anthropic + Gemini
-- [ ] Vectorize index not initialized (semantic memory is dead code)                        
+- [x] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
+- [x] Create guide to make it more intuitive and user friendly
+- [x] Clean up & rotate API keys - set for Anthropic + Gemini
+- [x] Vectorize index not initialized (semantic memory is dead code)
+- [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
+- [x] Enhance container ack: "🏛️ On it, Chief."
+- [ ] MCP tool integration for OpenClaw container — OpenClaw has NO native MCP client. Config keys (`mcpServers`, `mcp.servers`, `commands.mcp`, `allow`, `fs.workspaceOnly`, `consoleLevel: "off"`) all crash OpenClaw. Need to investigate: mcporter bridge, OpenClaw source for valid schema. stdio bridge ready at `container/mcp-bridge.js`.
 - [ ] Telegram confirmation flow is receive-only (no HITL)
 
 ## v.3
@@ -33,7 +36,7 @@
 ## v.4 (Deploy)
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Research and apply intelligent reasoning optimization across all model providers
-- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes                                                               
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes                                                - [ ] Create guide to make it more intuitive and user friendly            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.5

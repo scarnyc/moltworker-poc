@@ -176,10 +176,14 @@ if [ -f "$PROMPT_FILE" ]; then
     # stdout = agent response (clean text for Telegram)
     # stderr = debug logs (saved separately, NOT in response.md)
     # grep -v filters OpenClaw diagnostic JSON lines that leak to stdout
+    # Write to local temp first, then atomic copy to FUSE mount — piping
+    # directly to FUSE causes incremental writes that sync as empty/partial.
     STDERR_LOG="${SESSION_DIR}/stderr.log"
+    LOCAL_RESPONSE="/tmp/response_clean.md"
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
-        2>"$STDERR_LOG" | grep -v '^{"time":' | grep -v '^{"level":' > "$RESPONSE_FILE"
-    exit_code=$?
+        2>"$STDERR_LOG" | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
+    exit_code=${PIPESTATUS[0]}
+    cp "$LOCAL_RESPONSE" "$RESPONSE_FILE"
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
@@ -216,4 +220,4 @@ mkdir -p "${SESSION_DIR}"
 } > "$RESPONSE_FILE"
 
 sleep infinity
-# cache-bust: 1774283000
+# cache-bust: 1774284000

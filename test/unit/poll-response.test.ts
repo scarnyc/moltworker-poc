@@ -32,7 +32,7 @@ describe("pollForResponse", () => {
 	});
 
 	it("exports expected polling constants", () => {
-		expect(POLL_INTERVAL_MS).toBe(10_000);
+		expect(POLL_INTERVAL_MS).toBe(5_000);
 		expect(POLL_TIMEOUT_MS).toBe(300_000);
 	});
 
