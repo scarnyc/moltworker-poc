@@ -22,6 +22,11 @@ export const openaiTransformer: RequestTransformer & ResponseNormalizer = {
 		gatewayBase: string,
 		pathSuffix: string,
 	): TransformedRequest {
+		// Strip /v1 prefix — AI Gateway convention is /openai/{endpoint}
+		// e.g., /v1/chat/completions → /chat/completions, /v1/responses → /responses
+		// Ref: https://developers.cloudflare.com/ai-gateway/usage/providers/openai/
+		const gatewayPath = pathSuffix.replace(/^\/v1/, "");
+
 		// Identity passthrough — just add prompt cache retention
 		const transformedBody = {
 			...body,
@@ -31,7 +36,7 @@ export const openaiTransformer: RequestTransformer & ResponseNormalizer = {
 		};
 
 		return {
-			url: `${gatewayBase}/openai${pathSuffix}`,
+			url: `${gatewayBase}/openai${gatewayPath}`,
 			headers: {
 				"Content-Type": "application/json",
 				Authorization: `Bearer ${env.OPENAI_API_KEY}`,
