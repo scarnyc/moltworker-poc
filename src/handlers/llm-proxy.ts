@@ -72,7 +72,11 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	const url = new URL(c.req.url);
 	const rawSuffix = url.pathname.replace("/api/sandbox/llm", "");
 	// Normalize to prevent path traversal (e.g., /v1/../admin → /admin)
-	const pathSuffix = new URL(rawSuffix || "/", "https://placeholder").pathname;
+	// Default to /v1/chat/completions when no path suffix (OpenClaw calls base URL)
+	const pathSuffix =
+		!rawSuffix || rawSuffix === "/"
+			? "/v1/chat/completions"
+			: new URL(rawSuffix, "https://placeholder").pathname;
 
 	if (!ALLOWED_LLM_PATHS.has(pathSuffix)) {
 		console.warn(`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}"`);

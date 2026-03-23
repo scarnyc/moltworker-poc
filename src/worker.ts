@@ -61,6 +61,7 @@ app.use("/api/mcp", sandboxAuth());
 app.use("/api/sandbox/*", sandboxAuth());
 
 app.post("/api/mcp", auditMiddleware, handleMcpRequest);
+app.post("/api/sandbox/llm", handleLlmProxy);
 app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
 
