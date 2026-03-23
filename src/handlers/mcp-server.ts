@@ -116,7 +116,7 @@ const loopGuard = new LoopGuard();
 /** MCP JSON-RPC 2.0 request schema */
 const McpRequestSchema = z.object({
 	jsonrpc: z.literal("2.0"),
-	id: z.union([z.string(), z.number()]),
+	id: z.union([z.string(), z.number()]).optional(),
 	method: z.string(),
 	params: z.record(z.unknown()).optional(),
 });
@@ -164,6 +164,11 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 	}
 
 	const request: McpRequest = parsed.data;
+
+	// JSON-RPC 2.0 notifications have no id — acknowledge silently (no response body)
+	if (request.id === undefined) {
+		return new Response(null, { status: 204 });
+	}
 
 	// Route by method
 	if (request.method === "tools/list") {
