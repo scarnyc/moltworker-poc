@@ -34,7 +34,7 @@ echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
 echo "  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-unset}"
 echo "  MCP_SERVER_URL:  ${MCP_SERVER_URL:-unset}"
 echo "  SANDBOX_AUTH_TOKEN: $([ -n "${SANDBOX_AUTH_TOKEN:-}" ] && echo '[SET]' || echo '[UNSET]')"
-echo "  OPENAI_API_KEY:    ${OPENAI_API_KEY:-[UNSET]}"
+echo "  OPENAI_API_KEY:    $([ -n "${OPENAI_API_KEY:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  CF_ACCOUNT_ID:     $([ -n "${CF_ACCOUNT_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  AWS_ACCESS_KEY_ID: $([ -n "${AWS_ACCESS_KEY_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  Skills mount:  /root/skills"
@@ -188,8 +188,7 @@ if [ -f "$PROMPT_FILE" ]; then
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
         2> >(tee "$LOCAL_STDERR" > "$STDERR_LOG") | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
     exit_code=${PIPESTATUS[0]}
-    set -e
-    cp "$LOCAL_RESPONSE" "$RESPONSE_FILE"
+    cp "$LOCAL_RESPONSE" "$RESPONSE_FILE" 2>/dev/null || echo "WARN: cp to FUSE response file failed" >&2
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
@@ -223,7 +222,7 @@ if [ -f "$PROMPT_FILE" ]; then
         echo "Uploading diagnostic logs to R2..."
         # Upload debug log
         if [ -f "$DEBUG_LOG" ]; then
-            curl -s -X PUT \
+            curl -sf -X PUT \
                 "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/debug.log" \
                 -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
                 --aws-sigv4 "aws:amz:auto:s3" \
@@ -232,7 +231,7 @@ if [ -f "$PROMPT_FILE" ]; then
         fi
         # Upload stderr log (OpenClaw's diagnostic output)
         if [ -f "/tmp/stderr_capture.log" ]; then
-            curl -s -X PUT \
+            curl -sf -X PUT \
                 "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr.log" \
                 -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
                 --aws-sigv4 "aws:amz:auto:s3" \
@@ -241,7 +240,7 @@ if [ -f "$PROMPT_FILE" ]; then
         fi
         # Also upload the stderr from FUSE path if it exists
         if [ -f "$STDERR_LOG" ]; then
-            curl -s -X PUT \
+            curl -sf -X PUT \
                 "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr-fuse.log" \
                 -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
                 --aws-sigv4 "aws:amz:auto:s3" \
@@ -250,6 +249,7 @@ if [ -f "$PROMPT_FILE" ]; then
         fi
     fi
 
+    set -e
     sleep infinity
 fi
 
