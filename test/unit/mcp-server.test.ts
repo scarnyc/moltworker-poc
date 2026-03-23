@@ -490,6 +490,72 @@ describe("MCP Server Handler", () => {
 		expect(json.error).toMatchObject({ code: -32601, message: "Method not found" });
 	});
 
+	// --- MCP protocol lifecycle ---
+
+	it("does not reject notifications missing id field (schema accepts optional id)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/initialized",
+				}),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).not.toBe(400);
+		expect(res.status).toBe(204);
+	});
+
+	it("returns 204 No Content for notifications/initialized (no id)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/initialized",
+				}),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(204);
+		const text = await res.text();
+		expect(text).toBe("");
+	});
+
+	it("returns 204 for any notification (method without id)", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/api/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer valid-sandbox-token",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/cancelled",
+					params: { requestId: "123", reason: "timeout" },
+				}),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(204);
+	});
+
 	// --- malformed request ---
 
 	it("returns 400 for malformed JSON-RPC request (missing jsonrpc field)", async () => {
