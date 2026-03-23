@@ -144,6 +144,18 @@
 	"diagnostics": { "enabled": false },
 	"skills": { "load": { "extraDirs": ["/root/skills"] } },
 	"plugins": { "enabled": false },
+	"mcp": {
+		"servers": {
+			"moltworker": {
+				"command": "node",
+				"args": ["/root/mcp-bridge.js"],
+				"env": {
+					"MCP_SERVER_URL": "${MCP_SERVER_URL}",
+					"SANDBOX_AUTH_TOKEN": "${SANDBOX_AUTH_TOKEN}"
+				}
+			}
+		}
+	},
 	"browser": { "enabled": false },
 	"discovery": { "mdns": { "mode": "off" } },
 
