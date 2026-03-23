@@ -1,165 +1,173 @@
 {
-  "models": {
-    "mode": "merge",
-    "providers": {
-      "moltworker": {
-        "baseUrl": "${OPENAI_BASE_URL}",
-        "apiKey": "${SANDBOX_AUTH_TOKEN}",
-        "api": "openai-completions",
-        "models": [
-          {
-            "id": "gpt-5.4",
-            "name": "GPT 5.4",
-            "reasoning": true,
-            "contextWindow": 200000,
-            "maxTokens": 32768
-          },
-          {
-            "id": "claude-opus-4-6",
-            "name": "Claude Opus 4.6",
-            "reasoning": true,
-            "contextWindow": 200000,
-            "maxTokens": 16384
-          },
-          {
-            "id": "gemini-3.1-flash-lite",
-            "name": "Gemini 3.1 Flash Lite",
-            "reasoning": true,
-            "contextWindow": 200000,
-            "maxTokens": 8192
-          }
-        ]
-      }
-    }
-  },
+	"models": {
+		"mode": "merge",
+		"providers": {
+			"moltworker": {
+				"baseUrl": "${OPENAI_BASE_URL}",
+				"apiKey": "${SANDBOX_AUTH_TOKEN}",
+				"api": "openai-completions",
+				"models": [
+					{
+						"id": "gpt-5.4",
+						"name": "GPT 5.4",
+						"reasoning": true,
+						"contextWindow": 200000,
+						"maxTokens": 32768
+					},
+					{
+						"id": "claude-opus-4-6",
+						"name": "Claude Opus 4.6",
+						"reasoning": true,
+						"contextWindow": 200000,
+						"maxTokens": 16384
+					},
+					{
+						"id": "gemini-3.1-flash-lite",
+						"name": "Gemini 3.1 Flash Lite",
+						"reasoning": true,
+						"contextWindow": 200000,
+						"maxTokens": 8192
+					}
+				]
+			}
+		}
+	},
 
-  "agents": {
-    "defaults": {
-      "workspace": "/root/.openclaw/workspace",
-      "userTimezone": "America/New_York",
-      "timeFormat": "12",
-      "imageMaxDimensionPx": 1200,
+	"agents": {
+		"defaults": {
+			"workspace": "/root/.openclaw/workspace",
+			"userTimezone": "America/New_York",
+			"timeFormat": "12",
+			"imageMaxDimensionPx": 1200,
 
-      "model": {
-        "primary": "moltworker/gpt-5.4",
-        "fallbacks": [
-          "moltworker/claude-opus-4-6",
-          "moltworker/gemini-3.1-flash-lite"
-        ]
-      },
+			"model": {
+				"primary": "moltworker/gpt-5.4",
+				"fallbacks": ["moltworker/claude-opus-4-6", "moltworker/gemini-3.1-flash-lite"]
+			},
 
-      "thinkingDefault": "adaptive",
-      "verboseDefault": "off",
-      "elevatedDefault": "off",
-      "timeoutSeconds": 300,
+			"thinkingDefault": "adaptive",
+			"verboseDefault": "off",
+			"elevatedDefault": "off",
+			"timeoutSeconds": 300,
 
-      "heartbeat": {
-        "every": "30m",
-        "target": "none",
-        "lightContext": true,
-        "ackMaxChars": 300,
-        "prompt": "Read HEARTBEAT.md. Check pending tasks, calendar, and inbox highlights. If nothing urgent, reply HEARTBEAT_OK."
-      },
+			"heartbeat": {
+				"every": "30m",
+				"target": "none",
+				"lightContext": true,
+				"ackMaxChars": 300,
+				"prompt": "Read HEARTBEAT.md. Check pending tasks, calendar, and inbox highlights. If nothing urgent, reply HEARTBEAT_OK."
+			},
 
-      "compaction": {
-        "mode": "safeguard",
-        "postCompactionSections": ["Session Startup", "Red Lines"],
-        "memoryFlush": {
-          "enabled": true,
-          "prompt": "Write any lasting notes to workspace before compaction."
-        }
-      },
+			"compaction": {
+				"mode": "safeguard",
+				"postCompactionSections": ["Session Startup", "Red Lines"],
+				"memoryFlush": {
+					"enabled": true,
+					"prompt": "Write any lasting notes to workspace before compaction."
+				}
+			},
 
-      "contextPruning": {
-        "mode": "cache-ttl",
-        "ttl": "1h",
-        "keepLastAssistants": 3
-      },
-      "sandbox": { "mode": "off" },
-      "humanDelay": { "mode": "off" }
-    }
-  },
+			"contextPruning": {
+				"mode": "cache-ttl",
+				"ttl": "1h",
+				"keepLastAssistants": 3
+			},
+			"sandbox": { "mode": "off" },
+			"humanDelay": { "mode": "off" }
+		}
+	},
 
-  "channels": {},
+	"channels": {},
 
-  "session": {
-    "dmScope": "main",
-    "reset": { "mode": "daily", "atHour": 4 },
-    "maintenance": {
-      "mode": "enforce",
-      "pruneAfter": "7d",
-      "maxEntries": 100
-    }
-  },
+	"session": {
+		"dmScope": "main",
+		"reset": { "mode": "daily", "atHour": 4 },
+		"maintenance": {
+			"mode": "enforce",
+			"pruneAfter": "7d",
+			"maxEntries": 100
+		}
+	},
 
-  "tools": {
-    "profile": "minimal",
-    "deny": [
-      "group:automation",
-      "group:runtime",
-      "group:fs",
-      "group:web",
-      "group:ui",
-      "sessions_spawn",
-      "sessions_send"
-    ],
-    "exec": { "security": "deny" },
-    "elevated": { "enabled": false },
-    "loopDetection": {
-      "enabled": true,
-      "historySize": 30,
-      "warningThreshold": 3,
-      "criticalThreshold": 5,
-      "globalCircuitBreakerThreshold": 10,
-      "detectors": {
-        "genericRepeat": true,
-        "knownPollNoProgress": true,
-        "pingPong": true
-      }
-    }
-  },
+	"tools": {
+		"profile": "minimal",
+		"allow": ["group:fs"],
+		"deny": [
+			"group:automation",
+			"group:runtime",
+			"group:web",
+			"group:ui",
+			"sessions_spawn",
+			"sessions_send"
+		],
+		"fs": { "workspaceOnly": true },
+		"exec": { "security": "deny" },
+		"elevated": { "enabled": false },
+		"loopDetection": {
+			"enabled": true,
+			"historySize": 30,
+			"warningThreshold": 3,
+			"criticalThreshold": 5,
+			"globalCircuitBreakerThreshold": 10,
+			"detectors": {
+				"genericRepeat": true,
+				"knownPollNoProgress": true,
+				"pingPong": true
+			}
+		}
+	},
 
-  "messages": {
-    "queue": { "mode": "collect", "debounceMs": 2000 }
-  },
+	"messages": {
+		"queue": { "mode": "collect", "debounceMs": 2000 }
+	},
 
-  "hooks": {
-    "enabled": true,
-    "token": "${SANDBOX_AUTH_TOKEN}",
-    "path": "/hooks",
-    "mappings": []
-  },
+	"hooks": {
+		"enabled": true,
+		"token": "${SANDBOX_AUTH_TOKEN}",
+		"path": "/hooks",
+		"mappings": []
+	},
 
-  "logging": {
-    "level": "info",
-    "consoleLevel": "info",
-    "consoleStyle": "json",
-    "redactSensitive": "tools",
-    "redactPatterns": [
-      "sk-[A-Za-z0-9_-]+",
-      "AIza[A-Za-z0-9_-]+",
-      "xoxb-[A-Za-z0-9-]+",
-      "[A-Za-z0-9+/=]{40,}"
-    ]
-  },
+	"logging": {
+		"level": "info",
+		"consoleLevel": "info",
+		"consoleStyle": "json",
+		"redactSensitive": "tools",
+		"redactPatterns": [
+			"sk-[A-Za-z0-9_-]+",
+			"AIza[A-Za-z0-9_-]+",
+			"xoxb-[A-Za-z0-9-]+",
+			"[A-Za-z0-9+/=]{40,}"
+		]
+	},
 
-  "diagnostics": { "enabled": false },
-  "skills": { "load": { "extraDirs": ["/root/skills"] } },
-  "plugins": { "enabled": false },
-  "browser": { "enabled": false },
-  "discovery": { "mdns": { "mode": "off" } },
+	"mcpServers": {
+		"moltworker": {
+			"type": "http",
+			"url": "${MCP_SERVER_URL}",
+			"headers": {
+				"Authorization": "Bearer ${SANDBOX_AUTH_TOKEN}"
+			}
+		}
+	},
 
-  "gateway": {
-    "mode": "local",
-    "port": 18789,
-    "bind": "loopback",
-    "auth": { "mode": "none" },
-    "reload": { "mode": "hybrid", "debounceMs": 300 },
-    "channelHealthCheckMinutes": 0,
-    "controlUi": { "enabled": false }
-  },
+	"diagnostics": { "enabled": false },
+	"skills": { "load": { "extraDirs": ["/root/skills"] } },
+	"plugins": { "enabled": false },
+	"browser": { "enabled": false },
+	"discovery": { "mdns": { "mode": "off" } },
 
-  "env": {
-    "OPENAI_BASE_URL": "${OPENAI_BASE_URL}"
-  }
+	"gateway": {
+		"mode": "local",
+		"port": 18789,
+		"bind": "loopback",
+		"auth": { "mode": "none" },
+		"reload": { "mode": "hybrid", "debounceMs": 300 },
+		"channelHealthCheckMinutes": 0,
+		"controlUi": { "enabled": false }
+	},
+
+	"env": {
+		"OPENAI_BASE_URL": "${OPENAI_BASE_URL}"
+	}
 }

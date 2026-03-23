@@ -81,11 +81,11 @@ Persona files define the agent's identity and behavior:
 
 ```bash
 # Already done by setup-cloudflare.sh, but for manual upload:
-npx wrangler r2 object put moltworker-workspace/SOUL.md --file persona/SOUL.md
-npx wrangler r2 object put moltworker-workspace/USER.md --file persona/USER.md
-npx wrangler r2 object put moltworker-workspace/AGENTS.md --file persona/AGENTS.md
-npx wrangler r2 object put moltworker-workspace/TOOLS.md --file persona/TOOLS.md
-npx wrangler r2 object put moltworker-workspace/IDENTITY.md --file persona/IDENTITY.md
+npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file persona/SOUL.md
+npx wrangler r2 object put moltworker-workspace/workspace/USER.md --file persona/USER.md
+npx wrangler r2 object put moltworker-workspace/workspace/AGENTS.md --file persona/AGENTS.md
+npx wrangler r2 object put moltworker-workspace/workspace/TOOLS.md --file persona/TOOLS.md
+npx wrangler r2 object put moltworker-workspace/workspace/IDENTITY.md --file persona/IDENTITY.md
 ```
 
 ## 7. Deploy

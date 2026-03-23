@@ -270,6 +270,17 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Container DO `envVars`: assign in `onStart()`, not via getter override (`override get envVars()` causes TS2611)
 - Container runCommand results: always check exitCode, call destroy() on failure
 
+### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
+- MCP server config: `mcpServers.moltworker` points to `${MCP_SERVER_URL}` with Bearer `${SANDBOX_AUTH_TOKEN}` — this is how OpenClaw discovers the Worker's 31 tools
+- Tool profile: `minimal` + explicit `allow: ["group:fs"]` — minimal profile does NOT include fs tools by default; must be explicitly allowed
+- Workspace-only fs: `fs.workspaceOnly: true` confines all file operations to `/root/.openclaw/workspace/`
+- Shell exec: `exec.security: "deny"` — no shell commands in container
+- Browser: disabled in built-in tools (`browser.enabled: false`, `group:web` denied) — browser access comes through Worker MCP tools (audited + URL-validated)
+- R2 FUSE workspace prefix: all R2 uploads to `moltworker-workspace` bucket MUST use key prefix `workspace/` (e.g., `moltworker-workspace/workspace/SOUL.md`) because the FUSE mount filters by `moltworker-workspace:workspace/`. Without the prefix, files exist in R2 but are invisible to the container.
+- Skill prompt paths: persona files live at `/root/.openclaw/workspace/*.md` (NOT `/root/.sessions/current/`)
+- Env var interpolation: `${VAR_NAME}` syntax works in openclaw.json (used by hooks, mcpServers, env sections)
+- Root-level `openclaw.json` must stay in sync with `container/config/.openclaw/openclaw.json`
+
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
 - Semantic commits: `feat:`, `fix:`, `test:`, `refactor:`, `docs:`, `chore:`

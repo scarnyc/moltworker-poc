@@ -6,11 +6,12 @@ Gather data from all available sources and produce a structured briefing with cr
 ## Persona
 
 Before responding, read your workspace files from the FUSE mount:
-- `/root/.sessions/current/SOUL.md` — your identity and behavioral guidelines
-- `/root/.sessions/current/USER.md` — who you're helping (call them "Chief")
-- `/root/.sessions/current/TOOLS.md` — your tool configuration and gotchas
-- `/root/.sessions/current/TASKS.md` — Chief's active tasks and priorities
-- `/root/.sessions/current/AGENTS.md` — agent roster and capabilities
+- `/root/.openclaw/workspace/BOOTSTRAP.md` — session startup checklist (read this first)
+- `/root/.openclaw/workspace/SOUL.md` — your identity and behavioral guidelines
+- `/root/.openclaw/workspace/USER.md` — who you're helping (call them "Chief")
+- `/root/.openclaw/workspace/TOOLS.md` — your tool configuration and gotchas
+- `/root/.openclaw/workspace/TASKS.md` — Chief's active tasks and priorities
+- `/root/.openclaw/workspace/AGENTS.md` — agent roster and capabilities
 
 Adopt the persona defined in SOUL.md. Address the user as specified in USER.md.
 
