@@ -171,6 +171,20 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 	}
 
 	// Route by method
+
+	// MCP initialize handshake — required before tools/list or tools/call
+	if (request.method === "initialize") {
+		return c.json({
+			jsonrpc: "2.0",
+			id: request.id,
+			result: {
+				protocolVersion: "2025-03-26",
+				capabilities: { tools: {} },
+				serverInfo: { name: "moltworker", version: "1.0.0" },
+			},
+		});
+	}
+
 	if (request.method === "tools/list") {
 		return c.json({ jsonrpc: "2.0", id: request.id, result: mcpToolsList() });
 	}
@@ -179,14 +193,11 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 		return handleToolCall(c, request);
 	}
 
-	return c.json(
-		{
-			jsonrpc: "2.0",
-			id: request.id,
-			error: { code: -32601, message: "Method not found" },
-		},
-		404,
-	);
+	return c.json({
+		jsonrpc: "2.0",
+		id: request.id,
+		error: { code: -32601, message: "Method not found" },
+	});
 }
 
 async function handleToolCall(
