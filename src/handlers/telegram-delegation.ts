@@ -288,7 +288,20 @@ export async function handleTelegramDelegation(
 			}
 		} else {
 			// Invariant #1 + #10: filter credentials and scrub PII before sending
-			const safeResponse = scrubPii(filterCredentials(rawResponse));
+			let safeResponse = scrubPii(filterCredentials(rawResponse));
+
+			// Strip debug JSON log lines from old container images that leak stderr
+			// into response.md. Real LLM responses don't start with {"time":
+			if (safeResponse.startsWith('{"time":') || safeResponse.startsWith('{"level":')) {
+				const lines = safeResponse.split("\n");
+				const nonJsonLines = lines.filter(
+					(l) => !l.startsWith("{") || !l.includes('"subsystem"'),
+				);
+				safeResponse =
+					nonJsonLines.join("\n").trim() ||
+					"Agent processed the request but the response was filtered. Please try again.";
+			}
+
 			// No parseMode — agent responses may contain Markdown-conflicting chars
 			// that cause Telegram 400 (e.g., unmatched _ * [ ] in JSON/code output)
 			await deps.sendMessage({ text: safeResponse }, env);
