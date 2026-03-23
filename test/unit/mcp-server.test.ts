@@ -615,11 +615,7 @@ describe("MCP Server Handler", () => {
 
 	it("responds to initialize with empty params (stateless handshake)", async () => {
 		const app = createTestApp();
-		const res = await app.request(
-			mcpRequest("initialize"),
-			undefined,
-			testEnv,
-		);
+		const res = await app.request(mcpRequest("initialize"), undefined, testEnv);
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as { result: { protocolVersion: string } };

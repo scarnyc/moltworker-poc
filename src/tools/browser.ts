@@ -22,7 +22,9 @@ async function withBrowser<T>(
 		browser = await playwright.launch(env.BROWSER);
 	} catch (launchErr) {
 		const msg = launchErr instanceof Error ? launchErr.message : "unknown";
-		throw new Error(`Browser Rendering unavailable (launch failed: ${msg}). Check BROWSER binding.`);
+		throw new Error(
+			`Browser Rendering unavailable (launch failed: ${msg}). Check BROWSER binding.`,
+		);
 	}
 	try {
 		return await fn(browser);

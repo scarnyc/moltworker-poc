@@ -36,12 +36,7 @@ export interface ContainerInstance {
  */
 export type OpenClawContainerEnv = Pick<
 	Env,
-	| "CONTAINERS"
-	| "R2_SKILLS"
-	| "R2_SESSIONS"
-	| "SANDBOX_AUTH_TOKEN"
-	| "WORKER_URL"
-	| "CF_ACCOUNT_ID"
+	"CONTAINERS" | "R2_SKILLS" | "R2_SESSIONS" | "SANDBOX_AUTH_TOKEN" | "WORKER_URL" | "CF_ACCOUNT_ID"
 > & {
 	R2_ACCESS_KEY_ID?: string;
 	R2_SECRET_ACCESS_KEY?: string;
@@ -95,6 +90,7 @@ export async function createOpenClawContainer(
 			OPENCLAW_HOME: "/root/.openclaw",
 			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
 			MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
+			WORKER_URL: workerBaseUrl,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			OPENAI_API_KEY: env.SANDBOX_AUTH_TOKEN, // Used as Bearer token to authenticate to Worker LLM proxy
 			GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
