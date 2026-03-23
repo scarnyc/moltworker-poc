@@ -23,6 +23,7 @@
 - [x] Enhance container ack: "🏛️ On it, Chief."
 - [ ] MCP tool integration for OpenClaw container — OpenClaw has NO native MCP client. Config keys (`mcpServers`, `mcp.servers`, `commands.mcp`, `allow`, `fs.workspaceOnly`, `consoleLevel: "off"`) all crash OpenClaw. Need to investigate: mcporter bridge, OpenClaw source for valid schema. stdio bridge ready at `container/mcp-bridge.js`.
 - [ ] Allow: ["group:fs"] / fs.workspaceOnly (deferred to config reconciliation)
+- [ ] Improve logging: What we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else.
 - [ ] Telegram confirmation flow is receive-only (no HITL)
 
 ## v.3
