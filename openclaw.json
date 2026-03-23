@@ -130,7 +130,7 @@
 
 	"logging": {
 		"level": "info",
-		"consoleLevel": "off",
+		"consoleLevel": "error",
 		"consoleStyle": "json",
 		"redactSensitive": "tools",
 		"redactPatterns": [
