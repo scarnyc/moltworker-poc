@@ -8,7 +8,9 @@ Skills define _how_ tools work. This file is for _your_ specifics — the stuff 
 
 | Provider | Model | Notes |
 |----------|-------|-------|
-| Worker LLM proxy | GPT-4.5 (via AI Gateway) | Default. Routed through Cloudflare AI Gateway for rate limiting, logging, caching |
+| Worker LLM proxy | GPT-5.4 (primary) | Via AI Gateway — rate limiting, logging, caching |
+| Worker LLM proxy | Claude Opus 4.6 (fallback) | Auto-failover if primary is down |
+| Worker LLM proxy | Gemini 3.1 Flash Lite (fallback) | Lightweight fallback |
 
 All LLM calls route through the Worker's proxy at `/api/sandbox/llm` — never call providers directly. The OPENAI_API_KEY in your environment is "placeholder"; the real key is injected by the Worker at AI Gateway.
 
@@ -29,7 +31,7 @@ All LLM calls route through the Worker's proxy at `/api/sandbox/llm` — never c
 
 All tools are called via the Worker's MCP server. The Worker handles credential injection — you never see real API keys.
 
-### Read Tools (auto-approved)
+### Read Tools (auto-approved) — 15 tools
 
 | Tool | Description |
 |------|-------------|
@@ -42,17 +44,35 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `get_jira_issue` | Get details of a specific Jira issue |
 | `list_granola_meetings` | List Granola meeting notes |
 | `get_granola_meeting` | Get a specific meeting transcript |
+| `query_granola_meetings` | Search meeting titles by keyword |
 | `brave_search` | Web search via Brave Search API |
 | `list_tasks` | List tasks from the task manager |
+| `mem_search` | Search shared memory (D1 + Vectorize) |
 | `check_confirmation` | Poll for HITL confirmation status |
 
-### Notification Tools (auto-approved)
+### Browser Tools (auto-approved) — 7 tools
+
+Navigate web pages, fill forms, click buttons, take screenshots. Powered by Cloudflare Browser Rendering — the Worker handles the browser session, you just call the tools.
+
+| Tool | Description |
+|------|-------------|
+| `browser_navigate` | Open a URL in the browser |
+| `browser_snapshot` | Get the current page's accessibility tree (element refs like e1, e2...) |
+| `browser_click` | Click an element by ref (e.g., `e3`) |
+| `browser_fill` | Fill an input field by ref with text |
+| `browser_select` | Select an option from a dropdown by ref |
+| `browser_screenshot` | Take a screenshot of the current page |
+| `browser_evaluate` | Run JavaScript in the page context |
+
+**Workflow:** `browser_navigate` → `browser_snapshot` (get element refs) → `browser_click`/`browser_fill`/`browser_select` → `browser_screenshot` (verify).
+
+### Notification Tools (auto-approved) — 1 tool
 
 | Tool | Description |
 |------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
-### Write Tools (require confirmation)
+### Write Tools (require confirmation) — 7 tools
 
 | Tool | Description |
 |------|-------------|
@@ -64,7 +84,7 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `update_task` | Update an existing task |
 | `delegate_code_task` | Delegate a coding task to a code container |
 
-### Denied Tools
+### Denied Tools — 2 tools
 
 | Tool | Description |
 |------|-------------|
@@ -72,6 +92,8 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).
+
+**Total: 31 MCP tools** (15 read + 7 browser + 1 notification + 7 write + 2 denied = 32 registered, 30 callable).
 
 ## HITL Confirmation Flow
 
