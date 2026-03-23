@@ -22,6 +22,7 @@
 - [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
 - [x] Enhance container ack: "🏛️ On it, Chief."
 - [ ] MCP tool integration for OpenClaw container — OpenClaw has NO native MCP client. Config keys (`mcpServers`, `mcp.servers`, `commands.mcp`, `allow`, `fs.workspaceOnly`, `consoleLevel: "off"`) all crash OpenClaw. Need to investigate: mcporter bridge, OpenClaw source for valid schema. stdio bridge ready at `container/mcp-bridge.js`.
+- [ ] Allow: ["group:fs"] / fs.workspaceOnly (deferred to config reconciliation)
 - [ ] Telegram confirmation flow is receive-only (no HITL)
 
 ## v.3
