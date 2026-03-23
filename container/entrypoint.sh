@@ -179,9 +179,10 @@ if [ -f "$PROMPT_FILE" ]; then
     # Write to local temp first, then atomic copy to FUSE mount — piping
     # directly to FUSE causes incremental writes that sync as empty/partial.
     STDERR_LOG="${SESSION_DIR}/stderr.log"
+    LOCAL_STDERR="/tmp/stderr_capture.log"
     LOCAL_RESPONSE="/tmp/response_clean.md"
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
-        2>"$STDERR_LOG" | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
+        2> >(tee "$LOCAL_STDERR" > "$STDERR_LOG") | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
     exit_code=${PIPESTATUS[0]}
     cp "$LOCAL_RESPONSE" "$RESPONSE_FILE"
 
@@ -197,6 +198,43 @@ if [ -f "$PROMPT_FILE" ]; then
             echo "Agent processed the request but produced no visible output." > "$RESPONSE_FILE"
         fi
     fi
+
+    # ---------------------------------------------------------------------------
+    # Upload debug log + stderr directly to R2 via S3 API (bypasses FUSE sync)
+    # This ensures diagnostic data persists even if container is destroyed quickly.
+    # ---------------------------------------------------------------------------
+    if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+        R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+        echo "Uploading diagnostic logs to R2..."
+        # Upload debug log
+        if [ -f "$DEBUG_LOG" ]; then
+            curl -s -X PUT \
+                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/debug.log" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@${DEBUG_LOG}" && echo "  OK debug.log uploaded" || echo "  WARN debug.log upload failed"
+        fi
+        # Upload stderr log (OpenClaw's diagnostic output)
+        if [ -f "/tmp/stderr_capture.log" ]; then
+            curl -s -X PUT \
+                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr.log" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@/tmp/stderr_capture.log" && echo "  OK stderr.log uploaded" || echo "  WARN stderr.log upload failed"
+        fi
+        # Also upload the stderr from FUSE path if it exists
+        if [ -f "$STDERR_LOG" ]; then
+            curl -s -X PUT \
+                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr-fuse.log" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@${STDERR_LOG}" && echo "  OK stderr-fuse.log uploaded" || echo "  WARN stderr-fuse.log upload failed"
+        fi
+    fi
+
     sleep infinity
 fi
 
