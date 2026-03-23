@@ -21,7 +21,7 @@ ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
-RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-23T1650Z" > /dev/null
+RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-23T2300Z" > /dev/null
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint

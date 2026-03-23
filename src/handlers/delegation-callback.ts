@@ -89,13 +89,19 @@ export async function handleDelegationCallback(
 		let metadata: z.infer<typeof MetadataSchema>;
 		try {
 			metadata = MetadataSchema.parse(JSON.parse(rawMetadata));
-		} catch {
+		} catch (parseErr) {
+			console.error(
+				`[delegation-callback] Metadata parse failed for session ${sessionId}: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`,
+			);
 			return c.json({ error: "Invalid session metadata" }, 400);
 		}
 
 		// 3. Read response from R2
 		const responseKey = `sessions/${sessionId}/current/response.md`;
 		const responseObj = await c.env.R2_SESSIONS.get(responseKey);
+		if (!responseObj) {
+			console.warn(`[delegation-callback] Response file not found in R2: ${responseKey}`);
+		}
 		const rawResponse = responseObj ? await responseObj.text() : "";
 
 		// 4. Handle empty/missing response
@@ -174,8 +180,10 @@ export async function handleDelegationCallback(
 				},
 				c.env,
 			);
-		} catch {
-			/* best-effort */
+		} catch (notifyErr) {
+			console.error(
+				`[delegation-callback] Best-effort error notification also failed: ${notifyErr instanceof Error ? notifyErr.message : String(notifyErr)}`,
+			);
 		}
 
 		return c.json({ error: "Internal server error" }, 500);
@@ -209,8 +217,11 @@ async function persistContext(
 				if (Array.isArray(parsed)) {
 					context = parsed as ConversationEntry[];
 				}
-			} catch {
-				context = []; // Reset on corruption
+			} catch (jsonErr) {
+				console.warn(
+					`[delegation-callback] Corrupted context.json for session ${sessionId} — resetting: ${jsonErr instanceof Error ? jsonErr.message : String(jsonErr)}`,
+				);
+				context = [];
 			}
 		}
 
@@ -247,6 +258,15 @@ async function persistContext(
 		console.error(
 			`[delegation-callback] Context persistence failed: ${err instanceof Error ? err.message : String(err)}`,
 		);
+		await auditLogger.logBestEffort({
+			request_id: metadata.requestId,
+			action: "telegram_delegation_context_persistence_failed",
+			actor: `telegram:${metadata.chatId}`,
+			details: JSON.stringify({
+				sessionId,
+				error: err instanceof Error ? err.message : String(err),
+			}),
+		});
 	}
 }
 

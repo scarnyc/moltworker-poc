@@ -85,11 +85,7 @@ export async function handleAguiEvents(c: Context<{ Bindings: Env }>): Promise<R
 						let event: AguiEvent;
 						try {
 							const raw = JSON.parse(await obj.text());
-							if (
-								!raw ||
-								typeof raw !== "object" ||
-								typeof raw.type !== "string"
-							) {
+							if (!raw || typeof raw !== "object" || typeof raw.type !== "string") {
 								console.error(
 									`[agui-events] Invalid event shape at seq ${seqNum} for run ${runId}`,
 								);
