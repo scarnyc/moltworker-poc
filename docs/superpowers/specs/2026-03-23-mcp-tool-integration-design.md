@@ -59,11 +59,33 @@ const McpConfigSchema = z.object({
 
 ## Design: Phased Approach
 
+### Phase 0 — Worker MCP Protocol Compliance
+
+The MCP protocol requires an `initialize` handshake before `tools/list` or `tools/call`. OpenClaw's MCP client sends `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{...}}` as its first message. The Worker's `handleMcpRequest` only handles `tools/list` and `tools/call` — it returns `-32601 Method not found` for anything else, which will crash the MCP handshake.
+
+**Worker-side changes required:**
+
+1. **`src/handlers/mcp-server.ts`** — Add `initialize` method handler:
+   - Return `{ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "moltworker", version: "1.0.0" } }`
+   - Accept and no-op `notifications/initialized` (no response — it's a notification)
+   - Return graceful `-32601` for other unknown methods (not HTTP 404)
+
+2. **`container/mcp-bridge.js`** — Handle MCP notifications:
+   - Notifications have no `id` field per JSON-RPC 2.0
+   - Bridge should forward notifications to the Worker but suppress any response (don't write to stdout)
+   - Parse each line, check for `id` presence, only write response to stdout if `id` was present
+
+**Tests:**
+- Unit test for `initialize` → correct response shape
+- Unit test for `notifications/initialized` → 200 OK, no JSON-RPC response body
+- Unit test for unknown method → `-32601` error (not HTTP 404)
+- Unit test for bridge notification suppression
+
 ### Phase 1 — `mcp.servers` Config Fix
 
 Add the `mcp.servers` block to `openclaw.json` in isolation. No other config changes.
 
-**Config addition** (both `openclaw.json` and `container/config/.openclaw/openclaw.json`):
+**Config addition** (`container/config/.openclaw/openclaw.json` — the deployed config):
 ```json
 {
   "mcp": {
@@ -81,18 +103,24 @@ Add the `mcp.servers` block to `openclaw.json` in isolation. No other config cha
 }
 ```
 
-**Changes:**
-- `container/config/.openclaw/openclaw.json` — add `mcp.servers` block
-- `openclaw.json` — add same block (keep in sync)
-- Rebuild container image + deploy
+**Note on root `openclaw.json`:** The root-level `openclaw.json` contains `allow: ["group:fs"]` and `fs.workspaceOnly` which crash OpenClaw. It is for reference/local-dev only — the container config at `container/config/.openclaw/openclaw.json` is what gets deployed. Add the `mcp.servers` block to both, but only the container config is tested and deployed.
 
-**No Worker-side changes. No new code. Config only.**
+**Risk: `exec.security: "deny"` may block bridge spawning.** The container config has `"exec": { "security": "deny" }`. If OpenClaw uses the same exec security gate for MCP server process spawning (not just the agent's `exec` tool), the bridge subprocess will never start. Phase 1 pass/fail criteria must test this explicitly. If it blocks spawning, options are:
+- MCP server spawning may use a separate code path from exec (likely — MCP is infrastructure, not agent action)
+- If blocked: change to `"exec": { "security": "prompt" }` or investigate an exec allowlist
+
+**Changes:**
+- `src/handlers/mcp-server.ts` — add `initialize` + notification handling (Phase 0)
+- `container/mcp-bridge.js` — add notification suppression (Phase 0)
+- `container/config/.openclaw/openclaw.json` — add `mcp.servers` block
+- `openclaw.json` — add same block (reference sync)
+- Rebuild container image + deploy Worker + deploy container
 
 **Data flow:**
 ```
-OpenClaw → stdin → mcp-bridge.js → HTTP POST /api/mcp → Worker security pipeline → Tool execution
-                                                                                         ↓
-OpenClaw ← stdout ← mcp-bridge.js ← HTTP response ← Credential filter + PII scrub ← Results
+OpenClaw → initialize → bridge → Worker → { capabilities: { tools: {} } } → bridge → OpenClaw
+OpenClaw → tools/list → bridge → Worker → { tools: [...all registered...] } → bridge → OpenClaw
+OpenClaw → tools/call → bridge → Worker → security pipeline → tool exec → bridge → OpenClaw
 ```
 
 **Pass/fail criteria:**
@@ -100,14 +128,18 @@ OpenClaw ← stdout ← mcp-bridge.js ← HTTP response ← Credential filter + 
 | Step | Method | Pass |
 |------|--------|------|
 | Config parse | Container starts | Non-zero stdout, no crash |
-| Tool discovery | Container logs | `tools/list` returns 31 tools |
+| Bridge spawned | Container logs | `mcp-bridge.js` process running (not blocked by exec.security) |
+| MCP handshake | Container logs | `initialize` succeeds, server connected |
+| Tool discovery | Container logs | `tools/list` returns all registered tools |
 | Tool execution | Telegram: "search for Cloudflare Workers" | `brave_search` called, results in response |
+| Schema compat | Verify tool schemas | `inputSchema` field naming matches OpenClaw's expectation (camelCase vs snake_case) |
 | Audit trail | D1 audit_log | Tool call logged with session ID, hash chain intact |
 | Credential isolation | Container logs + response | No API keys or tokens in output |
 
 **Failure modes → proceed to Phase 2:**
 - Config parse failure (0-byte output, container crashes)
 - Config parses but tools don't connect (issue #39225)
+- `exec.security: "deny"` blocks bridge spawning and cannot be resolved
 
 ### Phase 2 — mcporter Fallback (Only If Phase 1 Fails)
 
@@ -154,9 +186,11 @@ MCPORTER_PID=$!
 |------|--------|------|
 | mcporter install | `mcporter --version` | Returns version |
 | Daemon running | `mcporter daemon status` | Connected to moltworker |
-| Tool listing | `mcporter list moltworker` | 31 tools listed |
+| Tool listing | `mcporter list moltworker` | All registered tools listed |
 | Skill invocation | Telegram message triggering tool | OpenClaw uses skill → mcporter → Worker |
 | Same security checks | D1 audit + credential filter | Same pass criteria as Phase 1 |
+
+**Caveat:** Phase 2 config format and CLI commands (`mcporter daemon start`, `mcporter list`, `mcporter call`) are based on mcporter documentation as of 2026-03-23 and must be verified against the installed version at implementation time. The `${MCP_SERVER_URL}` env var interpolation in `mcporter.json` is assumed — verify mcporter supports this.
 
 **Trade-offs vs Phase 1:**
 - Adds ~15MB to container image
@@ -190,21 +224,30 @@ No security invariants are affected by this change:
 
 The bridge (`mcp-bridge.js`) and mcporter are both transparent proxies. Neither holds credentials or modifies tool results. The Worker remains the sole security boundary.
 
+## Rollback Plan
+
+If any phase breaks production (OpenClaw crashes, container never writes a response, Telegram users get no replies):
+
+1. **Revert the `mcp.servers` block** from `container/config/.openclaw/openclaw.json`
+2. Rebuild container image and deploy
+3. Container reverts to toolless operation (current production state)
+4. Worker-side `initialize` handler is harmless — no need to revert (unused if no MCP client connects)
+
 ## Out of Scope
 
-- Worker MCP server changes (already handles `tools/list` and `tools/call`)
 - New tools
 - HITL confirmation flow (separate backlog item)
 - Telegram webhook changes
-- Security pipeline changes
+- Security pipeline changes (existing pipeline handles all MCP calls)
 
 ## Implementation Sequence
 
 1. **Branch:** `feature/MW-mcp-tool-integration`
-2. **Phase 1:** Config change → rebuild → deploy → smoke test (fast — config only)
-3. **Phase 2 (if needed):** Dockerfile + entrypoint + mcporter config + skill → rebuild → deploy → smoke test
-4. **Config reconciliation:** Investigate `allow`/`fs.workspaceOnly` independently
-5. **Update BACKLOG.md:** Mark MCP integration complete, update CLAUDE.md conventions
+2. **Phase 0:** Worker MCP protocol compliance (`initialize`, notifications, graceful unknown-method handling) + bridge notification suppression + tests
+3. **Phase 1:** Config change → rebuild → deploy Worker + container → smoke test
+4. **Phase 2 (if needed):** Dockerfile + entrypoint + mcporter config + skill → rebuild → deploy → smoke test
+5. **Config reconciliation:** Investigate `allow`/`fs.workspaceOnly` independently
+6. **Update BACKLOG.md:** Mark MCP integration complete, update CLAUDE.md conventions
 
 ## Branch
 
