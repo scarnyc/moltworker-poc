@@ -66,7 +66,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 					replyToMessageId: msg.reply_to_message?.message_id,
 				}).catch((err) => {
 					console.error(
-						`[telegram-webhook] CRITICAL: Unhandled delegation error: ${err instanceof Error ? err.message : String(err)}`,
+						`[telegram-webhook] CRITICAL: Unhandled delegation error for chat=${msg.chat.id} msg=${msg.message_id}: ${err instanceof Error ? err.stack || err.message : String(err)}`,
 					);
 				}),
 			);

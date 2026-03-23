@@ -253,18 +253,12 @@ export async function handleTelegramDelegation(
 		const responseKey = `sessions/${sessionId}/current/response.md`;
 
 		// Audit poll start — closes the diagnostic black hole between spawn and result
-		try {
-			await auditLogger.log({
-				request_id: requestId,
-				action: "telegram_delegation_poll_start",
-				actor: `telegram:${request.chatId}`,
-				details: JSON.stringify({ sessionId, responseKey, timeoutMs: POLL_TIMEOUT_MS }),
-			});
-		} catch (auditErr) {
-			console.error(
-				`[telegram-delegation] Failed to write poll_start audit: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
-			);
-		}
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "telegram_delegation_poll_start",
+			actor: `telegram:${request.chatId}`,
+			details: JSON.stringify({ sessionId, responseKey, timeoutMs: POLL_TIMEOUT_MS }),
+		});
 
 		const rawResponse = await deps.poll(
 			env.R2_SESSIONS,
@@ -274,22 +268,16 @@ export async function handleTelegramDelegation(
 		);
 
 		// Audit poll completion — if poll_start exists but poll_done doesn't, the handler died
-		try {
-			await auditLogger.log({
-				request_id: requestId,
-				action: "telegram_delegation_poll_done",
-				actor: `telegram:${request.chatId}`,
-				details: JSON.stringify({
-					sessionId,
-					outcome: rawResponse === null ? "timeout" : "found",
-					responseLength: rawResponse?.length ?? 0,
-				}),
-			});
-		} catch (auditErr) {
-			console.error(
-				`[telegram-delegation] Failed to write poll_done audit: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
-			);
-		}
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "telegram_delegation_poll_done",
+			actor: `telegram:${request.chatId}`,
+			details: JSON.stringify({
+				sessionId,
+				outcome: rawResponse === null ? "timeout" : "found",
+				responseLength: rawResponse?.length ?? 0,
+			}),
+		});
 
 		// 7. Deliver response via Telegram
 		if (rawResponse === null) {
@@ -334,9 +322,26 @@ export async function handleTelegramDelegation(
 
 			// No parseMode — agent responses may contain Markdown-conflicting chars
 			// that cause Telegram 400 (e.g., unmatched _ * [ ] in JSON/code output)
-			await deps.sendMessage({ text: safeResponse }, env);
+			try {
+				await deps.sendMessage({ text: safeResponse }, env);
+			} catch (sendErr) {
+				console.error(
+					`[telegram-delegation] Failed to deliver response to Telegram: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+				);
+				await auditLogger.logBestEffort({
+					request_id: requestId,
+					action: "telegram_delegation_send_failed",
+					actor: `telegram:${request.chatId}`,
+					details: JSON.stringify({
+						sessionId,
+						error: filterCredentials(sendErr instanceof Error ? sendErr.message : String(sendErr)),
+						responseLength: safeResponse.length,
+					}),
+				});
+			}
 
-			// 8. Persist assistant response to session context
+			// 8. Persist assistant response to session context (non-critical — failures
+			// should not send the user a confusing error after response was already delivered)
 			context.push({ role: "user", content: request.messageText });
 			context.push({ role: "assistant", content: safeResponse });
 			const contextJson = JSON.stringify(truncateContext(context, SESSION_CONTEXT_MAX_BYTES));
@@ -350,17 +355,23 @@ export async function handleTelegramDelegation(
 				// Skip the write but don't fail the request — context is non-critical
 			} else if (containsCredential(contextJson)) {
 				// Invariant #5: scan for credentials before writing
-				await auditLogger.log({
+				await auditLogger.logBestEffort({
 					request_id: requestId,
 					action: "telegram_delegation_credential_blocked",
 					actor: `telegram:${request.chatId}`,
 					details: JSON.stringify({ sessionId, reason: "credential detected in context" }),
 				});
 			} else {
-				await env.R2_SESSIONS.put(contextKey, contextJson);
+				try {
+					await env.R2_SESSIONS.put(contextKey, contextJson);
+				} catch (ctxErr) {
+					console.error(
+						`[telegram-delegation] Non-critical: failed to persist session context for ${sessionId}: ${ctxErr instanceof Error ? ctxErr.message : String(ctxErr)}`,
+					);
+				}
 			}
 
-			await auditLogger.log({
+			await auditLogger.logBestEffort({
 				request_id: requestId,
 				action: "telegram_delegation_complete",
 				actor: `telegram:${request.chatId}`,

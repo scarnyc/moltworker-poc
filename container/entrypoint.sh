@@ -217,9 +217,26 @@ if [ -f "$PROMPT_FILE" ]; then
     # Upload debug log + stderr directly to R2 via S3 API (bypasses FUSE sync)
     # This ensures diagnostic data persists even if container is destroyed quickly.
     # ---------------------------------------------------------------------------
-    if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+    if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
         R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
         echo "Uploading diagnostic logs to R2..."
+
+        # Helper: upload a file to R2 via S3 API with error visibility.
+        # -sS = silent (no progress bar) but show errors on stderr.
+        # -f  = fail with non-zero exit on HTTP errors (4xx/5xx).
+        r2_upload() {
+            local key="$1" file="$2" label="$3"
+            local output
+            output=$(curl -sS -f -X PUT \
+                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/${key}" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@${file}" 2>&1) && \
+                echo "  OK ${label} uploaded directly" || \
+                echo "  ERROR ${label} upload failed (exit $?): ${output}" >&2
+        }
+
         # Upload response directly to R2 (bypasses FUSE sync — ensures response
         # appears in R2 even if tigrisfs fails or delays)
         RESPONSE_TO_UPLOAD=""
@@ -229,39 +246,19 @@ if [ -f "$PROMPT_FILE" ]; then
             RESPONSE_TO_UPLOAD="/tmp/diag_response.md"
         fi
         if [ -n "$RESPONSE_TO_UPLOAD" ]; then
-            curl -sf -X PUT \
-                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/response.md" \
-                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-                --aws-sigv4 "aws:amz:auto:s3" \
-                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                --data-binary "@${RESPONSE_TO_UPLOAD}" && echo "  OK response.md uploaded directly" || echo "  WARN response.md direct upload failed"
+            r2_upload "response.md" "$RESPONSE_TO_UPLOAD" "response.md"
         fi
         # Upload debug log
         if [ -f "$DEBUG_LOG" ]; then
-            curl -sf -X PUT \
-                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/debug.log" \
-                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-                --aws-sigv4 "aws:amz:auto:s3" \
-                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                --data-binary "@${DEBUG_LOG}" && echo "  OK debug.log uploaded" || echo "  WARN debug.log upload failed"
+            r2_upload "debug.log" "$DEBUG_LOG" "debug.log"
         fi
         # Upload stderr log (OpenClaw's diagnostic output)
         if [ -f "/tmp/stderr_capture.log" ]; then
-            curl -sf -X PUT \
-                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr.log" \
-                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-                --aws-sigv4 "aws:amz:auto:s3" \
-                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                --data-binary "@/tmp/stderr_capture.log" && echo "  OK stderr.log uploaded" || echo "  WARN stderr.log upload failed"
+            r2_upload "stderr.log" "/tmp/stderr_capture.log" "stderr.log"
         fi
         # Also upload the stderr from FUSE path if it exists
         if [ -f "$STDERR_LOG" ]; then
-            curl -sf -X PUT \
-                "${R2_ENDPOINT}/moltworker-sessions/sessions/${SESSION_ID}/current/stderr-fuse.log" \
-                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-                --aws-sigv4 "aws:amz:auto:s3" \
-                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                --data-binary "@${STDERR_LOG}" && echo "  OK stderr-fuse.log uploaded" || echo "  WARN stderr-fuse.log upload failed"
+            r2_upload "stderr-fuse.log" "$STDERR_LOG" "stderr-fuse.log"
         fi
     fi
 
