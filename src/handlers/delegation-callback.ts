@@ -1,0 +1,271 @@
+/**
+ * Delegation Callback Handler
+ *
+ * Called by the container entrypoint after OpenClaw finishes writing response.md
+ * to R2. Replaces the old poll-based pattern which was killed by waitUntil()
+ * time limits on fetch handlers.
+ *
+ * Flow:
+ *   1. Validate sessionId from request body
+ *   2. Read delegation metadata from R2 (chatId, messageId, requestId)
+ *   3. Read agent response from R2
+ *   4. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
+ *   5. Send filtered response to Telegram
+ *   6. Persist conversation context to R2
+ *   7. Audit-log completion
+ *
+ * Security invariants enforced:
+ *   #1 — no credentials in agent-visible output (credential filter on response)
+ *   #2 — every callback audited
+ *   #4 — session context capped at SESSION_CONTEXT_MAX_BYTES
+ *   #5 — credential scan before any R2 context write
+ *   #10 — PII scrubbed from outbound Telegram messages
+ */
+
+import type { Context } from "hono";
+import { z } from "zod";
+import { containsCredential, filterCredentials } from "../security/credential-filter";
+import { validateMemoryWrite } from "../security/memory-caps";
+import { scrubPii } from "../security/pii-filter";
+import { AuditLogger } from "../services/audit-logger";
+import { sendTelegramMessage } from "../tools/telegram";
+import type { Env } from "../types";
+
+/** Maximum bytes for persisted session context — Invariant #4 */
+const SESSION_CONTEXT_MAX_BYTES = 100_000;
+
+const CallbackBodySchema = z.object({
+	sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
+});
+
+const MetadataSchema = z.object({
+	chatId: z.string(),
+	messageId: z.number(),
+	requestId: z.string(),
+	source: z.string(),
+	createdAt: z.string().optional(),
+});
+
+interface ConversationEntry {
+	role: "user" | "assistant";
+	content: string;
+}
+
+/**
+ * Injectable dependencies for testing.
+ * vi.mock doesn't work in @cloudflare/vitest-pool-workers — use DI instead.
+ */
+export interface CallbackDeps {
+	sendMessage: typeof sendTelegramMessage.handler;
+}
+
+const defaultCallbackDeps: CallbackDeps = {
+	sendMessage: sendTelegramMessage.handler,
+};
+
+export async function handleDelegationCallback(
+	c: Context<{ Bindings: Env }>,
+	deps: CallbackDeps = defaultCallbackDeps,
+): Promise<Response> {
+	const auditLogger = new AuditLogger(c.env.DB);
+
+	try {
+		// 1. Validate request body
+		const body = await c.req.json().catch(() => null);
+		const parsed = CallbackBodySchema.safeParse(body);
+		if (!parsed.success) {
+			return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
+		}
+		const { sessionId } = parsed.data;
+
+		// 2. Read delegation metadata from R2
+		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
+		const metadataObj = await c.env.R2_SESSIONS.get(metadataKey);
+		if (!metadataObj) {
+			return c.json({ error: "Session metadata not found" }, 404);
+		}
+
+		const rawMetadata = await metadataObj.text();
+		let metadata: z.infer<typeof MetadataSchema>;
+		try {
+			metadata = MetadataSchema.parse(JSON.parse(rawMetadata));
+		} catch {
+			return c.json({ error: "Invalid session metadata" }, 400);
+		}
+
+		// 3. Read response from R2
+		const responseKey = `sessions/${sessionId}/current/response.md`;
+		const responseObj = await c.env.R2_SESSIONS.get(responseKey);
+		const rawResponse = responseObj ? await responseObj.text() : "";
+
+		// 4. Handle empty/missing response
+		if (!rawResponse || rawResponse.trim().length === 0) {
+			try {
+				await deps.sendMessage(
+					{
+						text: "Sorry, I wasn't able to complete your request in time. Please try again.",
+					},
+					c.env,
+				);
+			} catch (sendErr) {
+				console.error(
+					`[delegation-callback] Failed to send timeout notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+				);
+			}
+
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "telegram_delegation_timeout",
+				actor: `telegram:${metadata.chatId}`,
+				details: JSON.stringify({ sessionId }),
+			});
+
+			return c.json({ ok: true, status: "timeout" });
+		}
+
+		// 5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
+		let safeResponse = scrubPii(filterCredentials(rawResponse));
+
+		// Strip debug JSON log lines from container images that leak stderr
+		if (safeResponse.startsWith('{"time":') || safeResponse.startsWith('{"level":')) {
+			const lines = safeResponse.split("\n");
+			const nonJsonLines = lines.filter((l) => !l.startsWith("{") || !l.includes('"subsystem"'));
+			safeResponse =
+				nonJsonLines.join("\n").trim() ||
+				"Agent processed the request but the response was filtered. Please try again.";
+		}
+
+		// 6. Send filtered response to Telegram
+		// No parseMode — agent responses may contain Markdown-conflicting chars
+		await deps.sendMessage({ text: safeResponse }, c.env);
+
+		// 7. Persist conversation context
+		await persistContext(c.env.R2_SESSIONS, sessionId, metadata, safeResponse, auditLogger);
+
+		// 8. Audit completion
+		await auditLogger.logBestEffort({
+			request_id: metadata.requestId,
+			action: "telegram_delegation_complete",
+			actor: `telegram:${metadata.chatId}`,
+			details: JSON.stringify({
+				sessionId,
+				outputLength: rawResponse.length,
+			}),
+		});
+
+		return c.json({ ok: true });
+	} catch (error) {
+		const rawMessage = error instanceof Error ? error.message : "Unknown error";
+		const safeMessage = scrubPii(filterCredentials(rawMessage));
+		console.error(`[delegation-callback] Error: ${safeMessage}`);
+
+		await auditLogger.logBestEffort({
+			request_id: crypto.randomUUID(),
+			action: "telegram_delegation_callback_error",
+			actor: "system",
+			details: JSON.stringify({ error: safeMessage }),
+		});
+
+		// Best-effort user notification
+		try {
+			await deps.sendMessage(
+				{
+					text: "Sorry, something went wrong processing your request. Please try again.",
+				},
+				c.env,
+			);
+		} catch {
+			/* best-effort */
+		}
+
+		return c.json({ error: "Internal server error" }, 500);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+async function persistContext(
+	r2: R2Bucket,
+	sessionId: string,
+	metadata: z.infer<typeof MetadataSchema>,
+	safeResponse: string,
+	auditLogger: AuditLogger,
+): Promise<void> {
+	try {
+		// Read prompt for context
+		const promptKey = `sessions/${sessionId}/current/prompt.md`;
+		const promptObj = await r2.get(promptKey);
+		const promptText = promptObj ? await promptObj.text() : "";
+
+		// Load existing context
+		const contextKey = `sessions/${sessionId}/context.json`;
+		const contextObj = await r2.get(contextKey);
+		let context: ConversationEntry[] = [];
+		if (contextObj) {
+			try {
+				const parsed = JSON.parse(await contextObj.text()) as unknown;
+				if (Array.isArray(parsed)) {
+					context = parsed as ConversationEntry[];
+				}
+			} catch {
+				context = []; // Reset on corruption
+			}
+		}
+
+		// Append new entries
+		if (promptText) {
+			context.push({ role: "user", content: promptText });
+		}
+		context.push({ role: "assistant", content: safeResponse });
+
+		// Truncate to cap (Invariant #4)
+		context = truncateContext(context, SESSION_CONTEXT_MAX_BYTES);
+		const contextJson = JSON.stringify(context);
+
+		// Validate write size (Invariant #4)
+		const capCheck = validateMemoryWrite(contextJson);
+		if (!capCheck.allowed) {
+			console.warn(`[delegation-callback] Context exceeds memory cap for ${sessionId}`);
+			return;
+		}
+
+		// Credential scan (Invariant #5)
+		if (containsCredential(contextJson)) {
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "telegram_delegation_credential_blocked",
+				actor: `telegram:${metadata.chatId}`,
+				details: JSON.stringify({ sessionId, reason: "credential detected in context" }),
+			});
+			return;
+		}
+
+		await r2.put(contextKey, contextJson);
+	} catch (err) {
+		console.error(
+			`[delegation-callback] Context persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
+}
+
+/**
+ * Truncates conversation context to stay within the byte cap.
+ * Drops the oldest user+assistant pairs first (FIFO eviction).
+ */
+function truncateContext(context: ConversationEntry[], maxBytes: number): ConversationEntry[] {
+	let working = [...context];
+	let encoded = new TextEncoder().encode(JSON.stringify(working)).length;
+
+	while (encoded > maxBytes && working.length >= 2) {
+		working = working.slice(2);
+		encoded = new TextEncoder().encode(JSON.stringify(working)).length;
+	}
+
+	if (encoded > maxBytes && working.length > 0) {
+		working = [];
+	}
+
+	return working;
+}

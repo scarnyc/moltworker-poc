@@ -145,8 +145,8 @@ The Worker remains the security boundary — all real credentials live there.
 | Responses API agent loop (model ↔ container feedback) | OpenClaw drives loop in container; Worker provides MCP + LLM proxy |
 | Sidecar egress proxy with placeholder secrets | Worker MCP server — credentials injected at tool execution time |
 | Skill Registry → Bundle Storage → Container Runtime | `src/skills/loader.ts` — KV metadata + R2 bundles + `/root/skills/` mount |
-| Session multiplexer (async command execution) | Write prompt to R2 → spawn container → poll for response |
-| Streaming shell output (chunked model feedback) | OpenClaw writes response to R2; Worker polls and sends via Telegram |
+| Session multiplexer (async command execution) | Write prompt + metadata to R2 → spawn container → container callbacks Worker when done |
+| Push-based delivery (replaces polling) | Container curls `/api/sandbox/delegation-callback` after writing response to R2 |
 
 ---
 
@@ -254,7 +254,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Strict mode, target ES2022, module ESNext
 - Zod for all external input validation
 - Hono for HTTP routing (portable between Node/CF Workers)
-- Biome for linting and formatting (not ESLint/Prettier)
+- Biome for linting and formatting (not ESLint/Prettier) — CLI: `pnpm exec biome format --write <file>` (not `pnpm biome` or `npx @biomejs/biome`)
+- Hono handlers with optional DI params (e.g., `(c, deps = defaultDeps)`) must be wrapped in a lambda: `app.post("/path", (c) => handler(c))` — Hono's overload resolution treats `deps` as `Next` (TS2769)
 - Never include credential values in error messages
 
 ### Security
