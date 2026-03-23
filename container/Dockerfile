@@ -20,6 +20,7 @@ ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
+# cache-bust: force layer rebuild 2026-03-23T16:45Z
 RUN mkdir -p /root/.openclaw
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
