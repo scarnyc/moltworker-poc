@@ -11,7 +11,7 @@ import type { Env } from "../types";
  *
  * Security properties:
  * - enableInternet: true — container has internet but no real credentials
- * - OPENAI_API_KEY: "placeholder" — never the real key
+ * - OPENAI_API_KEY: env.SANDBOX_AUTH_TOKEN — authenticates to Worker LLM proxy (never the real OpenAI key)
  * - SANDBOX_AUTH_TOKEN: authenticates to our Worker only, not usable elsewhere
  * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived read-only access token
  * - All real secrets (Google refresh tokens, Atlassian, Brave, etc.) stay in Worker
@@ -64,7 +64,7 @@ export interface ContainerSpawnParams {
  * Spawns an OpenClaw container via the Durable Object binding.
  *
  * Gets a unique DO stub, then calls start() with per-session env vars.
- * Real credentials never enter the container — OPENAI_API_KEY is "placeholder",
+ * Real credentials never enter the container — OPENAI_API_KEY equals SANDBOX_AUTH_TOKEN,
  * SANDBOX_AUTH_TOKEN only authenticates to our Worker, and the Google token
  * is a short-lived read-only access token (not a refresh token).
  */

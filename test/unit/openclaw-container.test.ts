@@ -49,13 +49,13 @@ describe("OpenClawContainer", () => {
 			expect(mockContainersBinding.get).toHaveBeenCalledWith(mockId);
 			expect(mockStub.start).toHaveBeenCalledWith(
 				expect.objectContaining({
-					env: {
+					envVars: {
 						SESSION_ID: "sess-001",
 						OPENCLAW_HOME: "/root/.openclaw",
 						OPENAI_BASE_URL: "https://moltworker.example.com/api/sandbox/llm",
 						MCP_SERVER_URL: "https://moltworker.example.com/api/mcp",
 						SANDBOX_AUTH_TOKEN: "test-sandbox-token",
-						OPENAI_API_KEY: "placeholder",
+						OPENAI_API_KEY: "test-sandbox-token",
 						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.test-short-lived-token",
 					},
 				}),
@@ -110,33 +110,33 @@ describe("OpenClawContainer", () => {
 			const env = makeEnv({ WORKER_URL: "https://moltworker.example.com/" });
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
-			expect(startCall.env.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
-			expect(startCall.env.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars.OPENAI_BASE_URL).toBe("https://moltworker.example.com/api/sandbox/llm");
+			expect(startCall.envVars.MCP_SERVER_URL).toBe("https://moltworker.example.com/api/mcp");
 		});
 
-		it("OPENAI_API_KEY is always 'placeholder' — never the real key", async () => {
+		it("OPENAI_API_KEY equals SANDBOX_AUTH_TOKEN — authenticates to Worker LLM proxy", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
-			expect(startCall.env.OPENAI_API_KEY).toBe("placeholder");
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars.OPENAI_API_KEY).toBe(env.SANDBOX_AUTH_TOKEN);
 		});
 
 		it("container receives exactly 7 env vars — no more, no less", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
-			expect(Object.keys(startCall.env)).toHaveLength(7);
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(Object.keys(startCall.envVars)).toHaveLength(7);
 		});
 
 		it("never exposes Worker-only secrets to the container", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
-			const startCall = mockStub.start.mock.calls[0]?.[0] as { env: Record<string, string> };
-			const containerEnv = startCall.env;
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			const containerEnv = startCall.envVars;
 
 			// Worker-only secrets must NOT appear
 			expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");

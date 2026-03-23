@@ -62,13 +62,12 @@ describe("Google OAuth", () => {
 				}),
 			);
 
-			// Verify the body contains readonly scopes
+			// Verify body has correct refresh params — no scope (scopes are bound at consent time)
 			const callBody = mockFetch.mock.calls[0]?.[1]?.body as string;
-			expect(callBody).toContain("gmail.readonly");
-			expect(callBody).toContain("calendar.readonly");
-			expect(callBody).toContain("drive.readonly");
 			expect(callBody).toContain("grant_type=refresh_token");
 			expect(callBody).toContain("refresh_token=refresh-token-readonly");
+			expect(callBody).toContain("client_id=client-id");
+			expect(callBody).not.toContain("scope"); // passing scope causes invalid_scope
 
 			expect(result).toEqual({
 				accessToken: "ya29.new-readonly-token",
@@ -126,9 +125,11 @@ describe("Google OAuth", () => {
 				refreshToken: "refresh-token-full",
 			});
 
+			// No scope in refresh body — scopes are bound at consent time
 			const callBody = mockFetch.mock.calls[0]?.[1]?.body as string;
-			expect(callBody).toContain("gmail.send");
-			expect(callBody).toContain("calendar.events");
+			expect(callBody).toContain("grant_type=refresh_token");
+			expect(callBody).toContain("refresh_token=refresh-token-full");
+			expect(callBody).not.toContain("scope");
 
 			expect(result.accessToken).toBe("ya29.full-scope-token");
 		});
