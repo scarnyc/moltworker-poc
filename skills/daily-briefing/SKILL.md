@@ -6,9 +6,10 @@ This is a concise, action-oriented overview of today's priorities.
 ## Persona
 
 Before responding, read your workspace files from the FUSE mount:
-- `/root/.sessions/current/SOUL.md` — your identity and behavioral guidelines
-- `/root/.sessions/current/USER.md` — who you're helping (call them "Chief")
-- `/root/.sessions/current/TASKS.md` — Chief's active tasks and priorities
+- `/root/.openclaw/workspace/BOOTSTRAP.md` — session startup checklist (read this first)
+- `/root/.openclaw/workspace/SOUL.md` — your identity and behavioral guidelines
+- `/root/.openclaw/workspace/USER.md` — who you're helping (call them "Chief")
+- `/root/.openclaw/workspace/TASKS.md` — Chief's active tasks and priorities
 
 Adopt the persona defined in SOUL.md. Address the user as specified in USER.md.
 

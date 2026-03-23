@@ -9,7 +9,7 @@ set -euo pipefail
 DEFAULT_VAULT="$HOME/Will's Vault"
 VAULT_DIR="${OBSIDIAN_VAULT_DIR:-$DEFAULT_VAULT}"
 BUCKET="moltworker-workspace"
-R2_PREFIX="obsidian"
+R2_PREFIX="workspace/obsidian"
 TIMESTAMP_FILE="$HOME/.moltworker-obsidian-sync-timestamp"
 
 # Use epoch 0 if no timestamp file exists (first run syncs everything)

@@ -35,11 +35,11 @@ if [[ -d "$HUB_DIR/memory" ]]; then
     file_count=0
     while IFS= read -r -d '' file; do
         rel="${file#$HUB_DIR/}"
-        if npx wrangler r2 object put "$BUCKET/$rel" --file="$file" &>/dev/null; then
-            info "Uploaded $rel"
+        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" &>/dev/null; then
+            info "Uploaded workspace/$rel"
             ((file_count++))
         else
-            err "Failed to upload $rel"
+            err "Failed to upload workspace/$rel"
         fi
     done < <(find "$HUB_DIR/memory" -type f -not -name ".DS_Store" -print0)
     info "Synced $file_count memory files"
@@ -56,11 +56,11 @@ if [[ -d "$HUB_DIR/data" ]]; then
     file_count=0
     while IFS= read -r -d '' file; do
         rel="${file#$HUB_DIR/}"
-        if npx wrangler r2 object put "$BUCKET/$rel" --file="$file" &>/dev/null; then
-            info "Uploaded $rel"
+        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" &>/dev/null; then
+            info "Uploaded workspace/$rel"
             ((file_count++))
         else
-            err "Failed to upload $rel"
+            err "Failed to upload workspace/$rel"
         fi
     done < <(find "$HUB_DIR/data" -maxdepth 1 -type f -print0)
     info "Synced $file_count data files"
