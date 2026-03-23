@@ -79,8 +79,13 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			: new URL(rawSuffix, "https://placeholder").pathname;
 
 	if (!ALLOWED_LLM_PATHS.has(pathSuffix)) {
-		console.warn(`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}"`);
-		return c.json({ error: "Disallowed LLM API path" }, 400);
+		console.warn(
+			`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}" (raw="${rawSuffix}" url="${url.pathname}")`,
+		);
+		return c.json(
+			{ error: `Disallowed LLM API path: ${pathSuffix}` },
+			400,
+		);
 	}
 
 	// 3. Validate and resolve provider from model name in request body
