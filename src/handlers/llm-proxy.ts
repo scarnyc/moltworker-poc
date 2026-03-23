@@ -36,6 +36,7 @@ import type { Env } from "../types";
 /** Allowlisted OpenAI API paths — only these paths are forwarded to AI Gateway. */
 export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/chat/completions",
+	"/chat/completions", // OpenClaw omits /v1/ prefix
 	"/v1/responses",
 	"/v1/embeddings",
 	"/v1/models",
@@ -72,11 +73,17 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	const url = new URL(c.req.url);
 	const rawSuffix = url.pathname.replace("/api/sandbox/llm", "");
 	// Normalize to prevent path traversal (e.g., /v1/../admin → /admin)
-	// Default to /v1/chat/completions when no path suffix (OpenClaw calls base URL)
-	const pathSuffix =
-		!rawSuffix || rawSuffix === "/"
-			? "/v1/chat/completions"
-			: new URL(rawSuffix, "https://placeholder").pathname;
+	// Normalize path: default empty to /v1/chat/completions, add /v1/ prefix if missing
+	let pathSuffix: string;
+	if (!rawSuffix || rawSuffix === "/") {
+		pathSuffix = "/v1/chat/completions";
+	} else {
+		pathSuffix = new URL(rawSuffix, "https://placeholder").pathname;
+		// OpenClaw omits /v1/ prefix — normalize for AI Gateway
+		if (pathSuffix === "/chat/completions") {
+			pathSuffix = "/v1/chat/completions";
+		}
+	}
 
 	if (!ALLOWED_LLM_PATHS.has(pathSuffix)) {
 		console.warn(
