@@ -129,7 +129,8 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			);
 		} else {
 			const briefing = scrubPii(filterCredentials(rawResponse));
-			await sendTelegramMessage.handler({ text: briefing, parseMode: "Markdown" }, env);
+			// No parseMode — agent responses may contain Markdown-conflicting chars
+			await sendTelegramMessage.handler({ text: briefing }, env);
 		}
 
 		try {

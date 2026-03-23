@@ -289,7 +289,9 @@ export async function handleTelegramDelegation(
 		} else {
 			// Invariant #1 + #10: filter credentials and scrub PII before sending
 			const safeResponse = scrubPii(filterCredentials(rawResponse));
-			await deps.sendMessage({ text: safeResponse, parseMode: "Markdown" }, env);
+			// No parseMode — agent responses may contain Markdown-conflicting chars
+			// that cause Telegram 400 (e.g., unmatched _ * [ ] in JSON/code output)
+			await deps.sendMessage({ text: safeResponse }, env);
 
 			// 8. Persist assistant response to session context
 			context.push({ role: "user", content: request.messageText });
