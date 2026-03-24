@@ -816,11 +816,61 @@ describe("MCP Server Handler", () => {
 			testEnv,
 		);
 
-		// Should not crash — returns whatever JSON was parsed
+		// Should wrap as MCP content block with JSON-stringified result
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
 		expect(json.jsonrpc).toBe("2.0");
-		expect(json.result).toBeDefined();
+		const result = json.result as {
+			content: Array<{ type: string; text: string }>;
+		};
+		expect(result.content[0].type).toBe("text");
+		expect(result.content[0].text).toContain("unexpected shape");
+	});
+
+	it("preserves isError=true through the MCP content transform", async () => {
+		const app = createTestApp();
+		echoHandler.mockResolvedValueOnce({
+			content: "API rate limit exceeded",
+			isError: true,
+		});
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "fail" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as {
+			content: Array<{ type: string; text: string }>;
+			isError: boolean;
+		};
+		expect(result.content[0].text).toBe("API rate limit exceeded");
+		expect(result.isError).toBe(true);
+	});
+
+	it("passes through content that is already an array (MCP-native format)", async () => {
+		const app = createTestApp();
+		// Simulate a tool returning content already in MCP array format
+		echoHandler.mockResolvedValueOnce({
+			content: [{ type: "text", text: "already formatted" }],
+		} as unknown as { content: string });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as {
+			content: Array<{ type: string; text: string }>;
+		};
+		// Should pass through, not corrupt with String() coercion
+		expect(result.content[0].type).toBe("text");
+		expect(result.content[0].text).toBe("already formatted");
 	});
 
 	it("returns 504 on tool timeout (simulated via DOMException)", async () => {

@@ -44,6 +44,7 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	browser_screenshot: 30_000,
 	browser_evaluate: 15_000,
 	mem_search: 15_000,
+	workspace_ls: 10_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;
@@ -669,7 +670,7 @@ async function handleToolCall(
 	// Note: Promise.race stops *waiting* but the handler may still complete in the background.
 	// True cancellation requires passing AbortSignal through the handler chain (future work).
 	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
-	let result: { content: string };
+	let result: { content: string; isError?: boolean };
 	try {
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
@@ -762,9 +763,16 @@ async function handleToolCall(
 	} else if (
 		filteredResult &&
 		typeof filteredResult === "object" &&
+		"content" in filteredResult &&
+		Array.isArray((filteredResult as { content: unknown }).content)
+	) {
+		// content is already an array — pass through (already MCP-compliant or close to it)
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
 		"content" in filteredResult
 	) {
-		// content exists but is not a string — unexpected state after filter pipeline.
+		// content exists but is neither string nor array — force-coerce to string.
 		const rawContent = (filteredResult as { content: unknown }).content;
 		console.error(
 			`[${requestId}] mcp_content_transform_unexpected: tool="${toolName}" content type="${typeof rawContent}" — forcing string coercion`,
@@ -773,6 +781,32 @@ async function handleToolCall(
 			content: [{ type: "text" as const, text: String(rawContent) }],
 			isError: (filteredResult as { isError?: boolean }).isError ?? false,
 		};
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		!("content" in filteredResult)
+	) {
+		// No content field — tool returned unexpected shape. Wrap as JSON so MCP client gets something.
+		console.error(
+			`[${requestId}] mcp_content_transform_missing: tool="${toolName}" — result has no "content" field, keys=[${Object.keys(filteredResult as object).join(",")}]`,
+		);
+		filteredResult = {
+			content: [{ type: "text" as const, text: JSON.stringify(filteredResult) }],
+			isError: false,
+		};
+	}
+
+	// Guard: if the original tool result had isError=true, ensure the filter pipeline didn't drop it
+	if (
+		result.isError === true &&
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		!(filteredResult as Record<string, unknown>).isError
+	) {
+		console.error(
+			`[${requestId}] SECURITY: isError=true was dropped by credential/PII filter pipeline for tool="${toolName}"`,
+		);
+		(filteredResult as Record<string, unknown>).isError = true;
 	}
 
 	return c.json({

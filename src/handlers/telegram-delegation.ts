@@ -5,10 +5,9 @@
  * Flow:
  *   1. Audit-log the delegation request
  *   2. Write prompt + metadata to R2
- *   3. Send acknowledgment to Telegram immediately
- *   4. Refresh Google OAuth token (graceful fallback if missing/failed)
- *   5. Spawn OpenClaw container via createOpenClawContainer()
- *   6. Return — container calls /api/sandbox/delegation-callback when done
+ *   3. Refresh Google OAuth token (graceful fallback if missing/failed)
+ *   4. Spawn OpenClaw container via createOpenClawContainer()
+ *   5. Return — container calls /api/sandbox/delegation-callback when done
  *
  * Runs inside waitUntil() from the webhook handler. With the callback pattern,
  * total runtime is bounded to container spawn time (~10s), well within the
@@ -119,8 +118,10 @@ export async function handleTelegramDelegation(
 					text: "Service temporarily unavailable. Please try again later.",
 				}),
 			});
-		} catch {
-			/* best-effort notification */
+		} catch (notifyErr) {
+			console.error(
+				`[telegram-delegation] best-effort audit-failure notification failed: ${notifyErr instanceof Error ? notifyErr.message : String(notifyErr)}`,
+			);
 		}
 		return;
 	}
@@ -197,7 +198,7 @@ export async function handleTelegramDelegation(
 			}
 		}
 
-		// 5. Spawn OpenClaw container via createOpenClawContainer()
+		// 4. Spawn OpenClaw container via createOpenClawContainer()
 		const containerEnv: OpenClawContainerEnv = {
 			CONTAINERS: env.CONTAINERS,
 			R2_SKILLS: env.R2_SKILLS,
@@ -214,7 +215,7 @@ export async function handleTelegramDelegation(
 			googleReadOnlyToken,
 		});
 
-		// 6. Container spawned — it will call /api/sandbox/delegation-callback when done
+		// 5. Container spawned — it will call /api/sandbox/delegation-callback when done
 		try {
 			await auditLogger.log({
 				request_id: requestId,
