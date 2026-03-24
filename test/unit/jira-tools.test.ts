@@ -103,6 +103,33 @@ describe("Jira Tools", () => {
 				"response was not valid JSON",
 			);
 		});
+
+		it("handles malformed errorMessages (non-array)", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 400,
+				statusText: "Bad Request",
+				text: async () => JSON.stringify({ errorMessages: "not an array" }),
+			});
+
+			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
+				"Jira search failed: 400 Bad Request",
+			);
+		});
+
+		it("handles malformed errors (array instead of object)", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 400,
+				statusText: "Bad Request",
+				text: async () =>
+					JSON.stringify({ errorMessages: [], errors: ["not", "an", "object"] }),
+			});
+
+			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
+				"Jira search failed: 400 Bad Request",
+			);
+		});
 	});
 
 	describe("getJiraIssue", () => {

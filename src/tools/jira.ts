@@ -44,13 +44,16 @@ async function safeJiraResponse(res: Response, operation: string): Promise<unkno
 		let detail = "";
 		try {
 			const body = await res.text();
-			const parsed = JSON.parse(body) as { errorMessages?: string[]; errors?: Record<string, string> };
-			const messages = parsed.errorMessages?.join("; ") ?? "";
-			const fieldErrors = parsed.errors
-				? Object.entries(parsed.errors)
-						.map(([k, v]) => `${k}: ${v}`)
-						.join("; ")
+			const parsed = JSON.parse(body);
+			const messages = Array.isArray(parsed?.errorMessages)
+				? parsed.errorMessages.filter((m: unknown) => typeof m === "string").join("; ")
 				: "";
+			const fieldErrors =
+				parsed?.errors && typeof parsed.errors === "object" && !Array.isArray(parsed.errors)
+					? Object.entries(parsed.errors as Record<string, unknown>)
+							.map(([k, v]) => `${k}: ${v}`)
+							.join("; ")
+					: "";
 			detail = [messages, fieldErrors].filter(Boolean).join(" | ");
 		} catch {
 			// Body wasn't JSON or couldn't be read — use status only
@@ -63,7 +66,9 @@ async function safeJiraResponse(res: Response, operation: string): Promise<unkno
 	try {
 		return JSON.parse(text);
 	} catch {
-		throw new Error(`${operation}: response was not valid JSON (${text.slice(0, 120)})`);
+		const preview = text.slice(0, 200);
+		const truncated = text.length > 200 ? " [truncated]" : "";
+		throw new Error(`${operation}: response was not valid JSON (${preview}${truncated})`);
 	}
 }
 
