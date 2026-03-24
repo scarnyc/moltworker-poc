@@ -33,7 +33,8 @@
 - [ ] Granola is erroring out
 - [ ] Shared calendar issue
 - [ ] Ensure the scheduled briefing cron job works
-- [ ] Reduce command channel attack vectors (ie. email is not a command channel only gateway command channels)
+- [ ] Reduce command channel attack vectors (ie. email is not 
+- [ ] Check if the shared memory store is actually working
 - [ ] Verify obsidian notes script is being loaded 
 - [ ] Perform a memory purge once it's all set
 
