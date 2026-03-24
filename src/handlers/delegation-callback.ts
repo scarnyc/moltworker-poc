@@ -36,6 +36,8 @@ const SESSION_CONTEXT_MAX_BYTES = 100_000;
 
 const CallbackBodySchema = z.object({
 	sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
+	exitCode: z.number().optional(),
+	errorSummary: z.string().max(1000).optional(),
 });
 
 const MetadataSchema = z.object({
@@ -76,7 +78,7 @@ export async function handleDelegationCallback(
 		if (!parsed.success) {
 			return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
 		}
-		const { sessionId } = parsed.data;
+		const { sessionId, exitCode, errorSummary } = parsed.data;
 
 		// 2. Read delegation metadata from R2
 		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
@@ -104,15 +106,15 @@ export async function handleDelegationCallback(
 		}
 		const rawResponse = responseObj ? await responseObj.text() : "";
 
-		// 4. Handle empty/missing response
+		// 4. Handle empty/missing response — use errorSummary from callback payload as fallback
 		if (!rawResponse || rawResponse.trim().length === 0) {
+			const hasError = exitCode !== undefined && exitCode !== 0;
+			const fallbackText = hasError && errorSummary
+				? scrubPii(filterCredentials(`Container exited with code ${exitCode}:\n${errorSummary}`))
+				: "Sorry, I wasn't able to complete your request in time. Please try again.";
+
 			try {
-				await deps.sendMessage(
-					{
-						text: "Sorry, I wasn't able to complete your request in time. Please try again.",
-					},
-					c.env,
-				);
+				await deps.sendMessage({ text: fallbackText }, c.env);
 			} catch (sendErr) {
 				console.error(
 					`[delegation-callback] Failed to send timeout notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
@@ -121,12 +123,12 @@ export async function handleDelegationCallback(
 
 			await auditLogger.logBestEffort({
 				request_id: metadata.requestId,
-				action: "telegram_delegation_timeout",
+				action: hasError ? "telegram_delegation_error" : "telegram_delegation_timeout",
 				actor: `telegram:${metadata.chatId}`,
-				details: JSON.stringify({ sessionId }),
+				details: JSON.stringify({ sessionId, exitCode, errorSummary: errorSummary?.slice(0, 200) }),
 			});
 
-			return c.json({ ok: true, status: "timeout" });
+			return c.json({ ok: true, status: hasError ? "error" : "timeout" });
 		}
 
 		// 5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
