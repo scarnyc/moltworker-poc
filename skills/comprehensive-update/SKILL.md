@@ -68,11 +68,15 @@ Categorize results:
 
 ### Step 5: Calendar
 
-Get today's schedule:
+First, discover all available calendars:
 ```json
-{"tool": "google_calendar_events", "args": {}}
+{"tool": "google_calendar_list", "args": {}}
 ```
-Flag scheduling conflicts, back-to-back meetings, and items needing prep.
+Then get today's events from each calendar:
+```json
+{"tool": "google_calendar_events", "args": {"calendarId": "CALENDAR_ID"}}
+```
+Repeat for each calendar returned. Merge all events and flag scheduling conflicts, back-to-back meetings, and items needing prep.
 
 ### Step 6: News & Research
 

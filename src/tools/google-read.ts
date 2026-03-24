@@ -5,8 +5,8 @@
  * the Google OAuth credentials and calls the APIs directly, so the
  * container never sees credentials.
  *
- * Tools: google_gmail_list, google_calendar_events, google_drive_list,
- *        google_keep_list, google_keep_get
+ * Tools: google_gmail_list, google_calendar_events, google_calendar_list,
+ *        google_drive_list, google_keep_list, google_keep_get
  */
 
 import { z } from "zod";
@@ -144,6 +144,7 @@ export const gmailListTool = {
 // ---------------------------------------------------------------------------
 
 export const CalendarEventsSchema = z.object({
+	calendarId: z.string().min(1).max(256).default("primary"),
 	timeMin: z.string().datetime({ offset: true }).optional(),
 	timeMax: z.string().datetime({ offset: true }).optional(),
 	maxResults: z.number().min(1).max(50).default(20),
@@ -173,7 +174,7 @@ async function calendarEventsHandler(
 		maxResults: String(input.maxResults),
 	});
 
-	const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`;
+	const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(input.calendarId)}/events?${params}`;
 	const data = (await googleGet(url, token)) as {
 		items?: Array<{
 			summary: string;
@@ -196,11 +197,62 @@ async function calendarEventsHandler(
 
 export const calendarEventsTool = {
 	name: "google_calendar_events",
-	description: "List calendar events for a time range (defaults to today, read-only)",
+	description:
+		"List calendar events for a time range (defaults to today, read-only). Pass calendarId to read shared calendars.",
 	inputSchema: CalendarEventsSchema,
 	requiresHitl: false as const,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
 	handler: calendarEventsHandler,
+};
+
+// ---------------------------------------------------------------------------
+// calendar_list — list all calendars (including shared)
+// ---------------------------------------------------------------------------
+
+export const CalendarListSchema = z.object({
+	maxResults: z.number().min(1).max(250).default(100),
+});
+
+async function calendarListHandler(
+	args: z.infer<typeof CalendarListSchema>,
+	env: GoogleReadEnv,
+): Promise<{ content: string }> {
+	const input = CalendarListSchema.parse(args);
+	const token = await getReadToken(env);
+
+	const params = new URLSearchParams({
+		maxResults: String(input.maxResults),
+	});
+
+	const url = `https://www.googleapis.com/calendar/v3/users/me/calendarList?${params}`;
+	const data = (await googleGet(url, token)) as {
+		items?: Array<{
+			id: string;
+			summary: string;
+			accessRole: string;
+			primary?: boolean;
+			timeZone?: string;
+		}>;
+	};
+
+	const calendars = (data.items ?? []).map((c) => ({
+		id: c.id,
+		summary: c.summary,
+		accessRole: c.accessRole,
+		primary: c.primary ?? false,
+		timeZone: c.timeZone,
+	}));
+
+	return { content: JSON.stringify({ calendars }) };
+}
+
+export const calendarListTool = {
+	name: "google_calendar_list",
+	description: "List all calendars (including shared) the user has access to (read-only)",
+	inputSchema: CalendarListSchema,
+	requiresHitl: false as const,
+	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	handler: calendarListHandler,
 };
 
 // ---------------------------------------------------------------------------
