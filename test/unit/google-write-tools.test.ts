@@ -234,7 +234,7 @@ describe("Google Write Tools", () => {
 					},
 					mockEnv,
 				),
-			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+			).rejects.toThrow('Calendar create failed for "primary": 400 Bad Request');
 		});
 
 		it("uses custom calendarId in Calendar API URL", async () => {
@@ -297,6 +297,32 @@ describe("Google Write Tools", () => {
 
 			const calUrl = mockFetch.mock.calls[1]?.[0] as string;
 			expect(calUrl).toContain("calendars/primary/events");
+		});
+
+		it("includes calendarId in error message on failure", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 403,
+				statusText: "Forbidden",
+				json: async () => ({
+					error: { message: "The caller does not have permission" },
+				}),
+			});
+
+			await expect(
+				createCalendarEvent.handler(
+					{
+						calendarId: "colleague@company.com",
+						summary: "Test",
+						startTime: "2026-03-25T10:00:00Z",
+						endTime: "2026-03-25T11:00:00Z",
+					},
+					mockEnv,
+				),
+			).rejects.toThrow(
+				'Calendar create failed for "colleague@company.com": 403 Forbidden — The caller does not have permission',
+			);
 		});
 	});
 

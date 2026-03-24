@@ -19,7 +19,15 @@ export const SendEmailSchema = z.object({
 });
 
 export const CreateCalendarEventSchema = z.object({
-	calendarId: z.string().min(1).max(256).regex(/^[a-zA-Z0-9@._+\-]+$/).default("primary"),
+	calendarId: z
+		.string()
+		.min(1)
+		.max(256)
+		.refine(
+			(v) => v === "primary" || (v.includes("@") && !/[\x00-\x1f]/.test(v)),
+			"Must be 'primary' or a calendar email/ID",
+		)
+		.default("primary"),
 	summary: z.string().min(1, "Summary is required"),
 	startTime: z.string().datetime({ message: "Start time must be ISO 8601" }),
 	endTime: z.string().datetime({ message: "End time must be ISO 8601" }),
@@ -108,7 +116,18 @@ async function createCalendarEventHandler(
 	});
 
 	if (!res.ok) {
-		throw new Error(`Calendar create failed: ${res.status} ${res.statusText}`);
+		let detail = "";
+		try {
+			const body = (await res.json()) as { error?: { message?: string } };
+			if (body.error?.message) {
+				detail = ` — ${body.error.message}`;
+			}
+		} catch {
+			// Response body not JSON; proceed with status-only message
+		}
+		throw new Error(
+			`Calendar create failed for "${input.calendarId}": ${res.status} ${res.statusText}${detail}`,
+		);
 	}
 	const data = await res.json();
 	return { content: JSON.stringify(data) };
