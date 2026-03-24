@@ -11,7 +11,7 @@ const WorkspaceLsSchema = z.object({
 async function workspaceLsHandler(
 	args: unknown,
 	env: Pick<Env, "R2_WORKSPACE">,
-): Promise<{ content: string }> {
+): Promise<{ content: string; isError?: boolean }> {
 	const { path } = WorkspaceLsSchema.parse(args);
 
 	// Reject path traversal
@@ -25,10 +25,25 @@ async function workspaceLsHandler(
 	// Ensure prefix ends with / for directory listing
 	const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
 
-	const listed = await env.R2_WORKSPACE.list({
-		prefix: normalizedPrefix,
-		delimiter: "/",
-	});
+	let listed: R2Objects;
+	try {
+		listed = await env.R2_WORKSPACE.list({
+			prefix: normalizedPrefix,
+			delimiter: "/",
+		});
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		console.error(
+			`[workspace_ls] R2 list failed: prefix="${normalizedPrefix}" error="${message}"`,
+		);
+		return {
+			content: JSON.stringify({
+				error: `Failed to list workspace: ${message}`,
+				path: path || "/",
+			}),
+			isError: true,
+		};
+	}
 
 	// Strip the workspace/ prefix from results for cleaner output
 	const stripPrefix = (key: string) => key.replace(/^workspace\//, "");

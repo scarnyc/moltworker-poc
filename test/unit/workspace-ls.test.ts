@@ -221,6 +221,25 @@ describe("workspace_ls tool", () => {
 		});
 	});
 
+	it("returns structured error when R2 list throws", async () => {
+		const mockR2 = {
+			list: vi.fn().mockRejectedValue(new Error("R2 service unavailable")),
+		};
+
+		const result = await workspaceLsTool.handler(
+			{},
+			{
+				R2_WORKSPACE: mockR2 as unknown as R2Bucket,
+			},
+		);
+		const parsed = JSON.parse(result.content);
+
+		expect(parsed.error).toContain("Failed to list workspace");
+		expect(parsed.error).toContain("R2 service unavailable");
+		expect(parsed.path).toBe("/");
+		expect(result.isError).toBe(true);
+	});
+
 	it("defaults path to empty string when not provided", async () => {
 		const mockR2 = mockR2Bucket([], []);
 

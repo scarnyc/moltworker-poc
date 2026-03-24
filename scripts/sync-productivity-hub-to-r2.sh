@@ -35,7 +35,7 @@ if [[ -d "$HUB_DIR/memory" ]]; then
     file_count=0
     while IFS= read -r -d '' file; do
         rel="${file#$HUB_DIR/}"
-        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" &>/dev/null; then
+        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" --remote &>/dev/null; then
             info "Uploaded workspace/$rel"
             ((file_count++))
         else
@@ -56,7 +56,7 @@ if [[ -d "$HUB_DIR/data" ]]; then
     file_count=0
     while IFS= read -r -d '' file; do
         rel="${file#$HUB_DIR/}"
-        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" &>/dev/null; then
+        if npx wrangler r2 object put "$BUCKET/workspace/$rel" --file="$file" --remote &>/dev/null; then
             info "Uploaded workspace/$rel"
             ((file_count++))
         else
