@@ -43,7 +43,7 @@ For important issues (blockers, items assigned to Chief, status changes), call `
 
 List yesterday's and today's meetings:
 ```json
-{"tool": "list_granola_meetings", "args": {"created_after": "YESTERDAY_ISO", "created_before": "NOW_ISO", "limit": 20}}
+{"tool": "list_granola_meetings", "args": {"created_after": "YESTERDAY_ISO", "created_before": "NOW_ISO", "page_size": 20}}
 ```
 For each meeting with action items or key decisions, get the full transcript:
 ```json

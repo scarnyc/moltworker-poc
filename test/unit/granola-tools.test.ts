@@ -30,13 +30,13 @@ describe("Granola Tools", () => {
 	});
 
 	describe("listGranolaMeetings", () => {
-		it("calls /v0/notes with correct auth header", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+		it("calls /v1/notes with correct auth header", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
 			await listGranolaMeetings({}, mockEnv);
 
 			expect(mockFetch).toHaveBeenCalledWith(
-				expect.stringContaining("api.granola.ai/v0/notes"),
+				expect.stringContaining("public-api.granola.ai/v1/notes"),
 				expect.objectContaining({
 					headers: expect.objectContaining({
 						Authorization: "Bearer grnl-test-key-123",
@@ -45,34 +45,34 @@ describe("Granola Tools", () => {
 			);
 		});
 
-		it("defaults limit to 10", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+		it("defaults page_size to 10", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
 			await listGranolaMeetings({}, mockEnv);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("limit=10");
+			expect(url).toContain("page_size=10");
 		});
 
-		it("passes custom limit", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+		it("passes custom page_size", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
-			await listGranolaMeetings({ limit: 25 }, mockEnv);
+			await listGranolaMeetings({ page_size: 25 }, mockEnv);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("limit=25");
+			expect(url).toContain("page_size=25");
 		});
 
-		it("clamps limit to max 50", async () => {
-			await expect(listGranolaMeetings({ limit: 100 }, mockEnv)).rejects.toThrow();
+		it("clamps page_size to max 30", async () => {
+			await expect(listGranolaMeetings({ page_size: 50 }, mockEnv)).rejects.toThrow();
 		});
 
-		it("rejects limit below 1", async () => {
-			await expect(listGranolaMeetings({ limit: 0 }, mockEnv)).rejects.toThrow();
+		it("rejects page_size below 1", async () => {
+			await expect(listGranolaMeetings({ page_size: 0 }, mockEnv)).rejects.toThrow();
 		});
 
 		it("passes cursor param", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
 			await listGranolaMeetings({ cursor: "abc123" }, mockEnv);
 
@@ -81,7 +81,7 @@ describe("Granola Tools", () => {
 		});
 
 		it("passes created_after and created_before as ISO params", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
 			await listGranolaMeetings(
 				{ created_after: "2026-03-19T00:00:00Z", created_before: "2026-03-20T00:00:00Z" },
@@ -103,18 +103,19 @@ describe("Granola Tools", () => {
 			).rejects.toThrow();
 		});
 
-		it("returns notes and next_cursor in content", async () => {
+		it("returns notes, cursor, and hasMore in content", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
 					notes: [{ id: "n1", title: "Standup" }],
-					next_cursor: "next123",
+					hasMore: true, cursor: "next123",
 				}),
 			);
 
 			const result = await listGranolaMeetings({}, mockEnv);
 			const parsed = JSON.parse(result.content);
 			expect(parsed.notes).toHaveLength(1);
-			expect(parsed.next_cursor).toBe("next123");
+			expect(parsed.cursor).toBe("next123");
+			expect(parsed.hasMore).toBe(true);
 		});
 
 		it("handles 429 rate limiting with descriptive error", async () => {
@@ -138,7 +139,7 @@ describe("Granola Tools", () => {
 	});
 
 	describe("getGranolaMeeting", () => {
-		it("calls /v0/notes/{id} with include=transcript by default", async () => {
+		it("calls /v1/notes/{id} with include=transcript by default", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({ id: "n1", title: "Standup", transcript: "..." }),
 			);
@@ -146,7 +147,7 @@ describe("Granola Tools", () => {
 			await getGranolaMeeting({ id: "n1" }, mockEnv);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("/v0/notes/n1");
+			expect(url).toContain("/v1/notes/n1");
 			expect(url).toContain("include=transcript");
 		});
 
@@ -156,7 +157,7 @@ describe("Granola Tools", () => {
 			await getGranolaMeeting({ id: "n1", include_transcript: false }, mockEnv);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("/v0/notes/n1");
+			expect(url).toContain("/v1/notes/n1");
 			expect(url).not.toContain("include=transcript");
 		});
 
@@ -234,7 +235,7 @@ describe("Granola Tools", () => {
 						{ id: "n1", title: "Sprint Planning" },
 						{ id: "n2", title: "Standup" },
 					],
-					next_cursor: null,
+					hasMore: false, cursor: null,
 				}),
 			);
 
@@ -248,7 +249,7 @@ describe("Granola Tools", () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
 					notes: [{ id: "n1", title: "SPRINT Planning" }],
-					next_cursor: null,
+					hasMore: false, cursor: null,
 				}),
 			);
 
@@ -261,7 +262,7 @@ describe("Granola Tools", () => {
 			mockFetch.mockResolvedValueOnce(
 				okResponse({
 					notes: [{ id: "n1", title: "Meeting" }],
-					next_cursor: null,
+					hasMore: false, cursor: null,
 				}),
 			);
 
@@ -272,13 +273,13 @@ describe("Granola Tools", () => {
 
 		it("paginates up to 3 pages", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n1", title: "Other" }], next_cursor: "cursor1" }),
+				okResponse({ notes: [{ id: "n1", title: "Other" }], hasMore: true, cursor: "cursor1" }),
 			);
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n2", title: "Other" }], next_cursor: "cursor2" }),
+				okResponse({ notes: [{ id: "n2", title: "Other" }], hasMore: true, cursor: "cursor2" }),
 			);
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n3", title: "Target Meeting" }], next_cursor: "cursor3" }),
+				okResponse({ notes: [{ id: "n3", title: "Target Meeting" }], hasMore: true, cursor: "cursor3" }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Target" }, mockEnv);
@@ -294,7 +295,7 @@ describe("Granola Tools", () => {
 				mockFetch.mockResolvedValueOnce(
 					okResponse({
 						notes: [{ id: `n${i}`, title: "Other" }],
-						next_cursor: `cursor${i + 1}`,
+						hasMore: true, cursor: `cursor${i + 1}`,
 					}),
 				);
 			}
@@ -310,9 +311,9 @@ describe("Granola Tools", () => {
 				id: `n${i}`,
 				title: `Sprint ${i}`,
 			}));
-			mockFetch.mockResolvedValueOnce(okResponse({ notes, next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes, hasMore: false, cursor: null }));
 
-			const result = await queryGranolaMeetings({ query: "Sprint", limit: 5 }, mockEnv);
+			const result = await queryGranolaMeetings({ query: "Sprint", page_size: 5 }, mockEnv);
 			const parsed = JSON.parse(result.content);
 			expect(parsed.matches).toHaveLength(5);
 		});
@@ -322,20 +323,20 @@ describe("Granola Tools", () => {
 				id: `n${i}`,
 				title: `Sprint ${i}`,
 			}));
-			mockFetch.mockResolvedValueOnce(okResponse({ notes, next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes, hasMore: false, cursor: null }));
 
 			const result = await queryGranolaMeetings({ query: "Sprint" }, mockEnv);
 			const parsed = JSON.parse(result.content);
 			expect(parsed.matches).toHaveLength(10);
 		});
 
-		it("clamps limit to max 30", async () => {
-			await expect(queryGranolaMeetings({ query: "test", limit: 50 }, mockEnv)).rejects.toThrow();
+		it("clamps page_size to max 30", async () => {
+			await expect(queryGranolaMeetings({ query: "test", page_size: 50 }, mockEnv)).rejects.toThrow();
 		});
 
 		it("includes metadata in response", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: null }),
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], hasMore: false, cursor: null }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Sprint" }, mockEnv);
@@ -346,7 +347,7 @@ describe("Granola Tools", () => {
 		});
 
 		it("passes date filters to API", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 
 			await queryGranolaMeetings(
 				{
@@ -370,7 +371,7 @@ describe("Granola Tools", () => {
 
 		it("fails entire operation on 429 mid-pagination (no partial results)", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n1", title: "Sprint 1" }], next_cursor: "cursor1" }),
+				okResponse({ notes: [{ id: "n1", title: "Sprint 1" }], hasMore: true, cursor: "cursor1" }),
 			);
 			mockFetch.mockResolvedValueOnce(errorResponse(429, "Too Many Requests"));
 
@@ -379,9 +380,9 @@ describe("Granola Tools", () => {
 			);
 		});
 
-		it("stops early when next_cursor is null", async () => {
+		it("stops early when hasMore is false", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: null }),
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], hasMore: false, cursor: null }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Sprint" }, mockEnv);
@@ -403,36 +404,36 @@ describe("Granola Tools", () => {
 
 	describe("input validation flexibility", () => {
 		it("accepts date with timezone offset", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00-04:00" }, mockEnv);
 			expect(mockFetch).toHaveBeenCalledTimes(1);
 		});
 
 		it("accepts date with explicit UTC offset", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00+00:00" }, mockEnv);
 			expect(mockFetch).toHaveBeenCalledTimes(1);
 		});
 
 		it("normalizes timezone offset dates to UTC Z in API URL", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00-04:00" }, mockEnv);
 			const url = mockFetch.mock.calls[0]?.[0] as string;
 			// -04:00 should be normalized to UTC (04:00:00Z)
 			expect(url).toContain("created_after=2026-03-24T04%3A00%3A00.000Z");
 		});
 
-		it("coerces string limit to number", async () => {
-			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+		it("coerces string page_size to number", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], hasMore: false, cursor: null }));
 			// Pass "10" as string — should coerce to 10
-			await listGranolaMeetings({ limit: "10" as unknown as number }, mockEnv);
+			await listGranolaMeetings({ page_size: "10" as unknown as number }, mockEnv);
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("limit=10");
+			expect(url).toContain("page_size=10");
 		});
 
-		it("rejects non-numeric string limit", async () => {
+		it("rejects non-numeric string page_size", async () => {
 			await expect(
-				listGranolaMeetings({ limit: "abc" as unknown as number }, mockEnv),
+				listGranolaMeetings({ page_size: "abc" as unknown as number }, mockEnv),
 			).rejects.toThrow();
 		});
 
@@ -539,7 +540,7 @@ describe("Granola Tools", () => {
 
 		it("handles HTML response mid-pagination in query", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: "c1" }),
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], hasMore: true, cursor: "c1" }),
 			);
 			mockFetch.mockResolvedValueOnce(htmlResponse("<html>Error</html>"));
 

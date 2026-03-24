@@ -2,16 +2,16 @@ import { z } from "zod";
 import { validateEgressUrl } from "../security/network-policy";
 import type { Env } from "../types";
 
-const GRANOLA_BASE_URL = "https://api.granola.ai/v0";
+const GRANOLA_BASE_URL = "https://public-api.granola.ai/v1";
 const MAX_QUERY_PAGES = 3;
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 30;
 
 function toUtcIso(input: string): string {
 	return new Date(input).toISOString();
 }
 
 export const ListGranolaMeetingsSchema = z.object({
-	limit: z.coerce.number().int().min(1).max(50).default(10).optional(),
+	page_size: z.coerce.number().int().min(1).max(30).default(10).optional(),
 	cursor: z.string().optional(),
 	created_after: z.string().datetime({ offset: true }).optional(),
 	created_before: z.string().datetime({ offset: true }).optional(),
@@ -29,7 +29,7 @@ export const QueryGranolaMeetingsSchema = z.object({
 	query: z.string().min(2, "Query must be at least 2 characters"),
 	created_after: z.string().datetime({ offset: true }).optional(),
 	created_before: z.string().datetime({ offset: true }).optional(),
-	limit: z.coerce.number().int().min(1).max(30).default(10).optional(),
+	page_size: z.coerce.number().int().min(1).max(30).default(10).optional(),
 });
 
 function granolaHeaders(env: Pick<Env, "GRANOLA_API_KEY">): Record<string, string> {
@@ -75,7 +75,7 @@ export async function listGranolaMeetings(
 ): Promise<{ content: string }> {
 	const input = ListGranolaMeetingsSchema.parse(args);
 	const params = new URLSearchParams();
-	params.set("limit", String(input.limit ?? 10));
+	params.set("page_size", String(input.page_size ?? 10));
 	if (input.cursor) params.set("cursor", input.cursor);
 	if (input.created_after) params.set("created_after", toUtcIso(input.created_after));
 	if (input.created_before) params.set("created_before", toUtcIso(input.created_before));
@@ -116,7 +116,7 @@ export async function queryGranolaMeetings(
 	env: Pick<Env, "GRANOLA_API_KEY">,
 ): Promise<{ content: string }> {
 	const input = QueryGranolaMeetingsSchema.parse(args);
-	const maxMatches = input.limit ?? 10;
+	const maxMatches = input.page_size ?? 10;
 	const queryLower = input.query.toLowerCase();
 
 	const matches: unknown[] = [];
@@ -126,7 +126,7 @@ export async function queryGranolaMeetings(
 
 	for (let page = 0; page < MAX_QUERY_PAGES; page++) {
 		const params = new URLSearchParams();
-		params.set("limit", String(PAGE_SIZE));
+		params.set("page_size", String(PAGE_SIZE));
 		if (cursor) params.set("cursor", cursor);
 		if (input.created_after) params.set("created_after", toUtcIso(input.created_after));
 		if (input.created_before) params.set("created_before", toUtcIso(input.created_before));
@@ -141,7 +141,8 @@ export async function queryGranolaMeetings(
 
 		const data = (await safeJsonParse(res, `queryGranolaMeetings page ${page + 1}`)) as {
 			notes: Array<{ title?: string }>;
-			next_cursor: string | null;
+			hasMore: boolean;
+			cursor: string | null;
 		};
 		if (!Array.isArray(data.notes)) {
 			const keys =
@@ -164,8 +165,8 @@ export async function queryGranolaMeetings(
 		}
 
 		if (matches.length >= maxMatches) break;
-		if (!data.next_cursor) break;
-		cursor = data.next_cursor;
+		if (!data.hasMore || !data.cursor) break;
+		cursor = data.cursor;
 	}
 
 	return {

@@ -7,6 +7,7 @@ export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
 		"atlassian.net",
 		"googleapis.com",
 		"api.granola.ai",
+		"public-api.granola.ai",
 		"api.search.brave.com",
 		"api.telegram.org",
 		"gateway.ai.cloudflare.com",

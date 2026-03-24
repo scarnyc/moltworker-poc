@@ -864,7 +864,7 @@ function extractTargetDomain(
 		toolName.startsWith("get_granola") ||
 		toolName.startsWith("query_granola")
 	) {
-		return "api.granola.ai";
+		return "public-api.granola.ai";
 	}
 	if (toolName === "brave_search") {
 		return "api.search.brave.com";

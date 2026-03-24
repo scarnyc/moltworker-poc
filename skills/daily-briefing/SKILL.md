@@ -68,7 +68,7 @@ Check assigned items updated recently:
 
 List today's meetings:
 ```json
-{"tool": "list_granola_meetings", "args": {"created_after": "TODAY_START_ISO", "created_before": "NOW_ISO", "limit": 10}}
+{"tool": "list_granola_meetings", "args": {"created_after": "TODAY_START_ISO", "created_before": "NOW_ISO", "page_size": 10}}
 ```
 For each meeting, get the full transcript to extract action items:
 ```json
