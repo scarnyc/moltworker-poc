@@ -26,17 +26,18 @@
 - [x] Allow: ["group:fs"] / fs.workspaceOnly 
 - [x] Remove the "On it Chief" container msg - just talk to openclaw
 - [x] Fix directory workspace listing tool
-- [x] Typing or thinking indicator
-- [ ] Telegram HITL confirmation flow works on all reqeuests 
-- [ ] Briefing returns in markdown - strip out all formatting
+- [x] Typing or thinking indicator 
+- [x] Briefing returns in markdown - strip out all formatting
+- [ ] Telegram HITL confirmation flow works on all requests
 - [ ] Fix JIRA issue - Jira search tool is failing with a server-side 500
 - [ ] Granola is erroring out
 - [ ] Shared calendar issue
 - [ ] Ensure the scheduled briefing cron job works
-- [ ] Reduce command channel attack vectors (ie. email is not 
+- [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
 - [ ] Check if the shared memory store is actually working
 - [ ] Verify obsidian notes script is being loaded 
 - [ ] Perform a memory purge once it's all set
+- [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
