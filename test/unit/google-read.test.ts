@@ -128,6 +128,13 @@ describe("Zod schemas", () => {
 			expect(result.calendarId).toBe("shared@group.calendar.google.com");
 		});
 
+		it("accepts Google group calendar IDs with # character", () => {
+			const result = CalendarEventsSchema.parse({
+				calendarId: "en.usa#holiday@group.v.calendar.google.com",
+			});
+			expect(result.calendarId).toBe("en.usa#holiday@group.v.calendar.google.com");
+		});
+
 		it("rejects empty calendarId", () => {
 			expect(() => CalendarEventsSchema.parse({ calendarId: "" })).toThrow();
 		});
@@ -135,6 +142,12 @@ describe("Zod schemas", () => {
 		it("rejects calendarId with control characters", () => {
 			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\nid" })).toThrow();
 			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\x00id" })).toThrow();
+		});
+
+		it("rejects calendarId with control characters even if @ present", () => {
+			expect(() =>
+				CalendarEventsSchema.parse({ calendarId: "cal\n@id" }),
+			).toThrow();
 		});
 
 		it("rejects maxResults above 50", () => {
@@ -608,6 +621,38 @@ describe("calendarEventsTool.handler", () => {
 		const calUrl = mockFetch.mock.calls[1]?.[0] as string;
 		expect(calUrl).toContain("calendars/user%40example.com/events");
 		expect(calUrl).not.toContain("calendars/user@example.com/events");
+	});
+
+	it("encodes + sign in calendarId correctly", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarEventsTool.handler(
+			{ calendarId: "team+eng@company.com" },
+			mockEnv,
+		);
+
+		const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+		expect(calUrl).toContain("calendars/team%2Beng%40company.com/events");
+	});
+
+	it("includes Google API error detail in thrown error", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: false,
+			status: 403,
+			statusText: "Forbidden",
+			json: async () => ({
+				error: { message: "The caller does not have permission" },
+			}),
+		});
+
+		await expect(calendarEventsTool.handler({}, mockEnv)).rejects.toThrow(
+			"Google API error: 403 Forbidden — The caller does not have permission",
+		);
 	});
 });
 
