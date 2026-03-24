@@ -222,32 +222,32 @@ for skill_file in "${SKILL_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 8. Upload persona files to R2 workspace
+# 8. Upload workspace files to R2
 # ---------------------------------------------------------------------------
-heading "Uploading persona files to R2 workspace"
+heading "Uploading workspace files to R2"
 
-PERSONA_FILES=(
-    "persona/SOUL.md"
-    "persona/AGENTS.md"
-    "persona/USER.md"
-    "persona/TOOLS.md"
-    "persona/IDENTITY.md"
-    "persona/HEARTBEAT.md"
-    "persona/BOOTSTRAP.md"
+WORKSPACE_FILES=(
+    "workspace/SOUL.md"
+    "workspace/AGENTS.md"
+    "workspace/USER.md"
+    "workspace/TOOLS.md"
+    "workspace/IDENTITY.md"
+    "workspace/HEARTBEAT.md"
+    "workspace/BOOTSTRAP.md"
 )
 
-for persona_file in "${PERSONA_FILES[@]}"; do
-    filename=$(basename "$persona_file")
+for workspace_file in "${WORKSPACE_FILES[@]}"; do
+    filename=$(basename "$workspace_file")
     r2_key="moltworker-workspace/workspace/${filename}"
-    if [[ -f "$persona_file" ]]; then
-        if wrangler r2 object put "$r2_key" --file "$persona_file" --remote &>/dev/null; then
+    if [[ -f "$workspace_file" ]]; then
+        if wrangler r2 object put "$r2_key" --file "$workspace_file" --remote &>/dev/null; then
             info "Uploaded workspace/${filename}"
         else
             err "Failed to upload workspace/${filename}"
             exit 1
         fi
     else
-        err "File not found: $persona_file"
+        err "File not found: $workspace_file"
         exit 1
     fi
 done

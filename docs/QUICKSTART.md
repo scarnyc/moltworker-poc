@@ -75,17 +75,17 @@ WORKER_URL        = "https://moltworker.<subdomain>.workers.dev"
 ENVIRONMENT       = "production"
 ```
 
-## 6. Upload Persona Files
+## 6. Upload Workspace Files
 
-Persona files define the agent's identity and behavior:
+Workspace files define the agent's identity and behavior:
 
 ```bash
 # Already done by setup-cloudflare.sh, but for manual upload:
-npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file persona/SOUL.md
-npx wrangler r2 object put moltworker-workspace/workspace/USER.md --file persona/USER.md
-npx wrangler r2 object put moltworker-workspace/workspace/AGENTS.md --file persona/AGENTS.md
-npx wrangler r2 object put moltworker-workspace/workspace/TOOLS.md --file persona/TOOLS.md
-npx wrangler r2 object put moltworker-workspace/workspace/IDENTITY.md --file persona/IDENTITY.md
+npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file workspace/SOUL.md
+npx wrangler r2 object put moltworker-workspace/workspace/USER.md --file workspace/USER.md
+npx wrangler r2 object put moltworker-workspace/workspace/AGENTS.md --file workspace/AGENTS.md
+npx wrangler r2 object put moltworker-workspace/workspace/TOOLS.md --file workspace/TOOLS.md
+npx wrangler r2 object put moltworker-workspace/workspace/IDENTITY.md --file workspace/IDENTITY.md
 ```
 
 ## 7. Deploy
@@ -166,7 +166,7 @@ See [docs/state-machine-v0.md](state-machine-v0.md) for the full request pipelin
 
 ### Persona Customization
 
-The agent's identity lives in `persona/`:
+The agent's identity lives in `workspace/`:
 
 | File | Purpose |
 |------|---------|
@@ -179,7 +179,7 @@ The agent's identity lives in `persona/`:
 
 After editing, upload to R2:
 ```bash
-npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file persona/SOUL.md --remote
+npx wrangler r2 object put moltworker-workspace/workspace/SOUL.md --file workspace/SOUL.md --remote
 # Repeat for each file, or run scripts/setup-cloudflare.sh
 ```
 
@@ -202,7 +202,7 @@ Write tools (`send_email`, `create_calendar_event`, etc.) require Telegram appro
 
 ### Heartbeat / Daily Briefings
 
-The heartbeat runs every 30 minutes with an isolated session (low token cost). Edit `persona/HEARTBEAT.md` to customize what gets checked:
+The heartbeat runs every 30 minutes with an isolated session (low token cost). Edit `workspace/HEARTBEAT.md` to customize what gets checked:
 
 ```markdown
 ## Morning (before 9 AM ET)
@@ -218,6 +218,6 @@ The heartbeat runs every 30 minutes with an isolated session (low token cost). E
 | Container not starting | Check Docker is running, `npx wrangler deploy` rebuilds image |
 | MCP timeout | Worker has 15s poll window; if Telegram is slow, agent falls back to `check_confirmation` |
 | Confirmation expired | 5-minute TTL. Tap faster or increase TTL in `confirmation-gate.ts` |
-| Missing persona files | Run `npx wrangler r2 object put moltworker-workspace/workspace/<file> --file persona/<file> --remote` |
+| Missing workspace files | Run `npx wrangler r2 object put moltworker-workspace/workspace/<file> --file workspace/<file> --remote` |
 | Vectorize not working | Verify index exists: `npx wrangler vectorize list` |
 | Memory API 401 | Set `ADMIN_API_KEY`: `wrangler secret put ADMIN_API_KEY` |

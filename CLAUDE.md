@@ -92,7 +92,7 @@ GitHub: scarnyc/moltworker-poc
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1054 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1207 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -134,7 +134,7 @@ The Worker remains the security boundary — all real credentials live there.
 | Executor (trusted, Docker) | Worker (Hono) — security boundary | MCP server, LLM proxy, credential injection, audit |
 | Agent (untrusted, Docker `internal: true`) | Container (OpenClaw, `enableInternet: true`) | Calls Worker MCP + LLM proxy; no real API keys |
 | `/proxy/llm/*` LLM proxy | Worker LLM proxy (`/api/sandbox/llm`) | Injects real OPENAI_API_KEY, routes to AI Gateway |
-| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 30 tools with Zod validation, credential injection |
+| `/proxy/egress` egress proxy | Worker MCP server (`/api/mcp`) | 32 tools with Zod validation, credential injection |
 | SQLite audit log + Merkle chain | D1 audit_log with SHA-256 hash chain | Append-only audit persistence |
 | Encrypted vault (AES-256-GCM) | Workers Secrets | Credential storage, injected at Worker tool time |
 | Docker network isolation | Container `enableInternet: true` + `OPENAI_API_KEY: "placeholder"` | Container has internet but no real credentials — OPENAI_API_KEY is 'placeholder' |
@@ -267,6 +267,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Domain-scoped credential binding (credential X only valid for domain Y)
 - SSRF protection on all outbound requests
 - All `fetch()` in tool files must call `validateEgressDestination(new URL(url))` first (Invariant #8, defense-in-depth)
+- Credential patterns in `container/local-tools.js` are inlined (no import possible — separate Node.js runtime). Marked `KEEP IN SYNC` with `src/security/credential-patterns.ts`. Update both when adding patterns.
+- `container_shell` is a local MCP tool outside the Worker policy engine — governed by `container/local-tools.js` allowlist, not `src/security/tool-policy.ts`
 - All IDs used in URL path segments need `.regex(/^[a-zA-Z0-9_-]+$/)` in Zod schema (prevents path traversal)
 - Date/time inputs: use `.regex(ISO_DATETIME_REGEX)` or `.datetime()`, never bare `z.string()`
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
@@ -287,6 +289,8 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Root-level `openclaw.json` is the desired reference config; `container/config/.openclaw/openclaw.json` is the deployed config. Both are now fully in sync for the `tools` section (`allow`, `fs.workspaceOnly`, `mcp.servers`). Keep them in sync when adding new config keys.
 - Docker COPY layer caching: `docker builder prune -f` does NOT invalidate COPY layers whose source files changed. Docker's content-addressable storage hashes layers independently. To force COPY rebuild, change a RUN instruction BEFORE the COPY (e.g., `RUN echo "bust-TIMESTAMP" > /dev/null`). Without this, `wrangler deploy` shows "Image already exists remotely, skipping push" even after file changes.
 - Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
+- Local MCP server: `container/local-tools.js` runs as second MCP server (`mcp.servers.local` in openclaw.json). Uses `execFile` with stripped env (PATH only) for container_shell tool. Audit POSTs to Worker `/api/sandbox/audit`.
+- Workspace files synced to R2: after editing `workspace/*.md`, upload to R2 via `npx wrangler r2 object put "moltworker-workspace/workspace/<FILENAME>" --file workspace/<FILENAME> --remote`
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
