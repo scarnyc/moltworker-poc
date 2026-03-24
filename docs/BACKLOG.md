@@ -21,27 +21,32 @@
 - [x] Vectorize index not initialized (semantic memory is dead code)
 - [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
 - [x] Enhance container ack: "🏛️ On it, Chief."
-- [ ] MCP tool integration for OpenClaw container — OpenClaw has NO native MCP client. Config keys (`mcpServers`, `mcp.servers`, `commands.mcp`, `allow`, `fs.workspaceOnly`, `consoleLevel: "off"`) all crash OpenClaw. Need to investigate: mcporter bridge, OpenClaw source for valid schema. stdio bridge ready at `container/mcp-bridge.js`.
-- [ ] Allow: ["group:fs"] / fs.workspaceOnly (deferred to config reconciliation)
-- [ ] Improve logging: What we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else.
-- [ ] Telegram confirmation flow is receive-only (no HITL)
+- [x] Investigate the LLM proxy / Responses API issue in a new session
+- [x] Improve logging: What we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
+- [x] Allow: ["group:fs"] / fs.workspaceOnly
+- [ ] Ensure the scheduled briefing cron job works
+- [ ] Audit current set of security settings and make sure that they're working as expected
+- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.)
+- [ ] Telegram confirmation flow works on all requests
+- [ ] Ask CC how we can enable a mock server for testing
+- [ ] Remove the "On it Chief" container msg - just talk to openclaw
 
 ## v.3
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc.
 - [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
 - [ ] Reduce command channel attack vectors (ie. email is not a command channel only gateway command channels)
-- [ ] Implement guardrails
 - [ ] Create state machine diagram
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.4 (Deploy)
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Research and apply intelligent reasoning optimization across all model providers
-- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes                                                - [ ] Create guide to make it more intuitive and user friendly            
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes
+- [ ] Create guide to make it more intuitive and user friendly            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
-## v.5
+## v.5 (Deploy)
 - [ ] SSH into claude code via android app (set up remote access)
 - [ ] Write-action HITL via ag-ui — replace TUI confirmation with rich ag-ui frontend
 - [ ] In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ | OpenClaw has native OTel export via the diagnostics-otel plugin — this maps directly to CF's AI Gateway OTel integration (v.5 backlog item). For v.2, JSONL file logging with redaction covers observability. The gateway lock uses OS-level TCP binding (no stale lock files) — perfect for CF containers where one container = one instance.

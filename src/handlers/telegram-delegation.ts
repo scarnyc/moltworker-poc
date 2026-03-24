@@ -5,10 +5,9 @@
  * Flow:
  *   1. Audit-log the delegation request
  *   2. Write prompt + metadata to R2
- *   3. Send acknowledgment to Telegram immediately
- *   4. Refresh Google OAuth token (graceful fallback if missing/failed)
- *   5. Spawn OpenClaw container via createOpenClawContainer()
- *   6. Return — container calls /api/sandbox/delegation-callback when done
+ *   3. Refresh Google OAuth token (graceful fallback if missing/failed)
+ *   4. Spawn OpenClaw container via createOpenClawContainer()
+ *   5. Return — container calls /api/sandbox/delegation-callback when done
  *
  * Runs inside waitUntil() from the webhook handler. With the callback pattern,
  * total runtime is bounded to container spawn time (~10s), well within the
@@ -72,13 +71,11 @@ export type DelegationEnv = Pick<
 export interface DelegationDeps {
 	createContainer: typeof createOpenClawContainer;
 	refreshToken: typeof refreshReadOnlyToken;
-	sendAck: typeof sendTelegramAck;
 }
 
 const defaultDeps: DelegationDeps = {
 	createContainer: createOpenClawContainer,
 	refreshToken: refreshReadOnlyToken,
-	sendAck: sendTelegramAck,
 };
 
 /**
@@ -121,8 +118,10 @@ export async function handleTelegramDelegation(
 					text: "Service temporarily unavailable. Please try again later.",
 				}),
 			});
-		} catch {
-			/* best-effort notification */
+		} catch (notifyErr) {
+			console.error(
+				`[telegram-delegation] best-effort audit-failure notification failed: ${notifyErr instanceof Error ? notifyErr.message : String(notifyErr)}`,
+			);
 		}
 		return;
 	}
@@ -170,10 +169,7 @@ export async function handleTelegramDelegation(
 			}),
 		);
 
-		// 3. Send immediate acknowledgment to Telegram
-		await deps.sendAck(env, request.chatId, request.messageId);
-
-		// 4. Refresh Google read-only token (graceful fallback if credentials missing)
+		// 3. Refresh Google read-only token (graceful fallback if credentials missing)
 		let googleReadOnlyToken = "";
 		if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN_READONLY) {
 			try {
@@ -202,7 +198,7 @@ export async function handleTelegramDelegation(
 			}
 		}
 
-		// 5. Spawn OpenClaw container via createOpenClawContainer()
+		// 4. Spawn OpenClaw container via createOpenClawContainer()
 		const containerEnv: OpenClawContainerEnv = {
 			CONTAINERS: env.CONTAINERS,
 			R2_SKILLS: env.R2_SKILLS,
@@ -219,7 +215,7 @@ export async function handleTelegramDelegation(
 			googleReadOnlyToken,
 		});
 
-		// 6. Container spawned — it will call /api/sandbox/delegation-callback when done
+		// 5. Container spawned — it will call /api/sandbox/delegation-callback when done
 		try {
 			await auditLogger.log({
 				request_id: requestId,
@@ -309,32 +305,3 @@ function resolveSessionId(request: DelegationRequest): string {
 	return `tg-${request.chatId}-${request.messageId}`;
 }
 
-/**
- * Sends an immediate acknowledgment so the user knows the request was received.
- * Throws on configuration errors (401/400) since they indicate a broken setup
- * that will affect all subsequent Telegram sends. Swallows transient errors (5xx)
- * since the ack is non-critical to the main flow.
- */
-export async function sendTelegramAck(
-	env: Pick<DelegationEnv, "TELEGRAM_BOT_TOKEN">,
-	chatId: string,
-	replyToMessageId: number,
-): Promise<void> {
-	const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-	const res = await fetch(url, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			chat_id: chatId,
-			text: "🏛️ On it, Chief.",
-			reply_to_message_id: replyToMessageId,
-		}),
-	});
-	if (!res.ok) {
-		const body = await res.text().catch(() => "");
-		if (res.status === 401 || res.status === 400) {
-			throw new Error(`Telegram ack failed with ${res.status} (configuration error): ${body}`);
-		}
-		console.error(`[telegram-delegation] sendAck failed: ${res.status} — ${body}`);
-	}
-}
