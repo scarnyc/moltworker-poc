@@ -223,6 +223,7 @@ describe("workspace_ls tool", () => {
 	});
 
 	it("returns structured error when R2 list throws", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const mockR2 = {
 			list: vi.fn().mockRejectedValue(new Error("R2 service unavailable")),
 		};
@@ -239,9 +240,15 @@ describe("workspace_ls tool", () => {
 		expect(parsed.error).toBe("Failed to list workspace: storage service error");
 		expect(parsed.path).toBe("/");
 		expect(result.isError).toBe(true);
+		// Verify diagnostic logging occurs (the whole point of this error handling)
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("[workspace_ls] R2 list failed"),
+		);
+		consoleSpy.mockRestore();
 	});
 
 	it("handles non-Error R2 rejection (e.g., string thrown)", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const mockR2 = {
 			list: vi.fn().mockRejectedValue("connection reset"),
 		};
@@ -257,9 +264,14 @@ describe("workspace_ls tool", () => {
 		expect(parsed.error).toBe("Failed to list workspace: storage service error");
 		expect(parsed.path).toBe("docs/");
 		expect(result.isError).toBe(true);
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("connection reset"),
+		);
+		consoleSpy.mockRestore();
 	});
 
 	it("returns error when R2_WORKSPACE binding is missing", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const result = await workspaceLsTool.handler(
 			{},
 			{
@@ -271,6 +283,10 @@ describe("workspace_ls tool", () => {
 		expect(parsed.error).toBe("Workspace storage is not configured");
 		expect(parsed.path).toBe("/");
 		expect(result.isError).toBe(true);
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("R2_WORKSPACE binding is not configured"),
+		);
+		consoleSpy.mockRestore();
 	});
 
 	it("defaults path to empty string when not provided", async () => {
