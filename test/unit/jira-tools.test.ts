@@ -19,7 +19,7 @@ describe("Jira Tools", () => {
 		it("calls Jira search API with correct auth", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ issues: [{ key: "PROJ-1", fields: { summary: "Test" } }] }),
+				text: async () => JSON.stringify({ issues: [{ key: "PROJ-1", fields: { summary: "Test" } }] }),
 			});
 
 			const result = await searchJira({ jql: "project = PROJ" }, mockEnv);
@@ -44,7 +44,7 @@ describe("Jira Tools", () => {
 		it("encodes JQL in query param", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ issues: [] }),
+				text: async () => JSON.stringify({ issues: [] }),
 			});
 
 			await searchJira({ jql: "project = PROJ ORDER BY created DESC" }, mockEnv);
@@ -109,7 +109,7 @@ describe("Jira Tools", () => {
 		it("fetches single issue by key", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ key: "PROJ-1", fields: { summary: "Test" } }),
+				text: async () => JSON.stringify({ key: "PROJ-1", fields: { summary: "Test" } }),
 			});
 
 			const result = await getJiraIssue({ key: "PROJ-1" }, mockEnv);
@@ -153,7 +153,7 @@ describe("Jira Tools", () => {
 		it("calls correct URL with issue key", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ key: "ABC-42", fields: {} }),
+				text: async () => JSON.stringify({ key: "ABC-42", fields: {} }),
 			});
 
 			await getJiraIssue({ key: "ABC-42" }, mockEnv);
@@ -184,7 +184,7 @@ describe("Jira Tools", () => {
 		it("accepts valid company.atlassian.net domain", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ issues: [] }),
+				text: async () => JSON.stringify({ issues: [] }),
 			});
 			const validEnv = { ...mockEnv, ATLASSIAN_DOMAIN: "company.atlassian.net" };
 			// Should not throw — valid domain
@@ -200,7 +200,7 @@ describe("Jira Tools", () => {
 		it("creates issue with correct payload", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ key: "PROJ-2", self: "https://..." }),
+				text: async () => JSON.stringify({ key: "PROJ-2", self: "https://..." }),
 			});
 
 			const result = await createJiraIssue.handler(
@@ -225,7 +225,7 @@ describe("Jira Tools", () => {
 		it("sends correct JSON body with project and summary", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				json: async () => ({ key: "PROJ-3", self: "https://..." }),
+				text: async () => JSON.stringify({ key: "PROJ-3", self: "https://..." }),
 			});
 
 			await createJiraIssue.handler(
