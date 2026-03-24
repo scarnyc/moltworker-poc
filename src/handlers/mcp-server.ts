@@ -733,11 +733,40 @@ async function handleToolCall(
 	let filteredResult: unknown;
 	try {
 		filteredResult = JSON.parse(finalOutput);
-	} catch {
+	} catch (parseErr) {
 		console.warn(
-			`[${requestId}] tool_result_json_broken: tool="${toolName}" — credential/PII filter likely broke JSON structure, wrapping as raw content`,
+			`[${requestId}] tool_result_json_broken: tool="${toolName}" error="${parseErr instanceof Error ? parseErr.message : parseErr}" — wrapping as raw content`,
 		);
 		filteredResult = { content: finalOutput, isError: false };
+	}
+
+	// Transform content to MCP-compliant array format (MCP spec requires Array<ContentBlock>)
+	// After credential/PII filtering and re-parsing, tool results have { content: string } shape.
+	if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult &&
+		typeof (filteredResult as { content: unknown }).content === "string"
+	) {
+		const r = filteredResult as { content: string; isError?: boolean };
+		filteredResult = {
+			content: [{ type: "text" as const, text: r.content }],
+			isError: r.isError ?? false,
+		};
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult
+	) {
+		// content exists but is not a string — unexpected state after filter pipeline.
+		const rawContent = (filteredResult as { content: unknown }).content;
+		console.error(
+			`[${requestId}] mcp_content_transform_unexpected: tool="${toolName}" content type="${typeof rawContent}" — forcing string coercion`,
+		);
+		filteredResult = {
+			content: [{ type: "text" as const, text: String(rawContent) }],
+			isError: (filteredResult as { isError?: boolean }).isError ?? false,
+		};
 	}
 
 	return c.json({
