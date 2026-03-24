@@ -49,11 +49,34 @@ function granolaHeaders(env: Pick<Env, "GRANOLA_API_KEY">): Record<string, strin
 	};
 }
 
-function handleGranolaError(res: Response): never {
+async function handleGranolaError(
+	res: Response,
+	env: Pick<Env, "GRANOLA_API_KEY">,
+): Promise<never> {
 	if (res.status === 429) {
 		throw new Error("Granola rate limit exceeded — retry after a brief delay");
 	}
-	throw new Error(`Granola API error: ${res.status} ${res.statusText}`);
+	let body = "";
+	try {
+		body = await res.text();
+	} catch {
+		// Response body unreadable — proceed without it
+	}
+	// Defense-in-depth: redact known credential from body (MCP handler also filters via filterCredentials)
+	if (body && env.GRANOLA_API_KEY) {
+		body = body.replaceAll(env.GRANOLA_API_KEY, "[REDACTED]");
+	}
+	const base = `Granola API error: ${res.status} ${res.statusText}`;
+	throw new Error(body ? `${base} — ${body.slice(0, 200)}` : base);
+}
+
+async function safeJsonParse(res: Response, context: string): Promise<unknown> {
+	const text = await res.text();
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new Error(`${context}: expected JSON but got: ${text.slice(0, 200)}`);
+	}
 }
 
 export async function listGranolaMeetings(
@@ -72,9 +95,9 @@ export async function listGranolaMeetings(
 	validateEgressUrl(url);
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
-		handleGranolaError(res);
+		await handleGranolaError(res, env);
 	}
-	const data = await res.json();
+	const data = await safeJsonParse(res, "listGranolaMeetings");
 	return { content: JSON.stringify(data) };
 }
 
@@ -92,9 +115,9 @@ export async function getGranolaMeeting(
 	validateEgressUrl(url);
 	const res = await fetch(url, { headers: granolaHeaders(env) });
 	if (!res.ok) {
-		handleGranolaError(res);
+		await handleGranolaError(res, env);
 	}
-	const data = await res.json();
+	const data = await safeJsonParse(res, "getGranolaMeeting");
 	return { content: JSON.stringify(data) };
 }
 
@@ -123,13 +146,20 @@ export async function queryGranolaMeetings(
 		validateEgressUrl(url);
 		const res = await fetch(url, { headers: granolaHeaders(env) });
 		if (!res.ok) {
-			handleGranolaError(res);
+			await handleGranolaError(res, env);
 		}
 
-		const data = (await res.json()) as {
+		const data = (await safeJsonParse(res, `queryGranolaMeetings page ${page + 1}`)) as {
 			notes: Array<{ title?: string }>;
 			next_cursor: string | null;
 		};
+		if (!Array.isArray(data.notes)) {
+			const keys =
+				typeof data === "object" && data !== null ? Object.keys(data).join(", ") : "none";
+			throw new Error(
+				`Granola API returned unexpected shape: missing "notes" array (keys: ${keys})`,
+			);
+		}
 		pagesSearched++;
 
 		// Note: list endpoint returns summaries only (no transcripts).

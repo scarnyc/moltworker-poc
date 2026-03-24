@@ -13,11 +13,15 @@ const mockEnv = {
 };
 
 function okResponse(body: unknown) {
-	return { ok: true, status: 200, json: async () => body };
+	return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 }
 
-function errorResponse(status: number, statusText: string) {
-	return { ok: false, status, statusText };
+function errorResponse(status: number, statusText: string, body = "") {
+	return { ok: false, status, statusText, text: async () => body };
+}
+
+function htmlResponse(body: string) {
+	return { ok: true, status: 200, text: async () => body };
 }
 
 describe("Granola Tools", () => {
@@ -267,26 +271,14 @@ describe("Granola Tools", () => {
 		});
 
 		it("paginates up to 3 pages", async () => {
-			// Page 1
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n1", title: "Other" }],
-					next_cursor: "cursor1",
-				}),
+				okResponse({ notes: [{ id: "n1", title: "Other" }], next_cursor: "cursor1" }),
 			);
-			// Page 2
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n2", title: "Other" }],
-					next_cursor: "cursor2",
-				}),
+				okResponse({ notes: [{ id: "n2", title: "Other" }], next_cursor: "cursor2" }),
 			);
-			// Page 3
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n3", title: "Target Meeting" }],
-					next_cursor: "cursor3",
-				}),
+				okResponse({ notes: [{ id: "n3", title: "Target Meeting" }], next_cursor: "cursor3" }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Target" }, mockEnv);
@@ -343,10 +335,7 @@ describe("Granola Tools", () => {
 
 		it("includes metadata in response", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n1", title: "Sprint" }],
-					next_cursor: null,
-				}),
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: null }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Sprint" }, mockEnv);
@@ -381,10 +370,7 @@ describe("Granola Tools", () => {
 
 		it("fails entire operation on 429 mid-pagination (no partial results)", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n1", title: "Sprint 1" }],
-					next_cursor: "cursor1",
-				}),
+				okResponse({ notes: [{ id: "n1", title: "Sprint 1" }], next_cursor: "cursor1" }),
 			);
 			mockFetch.mockResolvedValueOnce(errorResponse(429, "Too Many Requests"));
 
@@ -395,10 +381,7 @@ describe("Granola Tools", () => {
 
 		it("stops early when next_cursor is null", async () => {
 			mockFetch.mockResolvedValueOnce(
-				okResponse({
-					notes: [{ id: "n1", title: "Sprint" }],
-					next_cursor: null,
-				}),
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: null }),
 			);
 
 			const result = await queryGranolaMeetings({ query: "Sprint" }, mockEnv);
@@ -415,6 +398,139 @@ describe("Granola Tools", () => {
 			} catch (e) {
 				expect(String(e)).not.toContain("grnl-test-key");
 			}
+		});
+	});
+
+	describe("error diagnostics", () => {
+		it("includes response body excerpt for 403", async () => {
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(
+					403,
+					"Forbidden",
+					'{"error":"invalid_api_key","message":"The API key provided is not valid"}',
+				),
+			);
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/403 Forbidden/);
+
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(
+					403,
+					"Forbidden",
+					'{"error":"invalid_api_key","message":"The API key provided is not valid"}',
+				),
+			);
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/invalid_api_key/);
+		});
+
+		it("includes response body excerpt for 500", async () => {
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(500, "Internal Server Error", '{"error":"internal"}'),
+			);
+			await expect(getGranolaMeeting({ id: "n1" }, mockEnv)).rejects.toThrow(
+				/500 Internal Server Error/,
+			);
+
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(500, "Internal Server Error", '{"error":"internal"}'),
+			);
+			await expect(getGranolaMeeting({ id: "n1" }, mockEnv)).rejects.toThrow(/internal/);
+		});
+
+		it("truncates long response bodies to 200 chars", async () => {
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(500, "Internal Server Error", "x".repeat(500)),
+			);
+
+			try {
+				await listGranolaMeetings({}, mockEnv);
+				expect.unreachable("should have thrown");
+			} catch (e) {
+				const msg = String(e);
+				expect(msg).not.toContain("x".repeat(500));
+				expect(msg.length).toBeLessThan(300);
+			}
+		});
+
+		it("handles empty response body gracefully", async () => {
+			mockFetch.mockResolvedValueOnce(errorResponse(403, "Forbidden"));
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/403 Forbidden/);
+
+			mockFetch.mockResolvedValueOnce(errorResponse(403, "Forbidden"));
+			try {
+				await listGranolaMeetings({}, mockEnv);
+				expect.unreachable("should have thrown");
+			} catch (e) {
+				expect(String(e)).not.toMatch(/ — $/);
+			}
+		});
+
+		it("does not include credential in body excerpt", async () => {
+			mockFetch.mockResolvedValueOnce(
+				errorResponse(403, "Forbidden", "Your key grnl-test-key-123 is invalid"),
+			);
+
+			try {
+				await listGranolaMeetings({}, mockEnv);
+				expect.unreachable("should have thrown");
+			} catch (e) {
+				expect(String(e)).not.toContain("grnl-test-key");
+			}
+		});
+
+		it("handles HTML response for listGranolaMeetings", async () => {
+			mockFetch.mockResolvedValueOnce(
+				htmlResponse("<html><body>502 Bad Gateway</body></html>"),
+			);
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/expected JSON/i);
+
+			mockFetch.mockResolvedValueOnce(
+				htmlResponse("<html><body>502 Bad Gateway</body></html>"),
+			);
+			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/502 Bad Gateway/);
+		});
+
+		it("handles HTML response for getGranolaMeeting", async () => {
+			mockFetch.mockResolvedValueOnce(
+				htmlResponse("<html><body>Service Unavailable</body></html>"),
+			);
+			await expect(getGranolaMeeting({ id: "n1" }, mockEnv)).rejects.toThrow(/expected JSON/i);
+		});
+
+		it("handles HTML response for queryGranolaMeetings", async () => {
+			mockFetch.mockResolvedValueOnce(htmlResponse("<html>Error</html>"));
+			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(
+				/expected JSON/i,
+			);
+		});
+
+		it("handles HTML response mid-pagination in query", async () => {
+			mockFetch.mockResolvedValueOnce(
+				okResponse({ notes: [{ id: "n1", title: "Sprint" }], next_cursor: "c1" }),
+			);
+			mockFetch.mockResolvedValueOnce(htmlResponse("<html>Error</html>"));
+
+			await expect(queryGranolaMeetings({ query: "Sprint" }, mockEnv)).rejects.toThrow(
+				/expected JSON/i,
+			);
+		});
+
+		it("throws descriptive error when notes field is missing", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ documents: [{ id: "d1" }] }));
+			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(
+				/unexpected shape/i,
+			);
+
+			mockFetch.mockResolvedValueOnce(okResponse({ documents: [{ id: "d1" }] }));
+			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(
+				/documents/,
+			);
+		});
+
+		it("throws descriptive error when notes is not an array", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: "deprecated" }));
+			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(
+				/unexpected shape/i,
+			);
 		});
 	});
 });
