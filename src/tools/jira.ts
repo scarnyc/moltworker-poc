@@ -39,6 +39,34 @@ function jiraBaseUrl(env: Pick<Env, "ATLASSIAN_DOMAIN">): string {
 	return `https://${domain}/rest/api/3`;
 }
 
+async function safeJiraResponse(res: Response, operation: string): Promise<unknown> {
+	if (!res.ok) {
+		let detail = "";
+		try {
+			const body = await res.text();
+			const parsed = JSON.parse(body) as { errorMessages?: string[]; errors?: Record<string, string> };
+			const messages = parsed.errorMessages?.join("; ") ?? "";
+			const fieldErrors = parsed.errors
+				? Object.entries(parsed.errors)
+						.map(([k, v]) => `${k}: ${v}`)
+						.join("; ")
+				: "";
+			detail = [messages, fieldErrors].filter(Boolean).join(" | ");
+		} catch {
+			// Body wasn't JSON or couldn't be read — use status only
+		}
+		const suffix = detail ? `: ${detail}` : "";
+		throw new Error(`${operation}: ${res.status} ${res.statusText}${suffix}`);
+	}
+
+	const text = await res.text();
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new Error(`${operation}: response was not valid JSON (${text.slice(0, 120)})`);
+	}
+}
+
 export async function searchJira(
 	args: z.infer<typeof SearchJiraSchema>,
 	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
@@ -48,10 +76,7 @@ export async function searchJira(
 	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
-	if (!res.ok) {
-		throw new Error(`Jira search failed: ${res.status} ${res.statusText}`);
-	}
-	const data = await res.json();
+	const data = await safeJiraResponse(res, "Jira search failed");
 	return { content: JSON.stringify(data) };
 }
 
@@ -64,10 +89,7 @@ export async function getJiraIssue(
 	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
-	if (!res.ok) {
-		throw new Error(`Jira fetch failed: ${res.status} ${res.statusText}`);
-	}
-	const data = await res.json();
+	const data = await safeJiraResponse(res, "Jira fetch failed");
 	return { content: JSON.stringify(data) };
 }
 
@@ -106,10 +128,7 @@ async function createJiraIssueHandler(
 		headers: jiraHeaders(env),
 		body: JSON.stringify(body),
 	});
-	if (!res.ok) {
-		throw new Error(`Jira create failed: ${res.status} ${res.statusText}`);
-	}
-	const data = await res.json();
+	const data = await safeJiraResponse(res, "Jira create failed");
 	return { content: JSON.stringify(data) };
 }
 

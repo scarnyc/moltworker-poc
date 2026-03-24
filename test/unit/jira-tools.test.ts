@@ -59,10 +59,48 @@ describe("Jira Tools", () => {
 				ok: false,
 				status: 401,
 				statusText: "Unauthorized",
+				text: async () => "",
 			});
 
 			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
 				"Jira search failed: 401 Unauthorized",
+			);
+		});
+
+		it("includes Jira error details in thrown message", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 400,
+				statusText: "Bad Request",
+				text: async () => JSON.stringify({ errorMessages: ["Invalid JQL query"], errors: {} }),
+			});
+
+			await expect(searchJira({ jql: "bad jql !!!" }, mockEnv)).rejects.toThrow(
+				"Invalid JQL query",
+			);
+		});
+
+		it("handles non-JSON error response body", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 502,
+				statusText: "Bad Gateway",
+				text: async () => "<html>Bad Gateway</html>",
+			});
+
+			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
+				"Jira search failed: 502 Bad Gateway",
+			);
+		});
+
+		it("handles non-JSON success response", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => "<html>Login Page</html>",
+			});
+
+			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
+				"response was not valid JSON",
 			);
 		});
 	});
@@ -86,6 +124,30 @@ describe("Jira Tools", () => {
 
 		it("validates issue key format — rejects plain text", async () => {
 			await expect(getJiraIssue({ key: "invalid" }, mockEnv)).rejects.toThrow();
+		});
+
+		it("includes Jira error details in thrown message", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 404,
+				statusText: "Not Found",
+				text: async () => JSON.stringify({ errorMessages: ["Issue does not exist or you do not have permission to see it."], errors: {} }),
+			});
+
+			await expect(getJiraIssue({ key: "PROJ-999" }, mockEnv)).rejects.toThrow(
+				"Issue does not exist",
+			);
+		});
+
+		it("handles non-JSON success response", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => "<html>Login Page</html>",
+			});
+
+			await expect(getJiraIssue({ key: "PROJ-1" }, mockEnv)).rejects.toThrow(
+				"response was not valid JSON",
+			);
 		});
 
 		it("calls correct URL with issue key", async () => {
@@ -182,11 +244,25 @@ describe("Jira Tools", () => {
 				ok: false,
 				status: 400,
 				statusText: "Bad Request",
+				text: async () => "",
 			});
 
 			await expect(
 				createJiraIssue.handler({ project: "PROJ", summary: "Test" }, mockEnv),
 			).rejects.toThrow("Jira create failed: 400 Bad Request");
+		});
+
+		it("includes field-level errors in thrown message", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 400,
+				statusText: "Bad Request",
+				text: async () => JSON.stringify({ errorMessages: [], errors: { summary: "Field is required" } }),
+			});
+
+			await expect(
+				createJiraIssue.handler({ project: "PROJ", summary: "Test" }, mockEnv),
+			).rejects.toThrow("summary: Field is required");
 		});
 	});
 });
