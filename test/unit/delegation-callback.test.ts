@@ -433,12 +433,14 @@ describe("handleDelegationCallback", () => {
 		expect(callOrder).toEqual(["chatAction", "sendMessage"]);
 	});
 
-	it("still sends response even if typing indicator fails", async () => {
+	it("still sends response even if typing indicator rejects", async () => {
 		const r2 = createMockR2();
 		r2._store.set("sessions/tg-12345-100/current/metadata.json", JSON.stringify(METADATA));
 		r2._store.set("sessions/tg-12345-100/current/response.md", "Response works.");
 		const env = createTestEnv(r2);
 		const deps = createMockDeps();
+		// Real sendTelegramChatAction never throws (internal try/catch), but the DI mock
+		// can reject to verify the handler doesn't depend on that guarantee
 		(deps.sendChatAction as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("Network fail"));
 
 		const app = makeApp(env, deps);
@@ -446,5 +448,20 @@ describe("handleDelegationCallback", () => {
 
 		expect(res.status).toBe(200);
 		expect(deps.sendMessage).toHaveBeenCalled();
+	});
+
+	it("does not send typing indicator on empty-response timeout path", async () => {
+		const r2 = createMockR2();
+		r2._store.set("sessions/tg-12345-100/current/metadata.json", JSON.stringify(METADATA));
+		// No response.md — simulates timeout/empty response
+		const env = createTestEnv(r2);
+		const deps = createMockDeps();
+
+		const app = makeApp(env, deps);
+		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
+
+		expect(res.status).toBe(200);
+		// Typing indicator should NOT fire on the early-return timeout path
+		expect(deps.sendChatAction).not.toHaveBeenCalled();
 	});
 });

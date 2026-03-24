@@ -44,19 +44,29 @@ export const sendTelegramMessage = {
 
 /**
  * Send a chat action (e.g. "typing") indicator to Telegram.
- * Best-effort — never throws on failure (UX sugar, not critical).
+ * Best-effort — never throws. Logs failures via console.warn.
+ * Callers do NOT need .catch() — errors are handled internally.
  */
 export async function sendTelegramChatAction(
 	env: Pick<Env, "TELEGRAM_BOT_TOKEN" | "TELEGRAM_CHAT_ID">,
 	action: "typing" = "typing",
 ): Promise<void> {
-	const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendChatAction`;
-	validateEgressUrl(url);
-	await fetch(url, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, action }),
-	});
+	try {
+		const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendChatAction`;
+		validateEgressUrl(url);
+		const res = await fetch(url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, action }),
+		});
+		if (!res.ok) {
+			console.warn(`[telegram] sendChatAction failed: ${res.status} ${res.statusText}`);
+		}
+	} catch (err) {
+		console.warn(
+			`[telegram] sendChatAction error: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
 }
 
 export const sendTelegramMessageTool = {

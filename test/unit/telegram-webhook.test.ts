@@ -409,4 +409,27 @@ describe("Telegram Webhook Handler", () => {
 		expect(body.chat_id).toBe("12345");
 		expect(body.action).toBe("typing");
 	});
+
+	it("does not send typing indicator for unauthorized text messages", async () => {
+		const db = makeDb();
+		const { app, mockEnv } = createTestApp(db);
+
+		const req = makeWebhookRequest({
+			message: {
+				message_id: 300,
+				chat: { id: 99999 }, // Unauthorized user
+				text: "Sneaky message",
+			},
+		});
+
+		const res = await app.fetch(req, mockEnv);
+
+		expect(res.status).toBe(403);
+
+		// Verify NO sendChatAction call was made
+		const chatActionCall = mockFetch.mock.calls.find(
+			(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+		);
+		expect(chatActionCall).toBeUndefined();
+	});
 });

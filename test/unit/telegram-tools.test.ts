@@ -131,9 +131,25 @@ describe("sendTelegramChatAction", () => {
 		);
 	});
 
-	it("propagates fetch errors to caller for .catch() handling", async () => {
+	it("never throws on network failure — logs via console.warn", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 		mockFetch.mockRejectedValueOnce(new Error("Network error"));
 
-		await expect(sendTelegramChatAction(mockEnv)).rejects.toThrow("Network error");
+		await expect(sendTelegramChatAction(mockEnv)).resolves.toBeUndefined();
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.stringContaining("sendChatAction error: Network error"),
+		);
+		warnSpy.mockRestore();
+	});
+
+	it("logs warning on non-ok HTTP response without throwing", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch.mockResolvedValueOnce({ ok: false, status: 429, statusText: "Too Many Requests" });
+
+		await expect(sendTelegramChatAction(mockEnv)).resolves.toBeUndefined();
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.stringContaining("sendChatAction failed: 429 Too Many Requests"),
+		);
+		warnSpy.mockRestore();
 	});
 });

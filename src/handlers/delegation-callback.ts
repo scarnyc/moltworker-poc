@@ -9,12 +9,13 @@
  *   1. Validate sessionId from request body
  *   2. Read delegation metadata from R2 (chatId, messageId, requestId)
  *   3. Read agent response from R2
- *   4. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
- *   5. Strip debug JSON lines
- *   6. Refresh typing indicator
- *   7. Send filtered response to Telegram
- *   8. Persist conversation context to R2
- *   9. Audit-log completion
+ *   4. Handle empty/missing response (timeout fallback — early return)
+ *   5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
+ *   6. Strip debug JSON lines
+ *   7. Refresh typing indicator (~5s Telegram expiry)
+ *   8. Send filtered response to Telegram
+ *   9. Persist conversation context to R2
+ *  10. Audit-log completion
  *
  * Security invariants enforced:
  *   #1 — no credentials in agent-visible output (credential filter on response)
@@ -148,8 +149,13 @@ export async function handleDelegationCallback(
 				"Agent processed the request but the response was filtered. Please try again.";
 		}
 
-		// 6. Refresh typing indicator before sending response
-		await deps.sendChatAction(c.env).catch(() => {});
+		// 6. Refresh typing indicator — Telegram expires typing after ~5s; container may take minutes
+		// Defense-in-depth: .catch() guards against DI implementations that may throw
+		await deps.sendChatAction(c.env).catch((err) => {
+			console.warn(
+				`[delegation-callback] Typing indicator failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		});
 
 		// 7. Send filtered response to Telegram
 		// No parseMode — agent responses may contain Markdown-conflicting chars
