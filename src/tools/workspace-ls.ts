@@ -16,7 +16,16 @@ async function workspaceLsHandler(
 
 	// Reject path traversal
 	if (path.includes("..")) {
-		return { content: JSON.stringify({ error: "Path traversal not allowed" }) };
+		return { content: JSON.stringify({ error: "Path traversal not allowed" }), isError: true };
+	}
+
+	// Pre-flight: verify R2 binding is configured
+	if (!env.R2_WORKSPACE) {
+		console.error("[workspace_ls] R2_WORKSPACE binding is not configured");
+		return {
+			content: JSON.stringify({ error: "Workspace storage is not configured", path: path || "/" }),
+			isError: true,
+		};
 	}
 
 	// R2 workspace prefix: all objects under "workspace/" key prefix
@@ -33,14 +42,9 @@ async function workspaceLsHandler(
 		});
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
-		console.error(
-			`[workspace_ls] R2 list failed: prefix="${normalizedPrefix}" error="${message}"`,
-		);
+		console.error(`[workspace_ls] R2 list failed: prefix="${normalizedPrefix}" error="${message}"`);
 		return {
-			content: JSON.stringify({
-				error: `Failed to list workspace: ${message}`,
-				path: path || "/",
-			}),
+			content: JSON.stringify({ error: "Failed to list workspace: storage service error", path: path || "/" }),
 			isError: true,
 		};
 	}
