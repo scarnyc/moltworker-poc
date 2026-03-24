@@ -6,13 +6,14 @@ import type { Env } from "./types";
 export { OpenClawContainer } from "./container/openclaw-do";
 
 import { handleAguiEvents } from "./handlers/agui-events";
-import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
+import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleMemoryObserve, handleMemorySearch } from "./handlers/memory-api";
+import { handleSandboxAudit } from "./handlers/sandbox-audit";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
 import { auditMiddleware } from "./middleware/audit";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
@@ -66,6 +67,7 @@ app.post("/api/sandbox/llm", handleLlmProxy);
 app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
 app.post("/api/sandbox/delegation-callback", (c) => handleDelegationCallback(c));
+app.post("/api/sandbox/audit", (c) => handleSandboxAudit(c));
 
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);

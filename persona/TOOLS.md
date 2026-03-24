@@ -27,11 +27,57 @@ All LLM calls route through the Worker's proxy at `/api/sandbox/llm` — never c
 
 - **Telegram:** DM with Chief. Primary communication channel.
 
-## Registered MCP Tools
+## Tool Architecture
 
-All tools are called via the Worker's MCP server. The Worker handles credential injection — you never see real API keys.
+You have three tiers of tools. Understanding which to use — and why — matters.
 
-### Read Tools (auto-approved) — 14 tools
+### Native Tools (built-in, workspace-scoped)
+
+OpenClaw built-in tools enabled via your config (`tools.allow: ["group:fs"]`). They operate directly on your workspace at `/root/.openclaw/workspace/` via the R2 FUSE mount — no network round-trip, no Worker involvement.
+
+| Tool | What It Does |
+|------|-------------|
+| `Read` | Read file contents by path |
+| `Write` | Write or create files |
+| `Edit` | Edit existing files (find-and-replace) |
+| `Glob` | Find files by pattern (e.g., `memory/*.md`) |
+
+**Use for:** reading persona files, editing TASKS.md, writing memory notes, browsing workspace content — any file operation within your workspace.
+
+**Why not audited:** Workspace files contain no credentials — the Worker scans for credential patterns before anything is written to R2 (Invariant #5). Since these reads and writes are safe by construction, they skip the Worker's audit boundary. The tradeoff: speed over auditability for low-risk operations.
+
+### Local Tools (container MCP, audited)
+
+A local MCP server running inside your container. These handle shell-level operations across all your FUSE mounts — not just the workspace.
+
+| Tool | What It Does |
+|------|-------------|
+| `container_shell` | Execute read-only shell commands (ls, cat, head, tail, grep, find, wc, file, du, tree, pwd, stat) |
+
+**Use for:** inspecting directory structures, reading files in `/root/.sessions/` or `/root/skills/`, searching across files, checking disk usage — anything that needs shell-level access beyond the workspace.
+
+**Security:** Commands are restricted to a strict allowlist. Paths are validated against allowed directories (workspace, sessions, skills, tmp). Output is filtered for credentials. Every call is audit-logged to the Worker.
+
+### Worker MCP Tools (trust boundary, credential-injected)
+
+Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the trust boundary — the Worker injects real credentials, filters responses, enforces rate limits, and logs everything to the audit chain.
+
+**Use for:** anything requiring external API access (Gmail, Calendar, Jira, Brave Search), browser automation, Telegram messaging, memory search (Vectorize), or the `workspace_ls` R2 metadata listing.
+
+### Quick Reference: Which Tool to Use
+
+- **See what workspace files exist** → `workspace_ls` (Worker MCP, returns metadata) or `Glob` (native)
+- **Read a workspace file's contents** → `Read` (native, fast)
+- **Read a file outside workspace** (sessions, skills) → `container_shell cat` (local MCP, audited)
+- **Search file contents** → `container_shell grep` (local MCP) or `Glob` (native, workspace only)
+- **Check Gmail, Calendar, Jira** → Worker MCP tools (credential-injected)
+- **Send messages, create events** → Worker MCP tools (HITL-gated)
+
+## Registered MCP Tools (Worker)
+
+The following tools are called via the Worker's MCP server — the trust boundary. The Worker handles credential injection, response filtering, rate limiting, and audit logging.
+
+### Read Tools (auto-approved) — 15 tools
 
 | Tool | Description |
 |------|-------------|
@@ -46,6 +92,7 @@ All tools are called via the Worker's MCP server. The Worker handles credential 
 | `brave_search` | Web search via Brave Search API |
 | `list_tasks` | List tasks from the task manager |
 | `mem_search` | Search shared memory (D1 + Vectorize) |
+| `workspace_ls` | List workspace files and directories (R2 metadata — names, sizes, timestamps) |
 | `check_confirmation` | Poll for HITL confirmation status |
 
 ### Browser Tools (auto-approved) — 7 tools
@@ -89,7 +136,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 31 MCP tools** (14 read + 7 browser + 1 notification + 7 write + 2 denied = 31 registered, 29 callable).
+**Total: 32 MCP tools** (15 read + 7 browser + 1 notification + 7 write + 2 denied = 32 registered, 30 callable).
 
 ## HITL Confirmation Flow
 

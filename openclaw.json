@@ -153,6 +153,15 @@
 					"MCP_SERVER_URL": "${MCP_SERVER_URL}",
 					"SANDBOX_AUTH_TOKEN": "${SANDBOX_AUTH_TOKEN}"
 				}
+			},
+			"local": {
+				"command": "node",
+				"args": ["/root/local-tools.js"],
+				"env": {
+					"WORKER_URL": "${WORKER_URL}",
+					"SANDBOX_AUTH_TOKEN": "${SANDBOX_AUTH_TOKEN}",
+					"SESSION_ID": "${SESSION_ID}"
+				}
 			}
 		}
 	},

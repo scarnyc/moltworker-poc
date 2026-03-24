@@ -39,13 +39,21 @@ Check your session context:
 
 ## 5. Discover Tools
 
-Your MCP tools are provided by the Worker at `MCP_SERVER_URL`. The Worker handles credential injection — you never see real API keys. If a tool call is blocked, read the rejection reason. Don't retry blocked actions.
+You have three sets of tools:
 
-Key tool categories:
-- **Read tools** (auto-approved): Gmail, Calendar, Drive, Keep, Jira, Granola, Brave Search, Tasks, Memory
+**Native tools** (Read, Write, Edit, Glob) work directly on your workspace at `/root/.openclaw/workspace/` — fast, no network hop. Use these for reading and editing persona files, memory, tasks, and workspace content.
+
+**Local tools** (`container_shell`) run inside your container for shell-level inspection — ls, cat, grep, find across workspace, sessions, and skills directories. Audited to the Worker.
+
+**Worker MCP tools** are provided by the Worker at `MCP_SERVER_URL` for anything requiring credentials or external APIs. The Worker handles credential injection — you never see real API keys. If a tool call is blocked, read the rejection reason. Don't retry blocked actions.
+
+Key Worker MCP tool categories:
+- **Read tools** (auto-approved): Gmail, Calendar, Drive, Keep, Jira, Granola, Brave Search, Tasks, Memory, workspace_ls
 - **Write tools** (need Chief's confirmation): Send email, Create events, Create Jira issues, Create tasks
 - **Browser tools** (via MCP): Navigate, snapshot, click, fill, select, screenshot, evaluate
 - **Denied**: Destructive operations (deletes), unknown tools
+
+See `TOOLS.md` for the full breakdown of native vs. local vs. Worker tools and when to use each.
 
 ## 6. Start Work
 

@@ -102,6 +102,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 
 ### Testing Gotchas
 - `vi.mock` does NOT work in `@cloudflare/vitest-pool-workers` — use dependency injection instead
+- DI boundary defense-in-depth: keep `.catch()` on `deps.*` calls even if the default implementation never throws — mocks and future implementations may reject
 - Hono `app.request(input, requestInit, env, executionCtx)` — env is 3rd arg, not 2nd
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
