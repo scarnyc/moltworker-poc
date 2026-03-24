@@ -99,6 +99,7 @@ describe("workspace_ls tool", () => {
 		const parsed = JSON.parse(result.content);
 
 		expect(parsed.error).toBe("Path traversal not allowed");
+		expect(result.isError).toBe(true);
 		// R2 should NOT be called when path traversal is detected
 		expect(mockR2.list).not.toHaveBeenCalled();
 	});
@@ -219,6 +220,73 @@ describe("workspace_ls tool", () => {
 			prefix: "workspace/docs/",
 			delimiter: "/",
 		});
+	});
+
+	it("returns structured error when R2 list throws", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const mockR2 = {
+			list: vi.fn().mockRejectedValue(new Error("R2 service unavailable")),
+		};
+
+		const result = await workspaceLsTool.handler(
+			{},
+			{
+				R2_WORKSPACE: mockR2 as unknown as R2Bucket,
+			},
+		);
+		const parsed = JSON.parse(result.content);
+
+		// Error message is sanitized — does not leak raw R2 SDK errors
+		expect(parsed.error).toBe("Failed to list workspace: storage service error");
+		expect(parsed.path).toBe("/");
+		expect(result.isError).toBe(true);
+		// Verify diagnostic logging occurs (the whole point of this error handling)
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("[workspace_ls] R2 list failed"),
+		);
+		consoleSpy.mockRestore();
+	});
+
+	it("handles non-Error R2 rejection (e.g., string thrown)", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const mockR2 = {
+			list: vi.fn().mockRejectedValue("connection reset"),
+		};
+
+		const result = await workspaceLsTool.handler(
+			{ path: "docs/" },
+			{
+				R2_WORKSPACE: mockR2 as unknown as R2Bucket,
+			},
+		);
+		const parsed = JSON.parse(result.content);
+
+		expect(parsed.error).toBe("Failed to list workspace: storage service error");
+		expect(parsed.path).toBe("docs/");
+		expect(result.isError).toBe(true);
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("connection reset"),
+		);
+		consoleSpy.mockRestore();
+	});
+
+	it("returns error when R2_WORKSPACE binding is missing", async () => {
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const result = await workspaceLsTool.handler(
+			{},
+			{
+				R2_WORKSPACE: undefined as unknown as R2Bucket,
+			},
+		);
+		const parsed = JSON.parse(result.content);
+
+		expect(parsed.error).toBe("Workspace storage is not configured");
+		expect(parsed.path).toBe("/");
+		expect(result.isError).toBe(true);
+		expect(consoleSpy).toHaveBeenCalledWith(
+			expect.stringContaining("R2_WORKSPACE binding is not configured"),
+		);
+		consoleSpy.mockRestore();
 	});
 
 	it("defaults path to empty string when not provided", async () => {

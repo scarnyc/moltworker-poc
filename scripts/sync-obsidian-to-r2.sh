@@ -36,7 +36,7 @@ while IFS= read -r -d '' file; do
     rel="${file#$VAULT_DIR/}"
     r2_key="$BUCKET/$R2_PREFIX/$rel"
 
-    if npx wrangler r2 object put "$r2_key" --file="$file" &>/dev/null; then
+    if npx wrangler r2 object put "$r2_key" --file="$file" --remote &>/dev/null; then
         echo "  [OK] $rel"
         ((synced++))
     else
