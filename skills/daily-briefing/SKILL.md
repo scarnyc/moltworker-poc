@@ -36,7 +36,7 @@ Then get today's events from each calendar:
 ```json
 {"tool": "google_calendar_events", "args": {"calendarId": "CALENDAR_ID"}}
 ```
-Repeat for each calendar returned. Merge all events, note meeting times, gaps, and any items needing prep.
+Repeat for each calendar returned. Skip utility calendars (Holidays, Birthdays, etc.) and calendars with `freeBusyReader` access (events show as "Untitled Event"). Focus on calendars with `owner`, `writer`, or `reader` accessRole. Merge all events, note meeting times, gaps, and any items needing prep.
 
 ### Step 3: Tasks
 

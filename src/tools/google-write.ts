@@ -19,7 +19,7 @@ export const SendEmailSchema = z.object({
 });
 
 export const CreateCalendarEventSchema = z.object({
-	calendarId: z.string().min(1).max(256).default("primary"),
+	calendarId: z.string().min(1).max(256).regex(/^[a-zA-Z0-9@._+\-]+$/).default("primary"),
 	summary: z.string().min(1, "Summary is required"),
 	startTime: z.string().datetime({ message: "Start time must be ISO 8601" }),
 	endTime: z.string().datetime({ message: "End time must be ISO 8601" }),

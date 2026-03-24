@@ -144,7 +144,7 @@ export const gmailListTool = {
 // ---------------------------------------------------------------------------
 
 export const CalendarEventsSchema = z.object({
-	calendarId: z.string().min(1).max(256).default("primary"),
+	calendarId: z.string().min(1).max(256).regex(/^[a-zA-Z0-9@._+\-]+$/).default("primary"),
 	timeMin: z.string().datetime({ offset: true }).optional(),
 	timeMax: z.string().datetime({ offset: true }).optional(),
 	maxResults: z.number().min(1).max(50).default(20),

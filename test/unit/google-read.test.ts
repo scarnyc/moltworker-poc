@@ -132,6 +132,11 @@ describe("Zod schemas", () => {
 			expect(() => CalendarEventsSchema.parse({ calendarId: "" })).toThrow();
 		});
 
+		it("rejects calendarId with control characters", () => {
+			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\nid" })).toThrow();
+			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\x00id" })).toThrow();
+		});
+
 		it("rejects maxResults above 50", () => {
 			expect(() => CalendarEventsSchema.parse({ maxResults: 51 })).toThrow();
 		});
