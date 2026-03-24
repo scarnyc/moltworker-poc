@@ -51,9 +51,9 @@ export async function sendTelegramChatAction(
 	env: Pick<Env, "TELEGRAM_BOT_TOKEN" | "TELEGRAM_CHAT_ID">,
 	action: "typing" = "typing",
 ): Promise<void> {
+	const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendChatAction`;
+	validateEgressUrl(url);
 	try {
-		const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendChatAction`;
-		validateEgressUrl(url);
 		const res = await fetch(url, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

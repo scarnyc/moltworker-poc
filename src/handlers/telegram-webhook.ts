@@ -59,7 +59,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 				return c.json({ error: "Unauthorized user" }, 403);
 			}
 			// Send typing indicator immediately for instant UX feedback (never throws)
-			sendTelegramChatAction(c.env);
+			c.executionCtx.waitUntil(sendTelegramChatAction(c.env));
 			// Fire-and-forget delegation; respond 200 immediately to Telegram
 			c.executionCtx.waitUntil(
 				handleTelegramDelegation(c.env, {

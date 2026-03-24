@@ -16,10 +16,10 @@ import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 const AuditBodySchema = z.object({
-	requestId: z.string().min(1, "requestId must not be empty"),
-	action: z.string().min(1, "action must not be empty"),
-	actor: z.string().min(1, "actor must not be empty"),
-	details: z.union([z.string(), z.record(z.unknown())]),
+	requestId: z.string().min(1, "requestId must not be empty").max(128),
+	action: z.string().min(1, "action must not be empty").max(256),
+	actor: z.string().min(1, "actor must not be empty").max(128),
+	details: z.union([z.string().max(65536), z.record(z.unknown())]),
 	sessionId: z.string().optional(),
 	timestamp: z.string().optional(),
 });

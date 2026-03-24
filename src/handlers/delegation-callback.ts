@@ -140,7 +140,7 @@ export async function handleDelegationCallback(
 		// 5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
 		let safeResponse = scrubPii(filterCredentials(rawResponse));
 
-		// Strip debug JSON log lines from container images that leak stderr
+		// 6. Strip debug JSON log lines from container images that leak stderr
 		if (safeResponse.startsWith('{"time":') || safeResponse.startsWith('{"level":')) {
 			const lines = safeResponse.split("\n");
 			const nonJsonLines = lines.filter((l) => !l.startsWith("{") || !l.includes('"subsystem"'));
@@ -149,7 +149,7 @@ export async function handleDelegationCallback(
 				"Agent processed the request but the response was filtered. Please try again.";
 		}
 
-		// 6. Refresh typing indicator — Telegram expires typing after ~5s; container may take minutes
+		// 7. Refresh typing indicator — Telegram expires typing after ~5s; container may take minutes
 		// Defense-in-depth: .catch() guards against DI implementations that may throw
 		await deps.sendChatAction(c.env).catch((err) => {
 			console.warn(
@@ -157,14 +157,14 @@ export async function handleDelegationCallback(
 			);
 		});
 
-		// 7. Send filtered response to Telegram
+		// 8. Send filtered response to Telegram
 		// No parseMode — agent responses may contain Markdown-conflicting chars
 		await deps.sendMessage({ text: safeResponse }, c.env);
 
-		// 8. Persist conversation context
+		// 9. Persist conversation context
 		await persistContext(c.env.R2_SESSIONS, sessionId, metadata, safeResponse, auditLogger);
 
-		// 9. Audit completion
+		// 10. Audit completion
 		await auditLogger.logBestEffort({
 			request_id: metadata.requestId,
 			action: "telegram_delegation_complete",

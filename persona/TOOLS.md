@@ -69,7 +69,8 @@ Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the 
 - **See what workspace files exist** → `workspace_ls` (Worker MCP, returns metadata) or `Glob` (native)
 - **Read a workspace file's contents** → `Read` (native, fast)
 - **Read a file outside workspace** (sessions, skills) → `container_shell cat` (local MCP, audited)
-- **Search file contents** → `container_shell grep` (local MCP) or `Glob` (native, workspace only)
+- **Search file contents** → `container_shell grep` (local MCP)
+- **Find files by name/pattern** → `Glob` (native, workspace only)
 - **Check Gmail, Calendar, Jira** → Worker MCP tools (credential-injected)
 - **Send messages, create events** → Worker MCP tools (HITL-gated)
 
@@ -84,6 +85,8 @@ The following tools are called via the Worker's MCP server — the trust boundar
 | `google_gmail_list` | List/search Gmail messages (read-only) |
 | `google_calendar_events` | Get today's calendar events |
 | `google_drive_list` | List/search Google Drive files |
+| `google_keep_list` | List Google Keep notes |
+| `google_keep_get` | Get a specific Google Keep note |
 | `search_jira` | Search Jira issues via JQL |
 | `get_jira_issue` | Get details of a specific Jira issue |
 | `list_granola_meetings` | List Granola meeting notes |
@@ -95,7 +98,7 @@ The following tools are called via the Worker's MCP server — the trust boundar
 | `workspace_ls` | List workspace files and directories (R2 metadata — names, sizes, timestamps) |
 | `check_confirmation` | Poll for HITL confirmation status |
 
-### Browser Tools (auto-approved) — 7 tools
+### Browser Tools — 7 tools
 
 Navigate web pages, fill forms, click buttons, take screenshots. Powered by Cloudflare Browser Rendering — the Worker handles the browser session, you just call the tools.
 
@@ -108,6 +111,8 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 | `browser_select` | Select an option from a dropdown by ref |
 | `browser_screenshot` | Take a screenshot of the current page |
 | `browser_evaluate` | Run JavaScript in the page context |
+
+**Note:** `browser_screenshot` and `browser_evaluate` require Chief's confirmation. The other 5 browser tools are auto-approved.
 
 **Workflow:** `browser_navigate` → `browser_snapshot` (get element refs) → `browser_click`/`browser_fill`/`browser_select` → `browser_screenshot` (verify).
 
@@ -126,12 +131,14 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 | `create_jira_issue` | Create a new Jira issue |
 | `create_task` | Create a task in the task manager |
 | `update_task` | Update an existing task |
+| `google_keep_create` | Create a Google Keep note |
 | `delegate_code_task` | Delegate a coding task to a code container |
 
 ### Denied Tools — 2 tools
 
 | Tool | Description |
 |------|-------------|
+| `google_keep_delete` | Delete a Google Keep note (destructive) |
 | `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).

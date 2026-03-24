@@ -7,7 +7,7 @@
  * commands inside the container filesystem, filters credentials from output,
  * and sends async audit events to the Worker.
  *
- * No dependencies — Node 24 builtins only (readline, child_process, path, crypto).
+ * No npm dependencies — uses only Node 24 builtins and globals (readline, child_process, path, crypto, fetch).
  */
 
 const readline = require("node:readline");
@@ -47,7 +47,7 @@ const ALLOWED_ROOTS = ["/root/.openclaw/workspace/", "/root/.sessions/", "/root/
 const SHELL_META_RE = /[;|&$`><\n\r\\]/;
 const SUBSHELL_RE = /\$\(|\$\{/;
 
-// Credential patterns — inlined from src/security/credential-patterns.ts
+// 12 patterns — KEEP IN SYNC with src/security/credential-patterns.ts
 const CREDENTIAL_PATTERNS = [
 	/[0-9]{8,10}:[A-Za-z0-9_-]{35}/g, // telegram_bot_token
 	/ghp_[0-9a-zA-Z]{34,}/g, // github_pat
@@ -204,20 +204,21 @@ function executeCommand(command, args) {
 
 				if (error) {
 					isError = true;
-					exitCode = error.code || 1;
 
 					if (error.killed) {
+						exitCode = 137; // SIGKILL convention
 						output += "\n[TRUNCATED] Command timed out after 5 seconds";
 					} else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-						// maxBuffer exceeded — partial output is in stdout
+						exitCode = 0; // Partial output is still useful
 						output += "\n[TRUNCATED at 64KB]";
-						// Not a hard error — we got partial output
 					} else if (error.code === "ENOENT") {
+						exitCode = 127; // Standard "command not found"
 						output = "Command not found";
 					} else if (error.code === "EACCES") {
+						exitCode = 126; // Standard "permission denied"
 						output = "Permission denied";
-					} else if (typeof error.code === "number") {
-						exitCode = error.code;
+					} else {
+						exitCode = typeof error.code === "number" ? error.code : 1;
 					}
 				}
 
@@ -272,11 +273,17 @@ function sendAudit(details) {
 			Authorization: `Bearer ${AUTH_TOKEN}`,
 		},
 		body: JSON.stringify(body),
-	}).catch((err) => {
-		process.stderr.write(
-			`local-tools: audit POST failed: ${err instanceof Error ? err.message : String(err)}\n`,
-		);
-	});
+	})
+		.then((res) => {
+			if (!res.ok) {
+				process.stderr.write(`local-tools: audit POST returned HTTP ${res.status}\n`);
+			}
+		})
+		.catch((err) => {
+			process.stderr.write(
+				`local-tools: audit POST failed: ${err instanceof Error ? err.message : String(err)}\n`,
+			);
+		});
 }
 
 // ---------------------------------------------------------------------------
@@ -344,18 +351,19 @@ async function handleToolsCall(id, params) {
 		};
 	}
 
-	// Execute
-	const result = await executeCommand(command, cmdArgs);
-
+	// Audit before execution (Invariant #2: logged before execution)
 	sendAudit({
 		command,
 		args: cmdArgs,
-		exitCode: result.exitCode,
-		outputBytes: result.outputBytes,
-		durationMs: result.durationMs,
+		exitCode: null,
+		outputBytes: 0,
+		durationMs: 0,
 		blocked: false,
 		blockReason: null,
 	});
+
+	// Execute
+	const result = await executeCommand(command, cmdArgs);
 
 	return {
 		jsonrpc: "2.0",
@@ -418,8 +426,24 @@ const rl = readline.createInterface({ input: process.stdin, terminal: false });
 rl.on("line", async (line) => {
 	if (!line.trim()) return;
 
-	const response = await handleMessage(line);
-	if (response !== null) {
-		process.stdout.write(`${JSON.stringify(response)}\n`);
+	try {
+		const response = await handleMessage(line);
+		if (response !== null) {
+			process.stdout.write(`${JSON.stringify(response)}\n`);
+		}
+	} catch (err) {
+		process.stderr.write(
+			`local-tools: unhandled error: ${err instanceof Error ? err.message : String(err)}\n`,
+		);
 	}
+});
+
+rl.on("error", (err) => {
+	process.stderr.write(
+		`local-tools: readline error: ${err instanceof Error ? err.message : String(err)}\n`,
+	);
+});
+
+rl.on("close", () => {
+	process.stderr.write("local-tools: stdin closed, shutting down\n");
 });

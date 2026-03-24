@@ -180,18 +180,61 @@ function handleToolsList(id: number | string) {
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: JSON-RPC params are untyped
+function handleToolsCall(id: number | string, params: any): any {
+	const name = params?.name;
+	if (name !== "container_shell") {
+		return {
+			jsonrpc: "2.0",
+			id,
+			result: {
+				content: [{ type: "text", text: `Unknown tool: ${name}` }],
+				isError: true,
+			},
+		};
+	}
+
+	const args = params?.arguments ?? {};
+	const command = args.command;
+	const cmdArgs = args.args || [];
+
+	const validationError = validateInput(command, cmdArgs);
+	if (validationError) {
+		return {
+			jsonrpc: "2.0",
+			id,
+			result: {
+				content: [{ type: "text", text: validationError }],
+				isError: true,
+			},
+		};
+	}
+
+	// In test context we can't actually execute — return a mock success
+	return {
+		jsonrpc: "2.0",
+		id,
+		result: {
+			content: [{ type: "text", text: "(mock execution)" }],
+			isError: false,
+		},
+	};
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: JSON-RPC params are untyped
 function handleMessage(parsed: any): any | null {
 	if (parsed.id === undefined) {
 		return null; // notification
 	}
 
-	const { id, method } = parsed;
+	const { id, method, params } = parsed;
 
 	switch (method) {
 		case "initialize":
 			return handleInitialize(id);
 		case "tools/list":
 			return handleToolsList(id);
+		case "tools/call":
+			return handleToolsCall(id, params);
 		default:
 			return {
 				jsonrpc: "2.0",
@@ -636,6 +679,26 @@ describe("Local MCP Tools — path resolution edge cases", () => {
 		const err = validateInput("cat", ["/dev/urandom"]);
 		expect(err).toContain("outside allowed directories");
 	});
+
+	it("rejects /root/.openclaw/workspace-evil/ (prefix collision with workspace/)", () => {
+		const err = validateInput("cat", ["/root/.openclaw/workspace-evil/secret.txt"]);
+		expect(err).toContain("outside allowed directories");
+	});
+
+	it("rejects /root/.sessions-exfil/ (prefix collision with .sessions/)", () => {
+		const err = validateInput("cat", ["/root/.sessions-exfil/data.txt"]);
+		expect(err).toContain("outside allowed directories");
+	});
+
+	it("rejects /root/skills-extra/ (prefix collision with skills/)", () => {
+		const err = validateInput("cat", ["/root/skills-extra/payload.sh"]);
+		expect(err).toContain("outside allowed directories");
+	});
+
+	it("rejects /tmp-attack/ (prefix collision with /tmp/)", () => {
+		const err = validateInput("cat", ["/tmp-attack/file.txt"]);
+		expect(err).toContain("outside allowed directories");
+	});
 });
 
 describe("Local MCP Tools — command injection defense", () => {
@@ -657,5 +720,56 @@ describe("Local MCP Tools — command injection defense", () => {
 	it("rejects dollar in environment variable expansion", () => {
 		const err = validateInput("cat", ["$SANDBOX_AUTH_TOKEN"]);
 		expect(err).toContain("forbidden shell metacharacters");
+	});
+});
+
+describe("Local MCP Tools — tools/call protocol", () => {
+	it("returns MCP result for valid container_shell command", () => {
+		const result = handleMessage({
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name: "container_shell", arguments: { command: "pwd" } },
+		});
+		expect(result.result).toBeDefined();
+		expect(result.result.content).toHaveLength(1);
+		expect(result.result.content[0].type).toBe("text");
+		expect(result.result.isError).toBe(false);
+		expect(result.error).toBeUndefined();
+	});
+
+	it("returns isError for unknown tool name", () => {
+		const result = handleMessage({
+			jsonrpc: "2.0",
+			id: 2,
+			method: "tools/call",
+			params: { name: "unknown_tool", arguments: {} },
+		});
+		expect(result.result.isError).toBe(true);
+		expect(result.result.content[0].text).toContain("Unknown tool");
+		expect(result.error).toBeUndefined();
+	});
+
+	it("returns MCP isError result (not JSON-RPC error) for validation failure", () => {
+		const result = handleMessage({
+			jsonrpc: "2.0",
+			id: 3,
+			method: "tools/call",
+			params: { name: "container_shell", arguments: { command: "rm", args: ["-rf", "/"] } },
+		});
+		// Should be an MCP result with isError, NOT a JSON-RPC error
+		expect(result.result).toBeDefined();
+		expect(result.result.isError).toBe(true);
+		expect(result.error).toBeUndefined();
+	});
+
+	it("defaults to empty args when args property is omitted", () => {
+		const result = handleMessage({
+			jsonrpc: "2.0",
+			id: 4,
+			method: "tools/call",
+			params: { name: "container_shell", arguments: { command: "pwd" } },
+		});
+		expect(result.result.isError).toBe(false);
 	});
 });
