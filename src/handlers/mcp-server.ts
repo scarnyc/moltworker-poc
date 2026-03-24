@@ -152,6 +152,7 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 	const body = await c.req.json().catch(() => null);
 	const parsed = McpRequestSchema.safeParse(body);
 	if (!parsed.success) {
+		console.warn(`[mcp] invalid_request: ${JSON.stringify(parsed.error.issues).slice(0, 300)}`);
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -214,6 +215,7 @@ async function handleToolCall(
 	const toolName = params?.name;
 
 	if (!toolName) {
+		console.warn("[mcp] missing_tool_name in tools/call");
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -239,6 +241,9 @@ async function handleToolCall(
 	// Validate tool arguments
 	const inputParsed = tool.inputSchema.safeParse(params?.arguments ?? {});
 	if (!inputParsed.success) {
+		console.warn(
+			`[mcp] invalid_args: tool="${toolName}" issues=${JSON.stringify(inputParsed.error.issues).slice(0, 300)}`,
+		);
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -767,11 +772,7 @@ async function handleToolCall(
 		Array.isArray((filteredResult as { content: unknown }).content)
 	) {
 		// content is already an array — pass through (already MCP-compliant or close to it)
-	} else if (
-		filteredResult &&
-		typeof filteredResult === "object" &&
-		"content" in filteredResult
-	) {
+	} else if (filteredResult && typeof filteredResult === "object" && "content" in filteredResult) {
 		// content exists but is neither string nor array — force-coerce to string.
 		const rawContent = (filteredResult as { content: unknown }).content;
 		console.error(

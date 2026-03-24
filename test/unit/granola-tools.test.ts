@@ -89,8 +89,8 @@ describe("Granola Tools", () => {
 			);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("created_after=2026-03-19T00%3A00%3A00Z");
-			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00Z");
+			expect(url).toContain("created_after=2026-03-19T00%3A00%3A00.000Z");
+			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00.000Z");
 		});
 
 		it("rejects non-ISO datetime strings for created_after", async () => {
@@ -358,8 +358,8 @@ describe("Granola Tools", () => {
 			);
 
 			const url = mockFetch.mock.calls[0]?.[0] as string;
-			expect(url).toContain("created_after=2026-03-19T00%3A00%3A00Z");
-			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00Z");
+			expect(url).toContain("created_after=2026-03-19T00%3A00%3A00.000Z");
+			expect(url).toContain("created_before=2026-03-20T00%3A00%3A00.000Z");
 		});
 
 		it("rejects non-ISO datetime strings for date filters", async () => {
@@ -401,6 +401,46 @@ describe("Granola Tools", () => {
 		});
 	});
 
+	describe("input validation flexibility", () => {
+		it("accepts date with timezone offset", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00-04:00" }, mockEnv);
+			expect(mockFetch).toHaveBeenCalledTimes(1);
+		});
+
+		it("accepts date with explicit UTC offset", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00+00:00" }, mockEnv);
+			expect(mockFetch).toHaveBeenCalledTimes(1);
+		});
+
+		it("normalizes timezone offset dates to UTC Z in API URL", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			await listGranolaMeetings({ created_after: "2026-03-24T00:00:00-04:00" }, mockEnv);
+			const url = mockFetch.mock.calls[0]?.[0] as string;
+			// -04:00 should be normalized to UTC (04:00:00Z)
+			expect(url).toContain("created_after=2026-03-24T04%3A00%3A00.000Z");
+		});
+
+		it("coerces string limit to number", async () => {
+			mockFetch.mockResolvedValueOnce(okResponse({ notes: [], next_cursor: null }));
+			// Pass "10" as string — should coerce to 10
+			await listGranolaMeetings({ limit: "10" as unknown as number }, mockEnv);
+			const url = mockFetch.mock.calls[0]?.[0] as string;
+			expect(url).toContain("limit=10");
+		});
+
+		it("rejects non-numeric string limit", async () => {
+			await expect(
+				listGranolaMeetings({ limit: "abc" as unknown as number }, mockEnv),
+			).rejects.toThrow();
+		});
+
+		it("rejects date-only string without time component", async () => {
+			await expect(listGranolaMeetings({ created_after: "2026-03-24" }, mockEnv)).rejects.toThrow();
+		});
+	});
+
 	describe("error diagnostics", () => {
 		it("includes response body excerpt for 403", async () => {
 			mockFetch.mockResolvedValueOnce(
@@ -437,9 +477,7 @@ describe("Granola Tools", () => {
 		});
 
 		it("truncates long response bodies to 200 chars", async () => {
-			mockFetch.mockResolvedValueOnce(
-				errorResponse(500, "Internal Server Error", "x".repeat(500)),
-			);
+			mockFetch.mockResolvedValueOnce(errorResponse(500, "Internal Server Error", "x".repeat(500)));
 
 			try {
 				await listGranolaMeetings({}, mockEnv);
@@ -478,14 +516,10 @@ describe("Granola Tools", () => {
 		});
 
 		it("handles HTML response for listGranolaMeetings", async () => {
-			mockFetch.mockResolvedValueOnce(
-				htmlResponse("<html><body>502 Bad Gateway</body></html>"),
-			);
+			mockFetch.mockResolvedValueOnce(htmlResponse("<html><body>502 Bad Gateway</body></html>"));
 			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/expected JSON/i);
 
-			mockFetch.mockResolvedValueOnce(
-				htmlResponse("<html><body>502 Bad Gateway</body></html>"),
-			);
+			mockFetch.mockResolvedValueOnce(htmlResponse("<html><body>502 Bad Gateway</body></html>"));
 			await expect(listGranolaMeetings({}, mockEnv)).rejects.toThrow(/502 Bad Gateway/);
 		});
 
@@ -521,9 +555,7 @@ describe("Granola Tools", () => {
 			);
 
 			mockFetch.mockResolvedValueOnce(okResponse({ documents: [{ id: "d1" }] }));
-			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(
-				/documents/,
-			);
+			await expect(queryGranolaMeetings({ query: "test" }, mockEnv)).rejects.toThrow(/documents/);
 		});
 
 		it("throws descriptive error when notes is not an array", async () => {

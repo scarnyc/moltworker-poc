@@ -107,6 +107,7 @@ const CREDENTIAL_PATTERNS = [
 	/AKIA[0-9A-Z]{16}/g,
 	/BSA-[a-zA-Z0-9]{20,}/g,
 	/bb_live_[a-zA-Z0-9]{20,}/g,
+	/grnl-[a-zA-Z0-9_-]{10,}/g, // granola_api_key
 	/MOLTWORKER_PLACEHOLDER_[A-Z_]+/g,
 ];
 

@@ -47,7 +47,7 @@ const ALLOWED_ROOTS = ["/root/.openclaw/workspace/", "/root/.sessions/", "/root/
 const SHELL_META_RE = /[;|&$`><\n\r\\]/;
 const SUBSHELL_RE = /\$\(|\$\{/;
 
-// 12 patterns — KEEP IN SYNC with src/security/credential-patterns.ts
+// 13 patterns — KEEP IN SYNC with src/security/credential-patterns.ts
 const CREDENTIAL_PATTERNS = [
 	/[0-9]{8,10}:[A-Za-z0-9_-]{35}/g, // telegram_bot_token
 	/ghp_[0-9a-zA-Z]{34,}/g, // github_pat
@@ -60,6 +60,7 @@ const CREDENTIAL_PATTERNS = [
 	/AKIA[0-9A-Z]{16}/g, // aws_access_key
 	/BSA-[a-zA-Z0-9]{20,}/g, // brave_search_key
 	/bb_live_[a-zA-Z0-9]{20,}/g, // browserbase_api_key
+	/grnl-[a-zA-Z0-9_-]{10,}/g, // granola_api_key
 	/MOLTWORKER_PLACEHOLDER_[A-Z_]+/g, // moltworker_placeholder
 ];
 

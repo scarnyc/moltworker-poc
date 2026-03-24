@@ -2,23 +2,19 @@ import { z } from "zod";
 import { validateEgressUrl } from "../security/network-policy";
 import type { Env } from "../types";
 
-const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-
 const GRANOLA_BASE_URL = "https://api.granola.ai/v0";
 const MAX_QUERY_PAGES = 3;
 const PAGE_SIZE = 50;
 
+function toUtcIso(input: string): string {
+	return new Date(input).toISOString();
+}
+
 export const ListGranolaMeetingsSchema = z.object({
-	limit: z.number().int().min(1).max(50).default(10).optional(),
+	limit: z.coerce.number().int().min(1).max(50).default(10).optional(),
 	cursor: z.string().optional(),
-	created_after: z
-		.string()
-		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
-		.optional(),
-	created_before: z
-		.string()
-		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
-		.optional(),
+	created_after: z.string().datetime({ offset: true }).optional(),
+	created_before: z.string().datetime({ offset: true }).optional(),
 });
 
 export const GetGranolaMeetingSchema = z.object({
@@ -31,15 +27,9 @@ export const GetGranolaMeetingSchema = z.object({
 
 export const QueryGranolaMeetingsSchema = z.object({
 	query: z.string().min(2, "Query must be at least 2 characters"),
-	created_after: z
-		.string()
-		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-19T00:00:00Z)")
-		.optional(),
-	created_before: z
-		.string()
-		.regex(ISO_DATETIME_REGEX, "Must be ISO 8601 UTC (e.g. 2026-03-20T00:00:00Z)")
-		.optional(),
-	limit: z.number().int().min(1).max(30).default(10).optional(),
+	created_after: z.string().datetime({ offset: true }).optional(),
+	created_before: z.string().datetime({ offset: true }).optional(),
+	limit: z.coerce.number().int().min(1).max(30).default(10).optional(),
 });
 
 function granolaHeaders(env: Pick<Env, "GRANOLA_API_KEY">): Record<string, string> {
@@ -87,8 +77,8 @@ export async function listGranolaMeetings(
 	const params = new URLSearchParams();
 	params.set("limit", String(input.limit ?? 10));
 	if (input.cursor) params.set("cursor", input.cursor);
-	if (input.created_after) params.set("created_after", input.created_after);
-	if (input.created_before) params.set("created_before", input.created_before);
+	if (input.created_after) params.set("created_after", toUtcIso(input.created_after));
+	if (input.created_before) params.set("created_before", toUtcIso(input.created_before));
 
 	const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
 	// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
@@ -138,8 +128,8 @@ export async function queryGranolaMeetings(
 		const params = new URLSearchParams();
 		params.set("limit", String(PAGE_SIZE));
 		if (cursor) params.set("cursor", cursor);
-		if (input.created_after) params.set("created_after", input.created_after);
-		if (input.created_before) params.set("created_before", input.created_before);
+		if (input.created_after) params.set("created_after", toUtcIso(input.created_after));
+		if (input.created_before) params.set("created_before", toUtcIso(input.created_before));
 
 		const url = `${GRANOLA_BASE_URL}/notes?${params.toString()}`;
 		// Invariant #8: SSRF guard even for hardcoded API URLs (defense-in-depth)
