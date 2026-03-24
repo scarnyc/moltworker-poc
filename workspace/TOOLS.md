@@ -78,12 +78,13 @@ Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the 
 
 The following tools are called via the Worker's MCP server — the trust boundary. The Worker handles credential injection, response filtering, rate limiting, and audit logging.
 
-### Read Tools (auto-approved) — 15 tools
+### Read Tools (auto-approved) — 16 tools
 
 | Tool | Description |
 |------|-------------|
 | `google_gmail_list` | List/search Gmail messages (read-only) |
-| `google_calendar_events` | Get today's calendar events |
+| `google_calendar_events` | Get calendar events (pass `calendarId` for shared calendars; defaults to primary) |
+| `google_calendar_list` | List all calendars (including shared) the user has access to |
 | `google_drive_list` | List/search Google Drive files |
 | `google_keep_list` | List Google Keep notes |
 | `google_keep_get` | Get a specific Google Keep note |
@@ -127,7 +128,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 | Tool | Description |
 |------|-------------|
 | `send_email` | Send email via Gmail |
-| `create_calendar_event` | Create a Google Calendar event |
+| `create_calendar_event` | Create a Google Calendar event (supports `calendarId` for shared calendars) |
 | `create_jira_issue` | Create a new Jira issue |
 | `create_task` | Create a task in the task manager |
 | `update_task` | Update an existing task |
@@ -143,7 +144,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 32 MCP tools** (15 read + 7 browser + 1 notification + 7 write + 2 denied = 32 registered, 30 callable).
+**Total: 33 MCP tools** (16 read + 7 browser + 1 notification + 7 write + 2 denied = 33 registered, 31 callable).
 
 ## HITL Confirmation Flow
 
@@ -157,6 +158,18 @@ When you get a `pending_confirmation` result:
 2. Call `check_confirmation({ confirmation_id: "conf-xxx" })` every 10 seconds.
 3. When status is `approved`: re-call the original tool with the same arguments.
 4. When status is `denied` or `expired`: acknowledge and move on.
+
+## Shared Calendars
+
+To see events from shared or team calendars:
+
+1. Call `google_calendar_list` to discover all available calendars
+2. Find the calendar's `id` (typically an email like `team@group.calendar.google.com`)
+3. Pass that `id` as `calendarId` to `google_calendar_events` or `create_calendar_event`
+
+When checking "any meetings today?", always list calendars first and check each one — don't assume primary has everything.
+
+**Note:** Only calendars subscribed/added in the connected Google account will appear. If a shared calendar is missing, it needs to be added via Google Calendar settings. Calendars with `freeBusyReader` access will only show busy/free slots (events appear as "Untitled Event").
 
 ## Tool Hygiene
 

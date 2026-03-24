@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	CalendarEventsSchema,
+	CalendarListSchema,
 	DriveListSchema,
 	GmailListSchema,
 	calendarEventsTool,
+	calendarListTool,
 	driveListTool,
 	gmailListTool,
 	resetTokenCache,
@@ -59,9 +61,18 @@ describe("Google Read Tools — metadata", () => {
 		expect(driveListTool.credentialKey).toBe("GOOGLE_REFRESH_TOKEN_READONLY");
 	});
 
+	it("calendarListTool has requiresHitl: false (read-only)", () => {
+		expect(calendarListTool.requiresHitl).toBe(false);
+	});
+
+	it("calendarListTool has credentialKey set", () => {
+		expect(calendarListTool.credentialKey).toBe("GOOGLE_REFRESH_TOKEN_READONLY");
+	});
+
 	it("tools have correct names", () => {
 		expect(gmailListTool.name).toBe("google_gmail_list");
 		expect(calendarEventsTool.name).toBe("google_calendar_events");
+		expect(calendarListTool.name).toBe("google_calendar_list");
 		expect(driveListTool.name).toBe("google_drive_list");
 	});
 });
@@ -99,9 +110,31 @@ describe("Zod schemas", () => {
 	describe("CalendarEventsSchema", () => {
 		it("allows empty object (defaults applied at handler level)", () => {
 			const result = CalendarEventsSchema.parse({});
+			expect(result.calendarId).toBe("primary");
 			expect(result.timeMin).toBeUndefined();
 			expect(result.timeMax).toBeUndefined();
 			expect(result.maxResults).toBe(20);
+		});
+
+		it("defaults calendarId to 'primary' when not specified", () => {
+			const result = CalendarEventsSchema.parse({});
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("accepts custom calendarId", () => {
+			const result = CalendarEventsSchema.parse({
+				calendarId: "shared@group.calendar.google.com",
+			});
+			expect(result.calendarId).toBe("shared@group.calendar.google.com");
+		});
+
+		it("rejects empty calendarId", () => {
+			expect(() => CalendarEventsSchema.parse({ calendarId: "" })).toThrow();
+		});
+
+		it("rejects calendarId with control characters", () => {
+			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\nid" })).toThrow();
+			expect(() => CalendarEventsSchema.parse({ calendarId: "cal\x00id" })).toThrow();
 		});
 
 		it("rejects maxResults above 50", () => {
@@ -119,6 +152,21 @@ describe("Zod schemas", () => {
 			});
 			expect(result.timeMin).toBe("2026-03-18T00:00:00Z");
 			expect(result.timeMax).toBe("2026-03-19T00:00:00Z");
+		});
+	});
+
+	describe("CalendarListSchema", () => {
+		it("applies default maxResults of 100", () => {
+			const result = CalendarListSchema.parse({});
+			expect(result.maxResults).toBe(100);
+		});
+
+		it("rejects maxResults above 250", () => {
+			expect(() => CalendarListSchema.parse({ maxResults: 251 })).toThrow();
+		});
+
+		it("rejects maxResults below 1", () => {
+			expect(() => CalendarListSchema.parse({ maxResults: 0 })).toThrow();
 		});
 	});
 
@@ -533,6 +581,140 @@ describe("calendarEventsTool.handler", () => {
 
 		const headers = mockFetch.mock.calls[1]?.[1]?.headers as Record<string, string>;
 		expect(headers.Authorization).toBe("Bearer ya29.read-token");
+	});
+
+	it("uses custom calendarId in Calendar API URL", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarEventsTool.handler({ calendarId: "shared@group.calendar.google.com" }, mockEnv);
+
+		const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+		expect(calUrl).toContain("calendars/shared%40group.calendar.google.com/events");
+	});
+
+	it("URL-encodes calendarId with special characters", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarEventsTool.handler({ calendarId: "user@example.com" }, mockEnv);
+
+		const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+		expect(calUrl).toContain("calendars/user%40example.com/events");
+		expect(calUrl).not.toContain("calendars/user@example.com/events");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// calendar_list handler
+// ---------------------------------------------------------------------------
+
+describe("calendarListTool.handler", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		resetTokenCache();
+	});
+
+	it("refreshes token then calls calendarList API", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarListTool.handler({}, mockEnv);
+
+		expect(mockFetch.mock.calls[0]?.[0]).toBe("https://oauth2.googleapis.com/token");
+		expect(mockFetch.mock.calls[1]?.[0]).toContain(
+			"googleapis.com/calendar/v3/users/me/calendarList",
+		);
+	});
+
+	it("returns calendar list with id, summary, accessRole, primary, timeZone", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({
+				items: [
+					{
+						id: "user@gmail.com",
+						summary: "My Calendar",
+						accessRole: "owner",
+						primary: true,
+						timeZone: "America/New_York",
+					},
+					{
+						id: "team@group.calendar.google.com",
+						summary: "Team Calendar",
+						accessRole: "reader",
+						timeZone: "America/Chicago",
+					},
+				],
+			}),
+		});
+
+		const result = await calendarListTool.handler({}, mockEnv);
+		const parsed = JSON.parse(result.content);
+
+		expect(parsed.calendars).toHaveLength(2);
+		expect(parsed.calendars[0]).toEqual({
+			id: "user@gmail.com",
+			summary: "My Calendar",
+			accessRole: "owner",
+			primary: true,
+			timeZone: "America/New_York",
+		});
+		expect(parsed.calendars[1]).toEqual({
+			id: "team@group.calendar.google.com",
+			summary: "Team Calendar",
+			accessRole: "reader",
+			primary: false,
+			timeZone: "America/Chicago",
+		});
+	});
+
+	it("returns empty calendars array when no calendars", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({}),
+		});
+
+		const result = await calendarListTool.handler({}, mockEnv);
+		const parsed = JSON.parse(result.content);
+		expect(parsed.calendars).toEqual([]);
+	});
+
+	it("passes Bearer token in Authorization header", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarListTool.handler({}, mockEnv);
+
+		const headers = mockFetch.mock.calls[1]?.[1]?.headers as Record<string, string>;
+		expect(headers.Authorization).toBe("Bearer ya29.read-token");
+	});
+
+	it("throws on calendarList API error", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: false,
+			status: 403,
+			statusText: "Forbidden",
+		});
+
+		await expect(calendarListTool.handler({}, mockEnv)).rejects.toThrow(
+			"Google API error: 403 Forbidden",
+		);
 	});
 });
 

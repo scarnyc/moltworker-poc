@@ -19,6 +19,7 @@ export const SendEmailSchema = z.object({
 });
 
 export const CreateCalendarEventSchema = z.object({
+	calendarId: z.string().min(1).max(256).regex(/^[a-zA-Z0-9@._+\-]+$/).default("primary"),
 	summary: z.string().min(1, "Summary is required"),
 	startTime: z.string().datetime({ message: "Start time must be ISO 8601" }),
 	endTime: z.string().datetime({ message: "End time must be ISO 8601" }),
@@ -88,7 +89,7 @@ async function createCalendarEventHandler(
 	const input = CreateCalendarEventSchema.parse(args);
 	const token = await getWriteToken(env);
 
-	const calUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+	const calUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(input.calendarId)}/events`;
 	validateEgressUrl(calUrl);
 
 	const res = await fetch(calUrl, {
