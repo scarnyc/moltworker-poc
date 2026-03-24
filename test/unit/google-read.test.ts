@@ -120,6 +120,29 @@ describe("Zod schemas", () => {
 			expect(result.timeMin).toBe("2026-03-18T00:00:00Z");
 			expect(result.timeMax).toBe("2026-03-19T00:00:00Z");
 		});
+
+		it("calendarId defaults to 'primary' when omitted", () => {
+			const result = CalendarEventsSchema.parse({});
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("accepts valid email as calendarId", () => {
+			const result = CalendarEventsSchema.parse({
+				calendarId: "billyscardino@gmail.com",
+			});
+			expect(result.calendarId).toBe("billyscardino@gmail.com");
+		});
+
+		it("accepts 'primary' as explicit calendarId", () => {
+			const result = CalendarEventsSchema.parse({ calendarId: "primary" });
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("rejects invalid calendarId values", () => {
+			expect(() =>
+				CalendarEventsSchema.parse({ calendarId: "not-an-email" }),
+			).toThrow();
+		});
 	});
 
 	describe("DriveListSchema", () => {
@@ -533,6 +556,22 @@ describe("calendarEventsTool.handler", () => {
 
 		const headers = mockFetch.mock.calls[1]?.[1]?.headers as Record<string, string>;
 		expect(headers.Authorization).toBe("Bearer ya29.read-token");
+	});
+
+	it("uses custom calendarId in URL when specified", async () => {
+		mockTokenRefresh();
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ items: [] }),
+		});
+
+		await calendarEventsTool.handler(
+			{ calendarId: "billyscardino@gmail.com" },
+			mockEnv,
+		);
+
+		const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+		expect(calUrl).toContain("calendars/billyscardino%40gmail.com/events");
 	});
 });
 

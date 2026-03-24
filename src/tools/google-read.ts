@@ -144,6 +144,7 @@ export const gmailListTool = {
 // ---------------------------------------------------------------------------
 
 export const CalendarEventsSchema = z.object({
+	calendarId: z.string().email().or(z.literal("primary")).default("primary"),
 	timeMin: z.string().datetime({ offset: true }).optional(),
 	timeMax: z.string().datetime({ offset: true }).optional(),
 	maxResults: z.number().min(1).max(50).default(20),
@@ -173,7 +174,8 @@ async function calendarEventsHandler(
 		maxResults: String(input.maxResults),
 	});
 
-	const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`;
+	const calId = encodeURIComponent(input.calendarId);
+	const url = `https://www.googleapis.com/calendar/v3/calendars/${calId}/events?${params}`;
 	const data = (await googleGet(url, token)) as {
 		items?: Array<{
 			summary: string;
@@ -196,7 +198,8 @@ async function calendarEventsHandler(
 
 export const calendarEventsTool = {
 	name: "google_calendar_events",
-	description: "List calendar events for a time range (defaults to today, read-only)",
+	description:
+		"List calendar events for a time range (defaults to today, read-only). Use calendarId to query shared calendars by email.",
 	inputSchema: CalendarEventsSchema,
 	requiresHitl: false as const,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",

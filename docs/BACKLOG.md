@@ -29,13 +29,14 @@
 - [x] Typing or thinking indicator 
 - [x] Briefing returns in markdown - strip out all formatting
 - [x] Granola is erroring out
-- [ ] Telegram HITL confirmation flow works on all requests
-- [ ] Fix JIRA issue - Jira search tool is failing with a server-side 500
+- [x] Fix JIRA issue - 410 Gone from deprecated /search endpoint, migrated to /search/jql (PR #28)
 - [ ] Shared calendar issue
 - [ ] Ensure the scheduled briefing cron job works
+- [ ] OC is requesting approval to web-browse read requests for the same website over and over again: `Tool: browser_evaluate Category: web-browse Direction: 👁️ READ` | approvals do not go through "Sorry, something went wrong processing your request. Please try again."
 - [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
 - [ ] Check if the shared memory store is actually working
-- [ ] Verify obsidian notes script is being loaded 
+- [ ] Verify obsidian notes script is being loaded
+- [ ] Telegram HITL confirmation flow works on all requests
 - [ ] Perform a memory purge once it's all set
 - [ ] Update TASKS.md with the most recent priorities
 

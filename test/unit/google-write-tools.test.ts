@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	CreateCalendarEventSchema,
 	createCalendarEvent,
 	createKeepNote,
 	createKeepNoteTool,
@@ -234,6 +235,61 @@ describe("Google Write Tools", () => {
 					mockEnv,
 				),
 			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+		});
+	});
+
+	describe("CreateCalendarEventSchema", () => {
+		it("defaults calendarId to 'primary' when omitted", () => {
+			const result = CreateCalendarEventSchema.parse({
+				summary: "Meeting",
+				startTime: "2026-03-25T10:00:00Z",
+				endTime: "2026-03-25T11:00:00Z",
+			});
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("accepts valid email as calendarId", () => {
+			const result = CreateCalendarEventSchema.parse({
+				calendarId: "billyscardino@gmail.com",
+				summary: "Meeting",
+				startTime: "2026-03-25T10:00:00Z",
+				endTime: "2026-03-25T11:00:00Z",
+			});
+			expect(result.calendarId).toBe("billyscardino@gmail.com");
+		});
+
+		it("rejects invalid calendarId (not email, not 'primary')", () => {
+			expect(() =>
+				CreateCalendarEventSchema.parse({
+					calendarId: "not-valid",
+					summary: "Meeting",
+					startTime: "2026-03-25T10:00:00Z",
+					endTime: "2026-03-25T11:00:00Z",
+				}),
+			).toThrow();
+		});
+	});
+
+	describe("createCalendarEvent calendarId routing", () => {
+		it("uses custom calendarId in URL when specified", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-custom-cal", htmlLink: "https://..." }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					calendarId: "billyscardino@gmail.com",
+					summary: "Test",
+					startTime: "2026-03-25T10:00:00Z",
+					endTime: "2026-03-25T11:00:00Z",
+				},
+				mockEnv,
+			);
+
+			const calendarUrl = mockFetch.mock.calls[1]?.[0] as string;
+			expect(calendarUrl).toContain("calendars/billyscardino%40gmail.com/events");
 		});
 	});
 

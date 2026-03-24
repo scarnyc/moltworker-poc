@@ -19,6 +19,7 @@ export const SendEmailSchema = z.object({
 });
 
 export const CreateCalendarEventSchema = z.object({
+	calendarId: z.string().email().or(z.literal("primary")).default("primary"),
 	summary: z.string().min(1, "Summary is required"),
 	startTime: z.string().datetime({ message: "Start time must be ISO 8601" }),
 	endTime: z.string().datetime({ message: "End time must be ISO 8601" }),
@@ -88,7 +89,8 @@ async function createCalendarEventHandler(
 	const input = CreateCalendarEventSchema.parse(args);
 	const token = await getWriteToken(env);
 
-	const calUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+	const calId = encodeURIComponent(input.calendarId);
+	const calUrl = `https://www.googleapis.com/calendar/v3/calendars/${calId}/events`;
 	validateEgressUrl(calUrl);
 
 	const res = await fetch(calUrl, {
@@ -134,7 +136,8 @@ export const sendEmailTool = {
 
 export const createCalendarEventTool = {
 	name: "create_calendar_event",
-	description: "Create a Google Calendar event (requires approval)",
+	description:
+		"Create a Google Calendar event (requires approval). Use calendarId to target a shared calendar by email.",
 	inputSchema: CreateCalendarEventSchema,
 	requiresHitl: true as const,
 	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",

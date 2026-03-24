@@ -292,6 +292,13 @@ Carried forward from Sentinel's 12 invariants, adapted for Cloudflare. These are
 - Local MCP server: `container/local-tools.js` runs as second MCP server (`mcp.servers.local` in openclaw.json). Uses `execFile` with stripped env (PATH only) for container_shell tool. Audit POSTs to Worker `/api/sandbox/audit`.
 - Workspace files synced to R2: after editing `workspace/*.md`, upload to R2 via `npx wrangler r2 object put "moltworker-workspace/workspace/<FILENAME>" --file workspace/<FILENAME> --remote`
 
+### Jira API
+- Jira search endpoint: `/rest/api/3/search/jql` (NOT `/rest/api/3/search` — removed by Atlassian, returns 410 Gone, CHANGE-2046)
+- Other Jira endpoints (`/issue`, `/issue/{key}`) still use `/rest/api/3/` base path
+
+### GitHub CLI
+- `gh pr create` may fail with `x509: OSStatus -26276` — workaround: `GIT_SSL_NO_VERIFY=1 gh pr create ...`
+
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
 - Semantic commits: `feat:`, `fix:`, `test:`, `refactor:`, `docs:`, `chore:`
