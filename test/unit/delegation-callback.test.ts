@@ -58,6 +58,7 @@ function createTestEnv(r2Override?: ReturnType<typeof createMockR2>): TestEnv {
 function createMockDeps(): CallbackDeps {
 	return {
 		sendMessage: vi.fn().mockResolvedValue({ content: '{"ok":true}' }),
+		sendChatAction: vi.fn().mockResolvedValue(undefined),
 	};
 }
 
@@ -69,7 +70,7 @@ const METADATA = {
 	createdAt: "2026-03-23T21:00:00.000Z",
 };
 
-function makeApp(env: TestEnv, deps: CallbackDeps) {
+function makeApp(_env: TestEnv, deps: CallbackDeps) {
 	const app = new Hono<{ Bindings: TestEnv }>();
 	app.post("/callback", (c) => handleDelegationCallback(c as never, deps));
 	return app;
@@ -404,5 +405,63 @@ describe("handleDelegationCallback", () => {
 			(args: unknown[]) => args[1] === "telegram_delegation_complete",
 		);
 		expect(completeAction).toBeDefined();
+	});
+
+	it("sends typing indicator before response message", async () => {
+		const r2 = createMockR2();
+		r2._store.set("sessions/tg-12345-100/current/metadata.json", JSON.stringify(METADATA));
+		r2._store.set("sessions/tg-12345-100/current/response.md", "Here is your answer.");
+		const env = createTestEnv(r2);
+		const deps = createMockDeps();
+
+		// Track call order
+		const callOrder: string[] = [];
+		(deps.sendChatAction as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+			callOrder.push("chatAction");
+		});
+		(deps.sendMessage as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+			callOrder.push("sendMessage");
+			return { content: '{"ok":true}' };
+		});
+
+		const app = makeApp(env, deps);
+		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
+
+		expect(res.status).toBe(200);
+		expect(deps.sendChatAction).toHaveBeenCalled();
+		expect(deps.sendMessage).toHaveBeenCalled();
+		expect(callOrder).toEqual(["chatAction", "sendMessage"]);
+	});
+
+	it("still sends response even if typing indicator rejects", async () => {
+		const r2 = createMockR2();
+		r2._store.set("sessions/tg-12345-100/current/metadata.json", JSON.stringify(METADATA));
+		r2._store.set("sessions/tg-12345-100/current/response.md", "Response works.");
+		const env = createTestEnv(r2);
+		const deps = createMockDeps();
+		// Real sendTelegramChatAction never throws (internal try/catch), but the DI mock
+		// can reject to verify the handler doesn't depend on that guarantee
+		(deps.sendChatAction as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("Network fail"));
+
+		const app = makeApp(env, deps);
+		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
+
+		expect(res.status).toBe(200);
+		expect(deps.sendMessage).toHaveBeenCalled();
+	});
+
+	it("does not send typing indicator on empty-response timeout path", async () => {
+		const r2 = createMockR2();
+		r2._store.set("sessions/tg-12345-100/current/metadata.json", JSON.stringify(METADATA));
+		// No response.md — simulates timeout/empty response
+		const env = createTestEnv(r2);
+		const deps = createMockDeps();
+
+		const app = makeApp(env, deps);
+		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
+
+		expect(res.status).toBe(200);
+		// Typing indicator should NOT fire on the early-return timeout path
+		expect(deps.sendChatAction).not.toHaveBeenCalled();
 	});
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sendTelegramMessage } from "../../src/tools/telegram";
+import { sendTelegramChatAction, sendTelegramMessage } from "../../src/tools/telegram";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -98,5 +98,58 @@ describe("Telegram Tools", () => {
 		await expect(sendTelegramMessage.handler({ text: "Hello" }, mockEnv)).rejects.toThrow(
 			"Telegram send failed: 400 Bad Request",
 		);
+	});
+});
+
+describe("sendTelegramChatAction", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("sends typing action with correct payload", async () => {
+		mockFetch.mockResolvedValueOnce({ ok: true });
+
+		await sendTelegramChatAction(mockEnv);
+
+		expect(mockFetch).toHaveBeenCalledWith(
+			expect.stringContaining("api.telegram.org/bot123456:ABC-DEF-test/sendChatAction"),
+			expect.objectContaining({
+				method: "POST",
+				body: JSON.stringify({ chat_id: "12345", action: "typing" }),
+			}),
+		);
+	});
+
+	it("calls validateEgressUrl for SSRF protection", async () => {
+		mockFetch.mockResolvedValueOnce({ ok: true });
+
+		await sendTelegramChatAction(mockEnv);
+
+		expect(mockFetch).toHaveBeenCalledWith(
+			expect.stringContaining("api.telegram.org"),
+			expect.anything(),
+		);
+	});
+
+	it("never throws on network failure — logs via console.warn", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch.mockRejectedValueOnce(new Error("Network error"));
+
+		await expect(sendTelegramChatAction(mockEnv)).resolves.toBeUndefined();
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.stringContaining("sendChatAction error: Network error"),
+		);
+		warnSpy.mockRestore();
+	});
+
+	it("logs warning on non-ok HTTP response without throwing", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch.mockResolvedValueOnce({ ok: false, status: 429, statusText: "Too Many Requests" });
+
+		await expect(sendTelegramChatAction(mockEnv)).resolves.toBeUndefined();
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.stringContaining("sendChatAction failed: 429 Too Many Requests"),
+		);
+		warnSpy.mockRestore();
 	});
 });

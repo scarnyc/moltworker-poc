@@ -378,4 +378,58 @@ describe("Telegram Webhook Handler", () => {
 			expect(res.status).toBe(400);
 		});
 	});
+
+	it("sends typing indicator when a text message arrives", async () => {
+		const db = makeDb();
+		const { app, mockEnv } = createTestApp(db);
+
+		// Need executionCtx for waitUntil in text message branch
+		const mockWaitUntil = vi.fn();
+		const req = makeWebhookRequest({
+			message: {
+				message_id: 200,
+				chat: { id: 12345 },
+				text: "Hello bot",
+			},
+		});
+
+		const res = await app.fetch(req, mockEnv, {
+			waitUntil: mockWaitUntil,
+			passThroughOnException: vi.fn(),
+		});
+
+		expect(res.status).toBe(200);
+
+		// Verify sendChatAction was called (one of the fetch calls should be to /sendChatAction)
+		const chatActionCall = mockFetch.mock.calls.find(
+			(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+		);
+		expect(chatActionCall).toBeDefined();
+		const body = JSON.parse(chatActionCall?.[1]?.body as string);
+		expect(body.chat_id).toBe("12345");
+		expect(body.action).toBe("typing");
+	});
+
+	it("does not send typing indicator for unauthorized text messages", async () => {
+		const db = makeDb();
+		const { app, mockEnv } = createTestApp(db);
+
+		const req = makeWebhookRequest({
+			message: {
+				message_id: 300,
+				chat: { id: 99999 }, // Unauthorized user
+				text: "Sneaky message",
+			},
+		});
+
+		const res = await app.fetch(req, mockEnv);
+
+		expect(res.status).toBe(403);
+
+		// Verify NO sendChatAction call was made
+		const chatActionCall = mockFetch.mock.calls.find(
+			(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+		);
+		expect(chatActionCall).toBeUndefined();
+	});
 });

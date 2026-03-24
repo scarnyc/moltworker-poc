@@ -25,33 +25,35 @@
 - [x] Improve logging: What we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
 - [x] Allow: ["group:fs"] / fs.workspaceOnly 
 - [x] Remove the "On it Chief" container msg - just talk to openclaw
-- [ ] Fix directory workspace listing tool
-- [ ] Typing or thinking indicator
-- [ ] Ensure the scheduled briefing cron job works
-- [ ] Audit current set of security settings & and make sure that they're working as expected
-- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.)
-- [ ] Telegram HITL confirmation flow works on all reqeuests 
-- [ ] Briefing returns in markdown - strip out all formatting
+- [x] Fix directory workspace listing tool
+- [x] Typing or thinking indicator 
+- [x] Briefing returns in markdown - strip out all formatting
+- [ ] Telegram HITL confirmation flow works on all requests
 - [ ] Fix JIRA issue - Jira search tool is failing with a server-side 500
 - [ ] Granola is erroring out
 - [ ] Shared calendar issue
-- [ ] Reduce command channel attack vectors (ie. email is not a command channel only gateway command channels)
+- [ ] Ensure the scheduled briefing cron job works
+- [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
+- [ ] Check if the shared memory store is actually working
 - [ ] Verify obsidian notes script is being loaded 
 - [ ] Perform a memory purge once it's all set
-- [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
+- [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
-- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
-- [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
-- [ ] Create state machine diagram
-- [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
-
-## v.4 (Deploy)
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Research and apply intelligent reasoning optimization across all model providers
-- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via notes
-- [ ] Create guide to make it more intuitive and user friendly            
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via  | Tier 3: Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
+
+## v.4 (Deploy)
+
+- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc
+- [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
+- [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
+- [ ] Audit current set of security settings & and make sure that they're working as expected
+- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.)
+- [ ] Create guide to make it more intuitive and user friendly
+- [ ] Create state machine diagram and explain how the platform works            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.5 (Deploy)
