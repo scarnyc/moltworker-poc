@@ -566,6 +566,10 @@ async function handleToolCall(
 				}
 			}
 
+			// NOTE: HITL control-flow responses use ad-hoc JSON shapes (status/message),
+			// NOT MCP-compliant ContentBlock[] format. The MCP content transform at the
+			// end of this function only fires for successful tool results. The MCP client
+			// (OpenClaw) must handle both response shapes.
 			if (status === "pending") {
 				console.warn(
 					`[${requestId}] HITL: poll loop timed out for tool="${toolName}" confirmation="${confirmation.confirmationId}" after ${Date.now() - start}ms`,
@@ -702,6 +706,8 @@ async function handleToolCall(
 	}
 
 	// Apply credential filter to response (Invariant #1)
+	// NOTE: The stringify->filter->parse pipeline assumes credential/PII filters
+	// only modify string values within JSON, never corrupt key names like `isError`.
 	const filtered = filterCredentials(JSON.stringify(result));
 
 	// Apply PII scrubbing (Invariant #10)

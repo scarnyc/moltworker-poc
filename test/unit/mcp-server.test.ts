@@ -185,7 +185,9 @@ describe("MCP Server Handler", () => {
 		const json = (await res.json()) as Record<string, unknown>;
 		expect(json.jsonrpc).toBe("2.0");
 		expect(json.id).toBe(1);
-		expect(json.result).toMatchObject({ content: "echo: hello" });
+		expect(json.result).toMatchObject({
+			content: [{ type: "text", text: "echo: hello" }],
+		});
 	});
 
 	it("applies credential filter to tool response (Invariant #1)", async () => {
@@ -342,7 +344,9 @@ describe("MCP Server Handler", () => {
 		const json = (await res.json()) as Record<string, unknown>;
 		const result = json.result as Record<string, unknown>;
 		// Should have the tool result, not pending_confirmation
-		expect(result).toMatchObject({ content: "email sent" });
+		expect(result).toMatchObject({
+			content: [{ type: "text", text: "email sent" }],
+		});
 		expect(sendEmailHandler).toHaveBeenCalled();
 	});
 
@@ -418,7 +422,9 @@ describe("MCP Server Handler", () => {
 		const json = (await res.json()) as Record<string, unknown>;
 		const result = json.result as Record<string, unknown>;
 		// Tool should execute directly without requesting confirmation
-		expect(result).toMatchObject({ content: "email sent" });
+		expect(result).toMatchObject({
+			content: [{ type: "text", text: "email sent" }],
+		});
 		expect(requestConfirmation).not.toHaveBeenCalled();
 		expect(sendEmailHandler).toHaveBeenCalled();
 	});
@@ -746,10 +752,13 @@ describe("MCP Server Handler", () => {
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
-		const result = json.result as { content: string };
-		expect(result.content).toContain("[PII_REDACTED]");
-		expect(result.content).not.toContain("123-45-6789");
-		expect(result.content).not.toContain("(555) 123-4567");
+		const result = json.result as {
+			content: Array<{ type: string; text: string }>;
+		};
+		const text = result.content[0].text;
+		expect(text).toContain("[PII_REDACTED]");
+		expect(text).not.toContain("123-45-6789");
+		expect(text).not.toContain("(555) 123-4567");
 	});
 
 	it("truncates oversized tool output (>512KB)", async () => {
@@ -773,6 +782,45 @@ describe("MCP Server Handler", () => {
 		expect(mockAuditLogger.log).toHaveBeenCalledWith(
 			expect.objectContaining({ action: "output_truncated" }),
 		);
+	});
+
+	it("force-coerces non-string content to MCP ContentBlock format", async () => {
+		const app = createTestApp();
+		// Simulate a tool returning { content: null } — unexpected but possible after filter pipeline
+		echoHandler.mockResolvedValueOnce({ content: null });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as {
+			content: Array<{ type: string; text: string }>;
+		};
+		// Should force-coerce null to "null" string, not pass through raw null
+		expect(result.content[0].type).toBe("text");
+		expect(result.content[0].text).toBe("null");
+	});
+
+	it("handles tool result with no content field gracefully", async () => {
+		const app = createTestApp();
+		// Simulate a tool returning { data: "..." } — no content field
+		echoHandler.mockResolvedValueOnce({ data: "unexpected shape" } as unknown as { content: string });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
+			undefined,
+			testEnv,
+		);
+
+		// Should not crash — returns whatever JSON was parsed
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.jsonrpc).toBe("2.0");
+		expect(json.result).toBeDefined();
 	});
 
 	it("returns 504 on tool timeout (simulated via DOMException)", async () => {

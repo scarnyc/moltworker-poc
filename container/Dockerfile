@@ -14,6 +14,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
 
 # OpenClaw (skill framework + shell environment)
 # Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
+# TODO: Add --check-integrity or verify SHA for supply chain security
 RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
 
 # OpenClaw environment
