@@ -13,7 +13,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
     rm /tmp/tigrisfs.deb
 
 # OpenClaw (skill framework + shell environment)
-# Pin to latest at build time; bust cache to upgrade: change the echo string
+# Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
 RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
 
 # OpenClaw environment

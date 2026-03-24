@@ -43,15 +43,15 @@ Sync the 2 missing fields from the reference config into the deployed config. No
 | Concern | Mitigation |
 |---------|-----------|
 | File writes outside workspace | `fs.workspaceOnly: true` confines to `/root/.openclaw/workspace/` |
-| Credential leakage via fs | Container has no real credentials (OPENAI_API_KEY = SANDBOX_AUTH_TOKEN) |
+| Credential leakage via fs | Container has no LLM API keys (OPENAI_API_KEY is set to SANDBOX_AUTH_TOKEN for Worker auth). R2 FUSE credentials are present but scoped to storage only. |
 | Workspace = R2 FUSE mount | Writes persist to `moltworker-workspace:workspace/` R2 bucket |
-| Config crash regression | Blast radius limited: container fails → entrypoint captures error → Worker polls 5 min → Telegram gets timeout message |
+| Config crash regression | Blast radius limited: container fails → entrypoint captures error → delegation callback notifies Worker → Telegram gets error message. For cron briefings, `pollForResponse()` is the fallback (5 min timeout). |
 | Path traversal | `fs.workspaceOnly` is OpenClaw's native path confinement; Worker-side `path-whitelist.ts` provides defense-in-depth for MCP tools |
 
 ### Invariants Maintained
 
 - **#1 (No credentials in output):** Native fs tools operate within container only; output goes through Worker credential filter before Telegram
-- **#4 (Memory caps):** Worker-side caps (`src/security/memory-caps.ts`, 256KB/entry, 10MB/session) apply only to MCP-routed writes. Native fs writes bypass these caps but are bounded by the container's ephemeral lifecycle and R2 bucket quotas.
+- **#4 (Memory caps):** Worker-side caps (`src/security/memory-caps.ts`, 256KB/entry, 10MB/session) apply only to MCP-routed writes. Native fs writes bypass these caps but are bounded by the container's ephemeral lifecycle and R2 free-tier storage limits (10GB).
 - **#5 (No credentials in memory):** Container workspace has no credentials to write
 - **#11 (Loop guard):** OpenClaw's native `loopDetection` config (already in deployed config) covers native tool loops.
 - **#12 (Path whitelist):** `fs.workspaceOnly` provides equivalent confinement to Worker-side path whitelist

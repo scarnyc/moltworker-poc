@@ -7,7 +7,7 @@
  * until the file appears or a timeout is reached.
  */
 
-/** Default polling interval: 10 seconds between R2 get() attempts. */
+/** Default polling interval: 5 seconds between R2 get() attempts. */
 export const POLL_INTERVAL_MS = 5_000;
 
 /** Default polling timeout: 5 minutes max wait for OpenClaw response. */
