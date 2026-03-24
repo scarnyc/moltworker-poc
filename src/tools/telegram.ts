@@ -42,6 +42,23 @@ export const sendTelegramMessage = {
 	handler: sendTelegramMessageHandler,
 };
 
+/**
+ * Send a chat action (e.g. "typing") indicator to Telegram.
+ * Best-effort — never throws on failure (UX sugar, not critical).
+ */
+export async function sendTelegramChatAction(
+	env: Pick<Env, "TELEGRAM_BOT_TOKEN" | "TELEGRAM_CHAT_ID">,
+	action: "typing" = "typing",
+): Promise<void> {
+	const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendChatAction`;
+	validateEgressUrl(url);
+	await fetch(url, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, action }),
+	});
+}
+
 export const sendTelegramMessageTool = {
 	name: "send_telegram_message",
 	description: "Send a message to the user via Telegram",

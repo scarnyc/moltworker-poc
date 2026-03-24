@@ -10,9 +10,11 @@
  *   2. Read delegation metadata from R2 (chatId, messageId, requestId)
  *   3. Read agent response from R2
  *   4. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
- *   5. Send filtered response to Telegram
- *   6. Persist conversation context to R2
- *   7. Audit-log completion
+ *   5. Strip debug JSON lines
+ *   6. Refresh typing indicator
+ *   7. Send filtered response to Telegram
+ *   8. Persist conversation context to R2
+ *   9. Audit-log completion
  *
  * Security invariants enforced:
  *   #1 — no credentials in agent-visible output (credential filter on response)
@@ -28,7 +30,7 @@ import { containsCredential, filterCredentials } from "../security/credential-fi
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
-import { sendTelegramMessage } from "../tools/telegram";
+import { sendTelegramChatAction, sendTelegramMessage } from "../tools/telegram";
 import type { Env } from "../types";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
@@ -59,10 +61,12 @@ interface ConversationEntry {
  */
 export interface CallbackDeps {
 	sendMessage: typeof sendTelegramMessage.handler;
+	sendChatAction: typeof sendTelegramChatAction;
 }
 
 const defaultCallbackDeps: CallbackDeps = {
 	sendMessage: sendTelegramMessage.handler,
+	sendChatAction: sendTelegramChatAction,
 };
 
 export async function handleDelegationCallback(
@@ -109,9 +113,10 @@ export async function handleDelegationCallback(
 		// 4. Handle empty/missing response — use errorSummary from callback payload as fallback
 		if (!rawResponse || rawResponse.trim().length === 0) {
 			const hasError = exitCode !== undefined && exitCode !== 0;
-			const fallbackText = hasError && errorSummary
-				? scrubPii(filterCredentials(`Container exited with code ${exitCode}:\n${errorSummary}`))
-				: "Sorry, I wasn't able to complete your request in time. Please try again.";
+			const fallbackText =
+				hasError && errorSummary
+					? scrubPii(filterCredentials(`Container exited with code ${exitCode}:\n${errorSummary}`))
+					: "Sorry, I wasn't able to complete your request in time. Please try again.";
 
 			try {
 				await deps.sendMessage({ text: fallbackText }, c.env);
@@ -143,14 +148,17 @@ export async function handleDelegationCallback(
 				"Agent processed the request but the response was filtered. Please try again.";
 		}
 
-		// 6. Send filtered response to Telegram
+		// 6. Refresh typing indicator before sending response
+		await deps.sendChatAction(c.env).catch(() => {});
+
+		// 7. Send filtered response to Telegram
 		// No parseMode — agent responses may contain Markdown-conflicting chars
 		await deps.sendMessage({ text: safeResponse }, c.env);
 
-		// 7. Persist conversation context
+		// 8. Persist conversation context
 		await persistContext(c.env.R2_SESSIONS, sessionId, metadata, safeResponse, auditLogger);
 
-		// 8. Audit completion
+		// 9. Audit completion
 		await auditLogger.logBestEffort({
 			request_id: metadata.requestId,
 			action: "telegram_delegation_complete",

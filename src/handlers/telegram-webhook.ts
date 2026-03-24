@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { timingSafeEqual } from "../security/timing-safe";
+import { sendTelegramChatAction } from "../tools/telegram";
 import type { Env } from "../types";
 import { handleTelegramDelegation } from "./telegram-delegation";
 
@@ -57,6 +58,8 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 			if (msg.chat.id !== authorizedChatId) {
 				return c.json({ error: "Unauthorized user" }, 403);
 			}
+			// Send typing indicator immediately for instant UX feedback
+			sendTelegramChatAction(c.env).catch(() => {});
 			// Fire-and-forget delegation; respond 200 immediately to Telegram
 			c.executionCtx.waitUntil(
 				handleTelegramDelegation(c.env, {
