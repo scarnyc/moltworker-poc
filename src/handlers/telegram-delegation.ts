@@ -72,13 +72,11 @@ export type DelegationEnv = Pick<
 export interface DelegationDeps {
 	createContainer: typeof createOpenClawContainer;
 	refreshToken: typeof refreshReadOnlyToken;
-	sendAck: typeof sendTelegramAck;
 }
 
 const defaultDeps: DelegationDeps = {
 	createContainer: createOpenClawContainer,
 	refreshToken: refreshReadOnlyToken,
-	sendAck: sendTelegramAck,
 };
 
 /**
@@ -170,10 +168,7 @@ export async function handleTelegramDelegation(
 			}),
 		);
 
-		// 3. Send immediate acknowledgment to Telegram
-		await deps.sendAck(env, request.chatId, request.messageId);
-
-		// 4. Refresh Google read-only token (graceful fallback if credentials missing)
+		// 3. Refresh Google read-only token (graceful fallback if credentials missing)
 		let googleReadOnlyToken = "";
 		if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN_READONLY) {
 			try {
@@ -309,32 +304,3 @@ function resolveSessionId(request: DelegationRequest): string {
 	return `tg-${request.chatId}-${request.messageId}`;
 }
 
-/**
- * Sends an immediate acknowledgment so the user knows the request was received.
- * Throws on configuration errors (401/400) since they indicate a broken setup
- * that will affect all subsequent Telegram sends. Swallows transient errors (5xx)
- * since the ack is non-critical to the main flow.
- */
-export async function sendTelegramAck(
-	env: Pick<DelegationEnv, "TELEGRAM_BOT_TOKEN">,
-	chatId: string,
-	replyToMessageId: number,
-): Promise<void> {
-	const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-	const res = await fetch(url, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({
-			chat_id: chatId,
-			text: "🏛️ On it, Chief.",
-			reply_to_message_id: replyToMessageId,
-		}),
-	});
-	if (!res.ok) {
-		const body = await res.text().catch(() => "");
-		if (res.status === 401 || res.status === 400) {
-			throw new Error(`Telegram ack failed with ${res.status} (configuration error): ${body}`);
-		}
-		console.error(`[telegram-delegation] sendAck failed: ${res.status} — ${body}`);
-	}
-}
