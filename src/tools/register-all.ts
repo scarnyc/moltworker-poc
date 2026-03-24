@@ -38,6 +38,7 @@ import { listTasksTool } from "./list-tasks";
 import { memSearchTool } from "./mem-search";
 import { sendTelegramMessageTool } from "./telegram";
 import { updateTaskTool } from "./update-task";
+import { workspaceLsTool } from "./workspace-ls";
 
 /**
  * Adapts a strongly-typed tool handler to the generic ToolDefinition handler signature.
@@ -115,6 +116,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Memory (1 tool)
 	asToolDef(memSearchTool, "memory"),
+
+	// Workspace (1 tool — R2-backed directory listing)
+	asToolDef(workspaceLsTool, "workspace"),
 
 	// HITL Confirmation (1 tool — read-only, auto-approved)
 	asToolDef(checkConfirmationTool, "confirmation"),

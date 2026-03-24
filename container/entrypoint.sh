@@ -263,6 +263,15 @@ if [ -f "$PROMPT_FILE" ]; then
     fi
 
     # ---------------------------------------------------------------------------
+    # Prepare error context for callback payload
+    # ---------------------------------------------------------------------------
+    ERROR_SUMMARY=""
+    if [ "$exit_code" -ne 0 ] && [ -f "/tmp/stderr_capture.log" ]; then
+        # First 500 chars of stderr, JSON-escaped (replace newlines, quotes, backslashes)
+        ERROR_SUMMARY=$(head -c 500 /tmp/stderr_capture.log | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g' | tr '\n' ' ')
+    fi
+
+    # ---------------------------------------------------------------------------
     # Notify Worker that response is ready — push-based delivery replaces
     # the old polling pattern which was killed by waitUntil() time limits.
     # ---------------------------------------------------------------------------
@@ -272,7 +281,7 @@ if [ -f "$PROMPT_FILE" ]; then
             "${WORKER_URL}/api/sandbox/delegation-callback" \
             -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
             -H "Content-Type: application/json" \
-            -d "{\"sessionId\": \"${SESSION_ID}\"}" \
+            -d "{\"sessionId\": \"${SESSION_ID}\", \"exitCode\": ${exit_code:-0}, \"errorSummary\": \"${ERROR_SUMMARY}\"}" \
             --max-time 30 || echo "000")
         if [ "$HTTP_CODE" = "200" ]; then
             echo "  OK callback delivered (HTTP ${HTTP_CODE})"
@@ -284,7 +293,7 @@ if [ -f "$PROMPT_FILE" ]; then
                 "${WORKER_URL}/api/sandbox/delegation-callback" \
                 -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
                 -H "Content-Type: application/json" \
-                -d "{\"sessionId\": \"${SESSION_ID}\"}" \
+                -d "{\"sessionId\": \"${SESSION_ID}\", \"exitCode\": ${exit_code:-0}, \"errorSummary\": \"${ERROR_SUMMARY}\"}" \
                 --max-time 30 || echo "000")
             if [ "$RETRY_CODE" = "200" ]; then
                 echo "  OK callback retry succeeded (HTTP ${RETRY_CODE})"

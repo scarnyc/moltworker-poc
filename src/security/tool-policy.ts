@@ -163,6 +163,9 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Memory
 	mem_search: { approvalMode: "allow", owaspCategory: "data-read" },
 
+	// Workspace
+	workspace_ls: { approvalMode: "allow", owaspCategory: "data-read" },
+
 	// HITL Confirmation (read-only, auto-approved)
 	check_confirmation: { approvalMode: "allow", owaspCategory: "data-read" },
 };
