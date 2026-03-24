@@ -91,6 +91,7 @@
 
 	"tools": {
 		"profile": "minimal",
+		"allow": ["group:fs"],
 		"deny": [
 			"group:automation",
 			"group:runtime",
@@ -99,6 +100,7 @@
 			"sessions_spawn",
 			"sessions_send"
 		],
+		"fs": { "workspaceOnly": true },
 		"exec": { "security": "deny" },
 		"elevated": { "enabled": false },
 		"loopDetection": {

@@ -44,6 +44,7 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	browser_screenshot: 30_000,
 	browser_evaluate: 15_000,
 	mem_search: 15_000,
+	workspace_ls: 10_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;
@@ -566,6 +567,10 @@ async function handleToolCall(
 				}
 			}
 
+			// NOTE: HITL control-flow responses use ad-hoc JSON shapes (status/message),
+			// NOT MCP-compliant ContentBlock[] format. The MCP content transform at the
+			// end of this function only fires for successful tool results. The MCP client
+			// (OpenClaw) must handle both response shapes.
 			if (status === "pending") {
 				console.warn(
 					`[${requestId}] HITL: poll loop timed out for tool="${toolName}" confirmation="${confirmation.confirmationId}" after ${Date.now() - start}ms`,
@@ -665,7 +670,7 @@ async function handleToolCall(
 	// Note: Promise.race stops *waiting* but the handler may still complete in the background.
 	// True cancellation requires passing AbortSignal through the handler chain (future work).
 	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
-	let result: { content: string };
+	let result: { content: string; isError?: boolean };
 	try {
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
@@ -702,6 +707,8 @@ async function handleToolCall(
 	}
 
 	// Apply credential filter to response (Invariant #1)
+	// NOTE: The stringify->filter->parse pipeline assumes credential/PII filters
+	// only modify string values within JSON, never corrupt key names like `isError`.
 	const filtered = filterCredentials(JSON.stringify(result));
 
 	// Apply PII scrubbing (Invariant #10)
@@ -733,11 +740,73 @@ async function handleToolCall(
 	let filteredResult: unknown;
 	try {
 		filteredResult = JSON.parse(finalOutput);
-	} catch {
+	} catch (parseErr) {
 		console.warn(
-			`[${requestId}] tool_result_json_broken: tool="${toolName}" — credential/PII filter likely broke JSON structure, wrapping as raw content`,
+			`[${requestId}] tool_result_json_broken: tool="${toolName}" error="${parseErr instanceof Error ? parseErr.message : parseErr}" — wrapping as raw content`,
 		);
 		filteredResult = { content: finalOutput, isError: false };
+	}
+
+	// Transform content to MCP-compliant array format (MCP spec requires Array<ContentBlock>)
+	// After credential/PII filtering and re-parsing, tool results have { content: string } shape.
+	if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult &&
+		typeof (filteredResult as { content: unknown }).content === "string"
+	) {
+		const r = filteredResult as { content: string; isError?: boolean };
+		filteredResult = {
+			content: [{ type: "text" as const, text: r.content }],
+			isError: r.isError ?? false,
+		};
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult &&
+		Array.isArray((filteredResult as { content: unknown }).content)
+	) {
+		// content is already an array — pass through (already MCP-compliant or close to it)
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult
+	) {
+		// content exists but is neither string nor array — force-coerce to string.
+		const rawContent = (filteredResult as { content: unknown }).content;
+		console.error(
+			`[${requestId}] mcp_content_transform_unexpected: tool="${toolName}" content type="${typeof rawContent}" — forcing string coercion`,
+		);
+		filteredResult = {
+			content: [{ type: "text" as const, text: String(rawContent) }],
+			isError: (filteredResult as { isError?: boolean }).isError ?? false,
+		};
+	} else if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		!("content" in filteredResult)
+	) {
+		// No content field — tool returned unexpected shape. Wrap as JSON so MCP client gets something.
+		console.error(
+			`[${requestId}] mcp_content_transform_missing: tool="${toolName}" — result has no "content" field, keys=[${Object.keys(filteredResult as object).join(",")}]`,
+		);
+		filteredResult = {
+			content: [{ type: "text" as const, text: JSON.stringify(filteredResult) }],
+			isError: false,
+		};
+	}
+
+	// Guard: if the original tool result had isError=true, ensure the filter pipeline didn't drop it
+	if (
+		result.isError === true &&
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		!(filteredResult as Record<string, unknown>).isError
+	) {
+		console.error(
+			`[${requestId}] SECURITY: isError=true was dropped by credential/PII filter pipeline for tool="${toolName}"`,
+		);
+		(filteredResult as Record<string, unknown>).isError = true;
 	}
 
 	return c.json({

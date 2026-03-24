@@ -72,7 +72,6 @@ function createMockDeps(overrides: Partial<DelegationDeps> = {}): DelegationDeps
 			accessToken: "ya29.mock-google-token",
 			expiresIn: 3600,
 		}),
-		sendAck: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
 }
@@ -238,28 +237,6 @@ describe("handleTelegramDelegation", () => {
 
 		// Container should NOT be destroyed — callback handler does that
 		expect(mockContainerDestroy).not.toHaveBeenCalled();
-	});
-
-	// -------------------------------------------------------------------------
-	// Acknowledgment
-	// -------------------------------------------------------------------------
-
-	it("sends acknowledgment via injected sendAck dep", async () => {
-		const env = createMockEnv();
-		const deps = createMockDeps();
-
-		await handleTelegramDelegation(
-			env,
-			{
-				chatId: "12345",
-				messageText: "What's blocking?",
-				messageId: 103,
-			},
-			deps,
-		);
-
-		expect(deps.sendAck).toHaveBeenCalledOnce();
-		expect(deps.sendAck).toHaveBeenCalledWith(env, "12345", 103);
 	});
 
 	// -------------------------------------------------------------------------

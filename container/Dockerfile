@@ -13,15 +13,16 @@ RUN ARCH=$(dpkg --print-architecture) && \
     rm /tmp/tigrisfs.deb
 
 # OpenClaw (skill framework + shell environment)
-# Pin to latest at build time; bust cache to upgrade: change the echo string
-RUN npm install -g openclaw && echo "openclaw-upgrade-2026-03-22"
+# Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
+# TODO: Add --check-integrity or verify SHA for supply chain security
+RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
 
 # OpenClaw environment
 ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
-RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-23T2300Z" > /dev/null
+RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-24-fs-tools" > /dev/null
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
