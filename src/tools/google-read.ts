@@ -65,7 +65,16 @@ async function googleGet(url: string, token: string): Promise<unknown> {
 		headers: { Authorization: `Bearer ${token}` },
 	});
 	if (!res.ok) {
-		throw new Error(`Google API error: ${res.status} ${res.statusText}`);
+		let detail = "";
+		try {
+			const body = (await res.json()) as { error?: { message?: string } };
+			if (body.error?.message) {
+				detail = ` — ${body.error.message}`;
+			}
+		} catch {
+			// Response body not JSON; proceed with status-only message
+		}
+		throw new Error(`Google API error: ${res.status} ${res.statusText}${detail}`);
 	}
 	return res.json();
 }
@@ -144,7 +153,11 @@ export const gmailListTool = {
 // ---------------------------------------------------------------------------
 
 export const CalendarEventsSchema = z.object({
-	calendarId: z.string().email().or(z.literal("primary")).default("primary"),
+	calendarId: z
+		.string()
+		.min(1)
+		.refine((v) => v === "primary" || v.includes("@"), "Must be 'primary' or a calendar email/ID")
+		.default("primary"),
 	timeMin: z.string().datetime({ offset: true }).optional(),
 	timeMax: z.string().datetime({ offset: true }).optional(),
 	maxResults: z.number().min(1).max(50).default(20),

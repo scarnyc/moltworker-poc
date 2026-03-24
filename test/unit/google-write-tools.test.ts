@@ -234,7 +234,7 @@ describe("Google Write Tools", () => {
 					},
 					mockEnv,
 				),
-			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+			).rejects.toThrow('Calendar create failed for "primary": 400 Bad Request');
 		});
 	});
 
@@ -258,7 +258,17 @@ describe("Google Write Tools", () => {
 			expect(result.calendarId).toBe("billyscardino@gmail.com");
 		});
 
-		it("rejects invalid calendarId (not email, not 'primary')", () => {
+		it("accepts 'primary' as explicit calendarId", () => {
+			const result = CreateCalendarEventSchema.parse({
+				calendarId: "primary",
+				summary: "Meeting",
+				startTime: "2026-03-25T10:00:00Z",
+				endTime: "2026-03-25T11:00:00Z",
+			});
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("rejects calendarId without @ sign", () => {
 			expect(() =>
 				CreateCalendarEventSchema.parse({
 					calendarId: "not-valid",
@@ -268,9 +278,40 @@ describe("Google Write Tools", () => {
 				}),
 			).toThrow();
 		});
+
+		it("rejects empty string calendarId", () => {
+			expect(() =>
+				CreateCalendarEventSchema.parse({
+					calendarId: "",
+					summary: "Meeting",
+					startTime: "2026-03-25T10:00:00Z",
+					endTime: "2026-03-25T11:00:00Z",
+				}),
+			).toThrow();
+		});
 	});
 
 	describe("createCalendarEvent calendarId routing", () => {
+		it("uses 'primary' in URL when calendarId omitted", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-1", htmlLink: "https://..." }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					summary: "Test",
+					startTime: "2026-03-25T10:00:00Z",
+					endTime: "2026-03-25T11:00:00Z",
+				},
+				mockEnv,
+			);
+
+			const calendarUrl = mockFetch.mock.calls[1]?.[0] as string;
+			expect(calendarUrl).toContain("calendars/primary/events");
+		});
+
 		it("uses custom calendarId in URL when specified", async () => {
 			mockTokenRefresh();
 			mockFetch.mockResolvedValueOnce({
@@ -290,6 +331,32 @@ describe("Google Write Tools", () => {
 
 			const calendarUrl = mockFetch.mock.calls[1]?.[0] as string;
 			expect(calendarUrl).toContain("calendars/billyscardino%40gmail.com/events");
+		});
+
+		it("includes calendarId in error message on failure", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: false,
+				status: 403,
+				statusText: "Forbidden",
+				json: async () => ({
+					error: { message: "The caller does not have permission" },
+				}),
+			});
+
+			await expect(
+				createCalendarEvent.handler(
+					{
+						calendarId: "colleague@company.com",
+						summary: "Test",
+						startTime: "2026-03-25T10:00:00Z",
+						endTime: "2026-03-25T11:00:00Z",
+					},
+					mockEnv,
+				),
+			).rejects.toThrow(
+				'Calendar create failed for "colleague@company.com": 403 Forbidden — The caller does not have permission',
+			);
 		});
 	});
 
