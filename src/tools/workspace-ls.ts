@@ -11,12 +11,21 @@ const WorkspaceLsSchema = z.object({
 async function workspaceLsHandler(
 	args: unknown,
 	env: Pick<Env, "R2_WORKSPACE">,
-): Promise<{ content: string }> {
+): Promise<{ content: string; isError?: boolean }> {
 	const { path } = WorkspaceLsSchema.parse(args);
 
 	// Reject path traversal
 	if (path.includes("..")) {
-		return { content: JSON.stringify({ error: "Path traversal not allowed" }) };
+		return { content: JSON.stringify({ error: "Path traversal not allowed" }), isError: true };
+	}
+
+	// Pre-flight: verify R2 binding is configured
+	if (!env.R2_WORKSPACE) {
+		console.error("[workspace_ls] R2_WORKSPACE binding is not configured");
+		return {
+			content: JSON.stringify({ error: "Workspace storage is not configured", path: path || "/" }),
+			isError: true,
+		};
 	}
 
 	// R2 workspace prefix: all objects under "workspace/" key prefix
@@ -25,10 +34,20 @@ async function workspaceLsHandler(
 	// Ensure prefix ends with / for directory listing
 	const normalizedPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
 
-	const listed = await env.R2_WORKSPACE.list({
-		prefix: normalizedPrefix,
-		delimiter: "/",
-	});
+	let listed: R2Objects;
+	try {
+		listed = await env.R2_WORKSPACE.list({
+			prefix: normalizedPrefix,
+			delimiter: "/",
+		});
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		console.error(`[workspace_ls] R2 list failed: prefix="${normalizedPrefix}" error="${message}"`);
+		return {
+			content: JSON.stringify({ error: "Failed to list workspace: storage service error", path: path || "/" }),
+			isError: true,
+		};
+	}
 
 	// Strip the workspace/ prefix from results for cleaner output
 	const stripPrefix = (key: string) => key.replace(/^workspace\//, "");

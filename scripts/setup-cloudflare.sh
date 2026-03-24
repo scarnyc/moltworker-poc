@@ -209,7 +209,7 @@ SKILL_FILES=(
 for skill_file in "${SKILL_FILES[@]}"; do
     r2_key="moltworker-skills/${skill_file}"
     if [[ -f "$skill_file" ]]; then
-        if wrangler r2 object put "$r2_key" --file "$skill_file" &>/dev/null; then
+        if wrangler r2 object put "$r2_key" --file "$skill_file" --remote &>/dev/null; then
             info "Uploaded $r2_key"
         else
             err "Failed to upload $r2_key"
@@ -240,7 +240,7 @@ for persona_file in "${PERSONA_FILES[@]}"; do
     filename=$(basename "$persona_file")
     r2_key="moltworker-workspace/workspace/${filename}"
     if [[ -f "$persona_file" ]]; then
-        if wrangler r2 object put "$r2_key" --file "$persona_file" &>/dev/null; then
+        if wrangler r2 object put "$r2_key" --file "$persona_file" --remote &>/dev/null; then
             info "Uploaded workspace/${filename}"
         else
             err "Failed to upload workspace/${filename}"
@@ -258,7 +258,7 @@ done
 heading "Uploading openclaw.json to R2"
 
 if [[ -f "openclaw.json" ]]; then
-    if wrangler r2 object put "moltworker-workspace/workspace/openclaw.json" --file "openclaw.json" &>/dev/null; then
+    if wrangler r2 object put "moltworker-workspace/workspace/openclaw.json" --file "openclaw.json" --remote &>/dev/null; then
         info "Uploaded openclaw.json"
     else
         err "Failed to upload openclaw.json"
@@ -287,7 +287,7 @@ heading "Uploading TASKS.md to R2 workspace"
 
 TASKS_FILE="${HOME}/Code/productivity-hub/TASKS.md"
 if [[ -f "$TASKS_FILE" ]]; then
-    if wrangler r2 object put "moltworker-workspace/workspace/TASKS.md" --file "$TASKS_FILE" &>/dev/null; then
+    if wrangler r2 object put "moltworker-workspace/workspace/TASKS.md" --file "$TASKS_FILE" --remote &>/dev/null; then
         info "Uploaded workspace/TASKS.md from productivity-hub"
     else
         err "Failed to upload workspace/TASKS.md"
