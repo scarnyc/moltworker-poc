@@ -71,7 +71,7 @@ export function createPolicyFreezeMiddleware() {
 					},
 					{
 						service: "granola",
-						boundDomains: ["api.granola.ai", "public-api.granola.ai"],
+						boundDomains: ["mcp.granola.ai", "mcp-auth.granola.ai"],
 						placeholder: "MOLTWORKER_PLACEHOLDER_GRANOLA_KEY",
 						authType: "bearer" as const,
 					},

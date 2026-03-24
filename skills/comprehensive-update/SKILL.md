@@ -43,15 +43,15 @@ For important issues (blockers, items assigned to Chief, status changes), call `
 
 List yesterday's and today's meetings:
 ```json
-{"tool": "list_granola_meetings", "args": {"created_after": "YESTERDAY_ISO", "created_before": "NOW_ISO", "page_size": 20}}
+{"tool": "list_granola_meetings", "args": {"time_range": "last_week"}}
 ```
 For each meeting with action items or key decisions, get the full transcript:
 ```json
 {"tool": "get_granola_meeting", "args": {"id": "NOTE_ID", "include_transcript": true}}
 ```
-For follow-up topic queries (searches titles only):
+For follow-up topic queries (AI-powered natural language search):
 ```json
-{"tool": "query_granola_meetings", "args": {"query": "TOPIC", "created_after": "LAST_WEEK_ISO"}}
+{"tool": "query_granola_meetings", "args": {"query": "TOPIC"}}
 ```
 Extract key decisions, action items, and commitments from each transcript.
 
