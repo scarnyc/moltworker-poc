@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	CreateCalendarEventSchema,
 	createCalendarEvent,
 	createKeepNote,
 	createKeepNoteTool,
@@ -234,6 +235,100 @@ describe("Google Write Tools", () => {
 					mockEnv,
 				),
 			).rejects.toThrow("Calendar create failed: 400 Bad Request");
+		});
+
+		it("uses custom calendarId in Calendar API URL", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-123" }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					calendarId: "shared@group.calendar.google.com",
+					summary: "Meeting",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+				},
+				mockEnv,
+			);
+
+			const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+			expect(calUrl).toContain("calendars/shared%40group.calendar.google.com/events");
+		});
+
+		it("URL-encodes calendarId with @ character", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-456" }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					calendarId: "user@example.com",
+					summary: "Test",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+				},
+				mockEnv,
+			);
+
+			const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+			expect(calUrl).not.toContain("calendars/user@example.com/events");
+		});
+
+		it("defaults calendarId to 'primary' when not specified", async () => {
+			mockTokenRefresh();
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ id: "event-789" }),
+			});
+
+			await createCalendarEvent.handler(
+				{
+					summary: "Meeting",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+				},
+				mockEnv,
+			);
+
+			const calUrl = mockFetch.mock.calls[1]?.[0] as string;
+			expect(calUrl).toContain("calendars/primary/events");
+		});
+	});
+
+	describe("CreateCalendarEventSchema calendarId", () => {
+		it("defaults calendarId to 'primary'", () => {
+			const result = CreateCalendarEventSchema.parse({
+				summary: "Test",
+				startTime: "2026-03-18T10:00:00Z",
+				endTime: "2026-03-18T11:00:00Z",
+			});
+			expect(result.calendarId).toBe("primary");
+		});
+
+		it("rejects empty calendarId", () => {
+			expect(() =>
+				CreateCalendarEventSchema.parse({
+					calendarId: "",
+					summary: "Test",
+					startTime: "2026-03-18T10:00:00Z",
+					endTime: "2026-03-18T11:00:00Z",
+				}),
+			).toThrow();
+		});
+
+		it("accepts email-format calendarId", () => {
+			const result = CreateCalendarEventSchema.parse({
+				calendarId: "team@group.calendar.google.com",
+				summary: "Test",
+				startTime: "2026-03-18T10:00:00Z",
+				endTime: "2026-03-18T11:00:00Z",
+			});
+			expect(result.calendarId).toBe("team@group.calendar.google.com");
 		});
 	});
 

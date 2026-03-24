@@ -33,6 +33,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Google Read
 	google_gmail_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_calendar_events: { approvalMode: "allow", owaspCategory: "data-read" },
+	google_calendar_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_drive_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_keep_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_keep_get: { approvalMode: "allow", owaspCategory: "data-read" },

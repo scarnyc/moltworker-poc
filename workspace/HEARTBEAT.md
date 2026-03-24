@@ -2,7 +2,7 @@
 
 ## Morning (before 9 AM ET)
 - Check Gmail for urgent/unread from last 12h
-- Check today's calendar — surface conflicts or prep needed
+- Check ALL calendars (use google_calendar_list first) — surface conflicts or prep needed
 - Check Granola for meetings with unread transcripts
 - Summarize and send via Telegram
 - Check newsletters and the web for the latest AI news

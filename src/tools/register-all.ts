@@ -2,7 +2,6 @@ import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
 import { braveSearchTool } from "./brave-search";
-import { checkConfirmationTool } from "./check-confirmation";
 import {
 	browserClickTool,
 	browserEvaluateTool,
@@ -12,11 +11,13 @@ import {
 	browserSelectTool,
 	browserSnapshotTool,
 } from "./browser";
+import { checkConfirmationTool } from "./check-confirmation";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { deleteTaskTool } from "./delete-task";
 import {
 	calendarEventsTool,
+	calendarListTool,
 	driveListTool,
 	gmailListTool,
 	keepGetTool,
@@ -80,9 +81,10 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Brave Search (1 tool)
 	asToolDef(braveSearchTool, "brave"),
 
-	// Google Read (5 tools — Worker-side, credential injection)
+	// Google Read (6 tools — Worker-side, credential injection)
 	asToolDef(gmailListTool, "google"),
 	asToolDef(calendarEventsTool, "google"),
+	asToolDef(calendarListTool, "google"),
 	asToolDef(driveListTool, "google"),
 	asToolDef(keepListTool, "google"),
 	asToolDef(keepGetTool, "google"),

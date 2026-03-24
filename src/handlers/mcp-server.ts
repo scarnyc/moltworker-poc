@@ -21,6 +21,7 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	brave_search: 10_000,
 	google_gmail_list: 15_000,
 	google_calendar_events: 10_000,
+	google_calendar_list: 10_000,
 	google_drive_list: 15_000,
 	google_keep_list: 10_000,
 	google_keep_get: 10_000,
