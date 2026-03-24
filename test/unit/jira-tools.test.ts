@@ -25,7 +25,7 @@ describe("Jira Tools", () => {
 			const result = await searchJira({ jql: "project = PROJ" }, mockEnv);
 
 			expect(mockFetch).toHaveBeenCalledWith(
-				expect.stringContaining("company.atlassian.net/rest/api/3/search"),
+				expect.stringContaining("company.atlassian.net/rest/api/3/search/jql"),
 				expect.objectContaining({
 					headers: expect.objectContaining({
 						Authorization: expect.stringContaining("Basic"),
