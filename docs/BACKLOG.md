@@ -22,15 +22,15 @@
 - [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
 - [x] Enhance container ack: "🏛️ On it, Chief."
 - [x] Investigate the LLM proxy / Responses API issue in a new session
-- [x] Improve logging: What we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
+- [x] Improve logging: what we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
 - [x] Allow: ["group:fs"] / fs.workspaceOnly 
 - [x] Remove the "On it Chief" container msg - just talk to openclaw
 - [x] Fix directory workspace listing tool
 - [x] Typing or thinking indicator 
 - [x] Briefing returns in markdown - strip out all formatting
+- [x] Granola is erroring out
 - [ ] Telegram HITL confirmation flow works on all requests
 - [ ] Fix JIRA issue - Jira search tool is failing with a server-side 500
-- [ ] Granola is erroring out
 - [ ] Shared calendar issue
 - [ ] Ensure the scheduled briefing cron job works
 - [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
