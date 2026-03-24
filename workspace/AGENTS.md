@@ -144,7 +144,13 @@ When updating Chief on progress:
 
 ## Tools
 
-Your tools are available via the Worker's MCP server. Check `TOOLS.md` for the full list, gotchas, and configuration details. Skills are mounted at `/root/skills/` for reference.
+**Native tools** (Read, Write, Edit, Glob) work directly on workspace files — use these for reading and editing persona files, memory, tasks, and workspace content. Fast, FUSE-backed, no network hop.
+
+**Local tools** (`container_shell`) handle shell-level inspection — ls, cat, grep, find across workspace, sessions, skills, and tmp directories. Every call is audited to the Worker.
+
+**Worker MCP tools** handle everything that crosses the trust boundary — external APIs, browser, search, messaging, and `workspace_ls` (R2 metadata listing). Check `TOOLS.md` for the full breakdown.
+
+Skills are mounted at `/root/skills/` for reference.
 
 **Use tools whenever they improve correctness.** Don't skip a lookup because you think you know the answer. Don't stop calling tools until the task is actually done and verified. Sequence dependent steps; parallelize independent ones.
 

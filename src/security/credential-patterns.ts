@@ -13,5 +13,6 @@ export const CREDENTIAL_PATTERN_FACTORIES: Array<{
 	{ name: "aws_access_key", create: () => /AKIA[0-9A-Z]{16}/g },
 	{ name: "brave_search_key", create: () => /BSA-[a-zA-Z0-9]{20,}/g },
 	{ name: "browserbase_api_key", create: () => /bb_live_[a-zA-Z0-9]{20,}/g },
+	{ name: "granola_api_key", create: () => /grnl-[a-zA-Z0-9_-]{10,}/g },
 	{ name: "moltworker_placeholder", create: () => /MOLTWORKER_PLACEHOLDER_[A-Z_]+/g },
 ];

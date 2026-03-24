@@ -11,6 +11,10 @@ import { checkRegexSafety } from "./regex-safety";
  *
  * Every registered MCP tool has an explicit entry. Unknown tools default to 'deny' (fail-closed).
  * Conditional rules allow per-argument overrides (e.g., blocking destructive commands).
+ *
+ * Note: `container_shell` is a container-local MCP tool (container/local-tools.js), not in this
+ * registry. It has its own allowlist validation and reports to the Worker for audit logging.
+ * Loop detection for container_shell relies on OpenClaw's loopDetection config.
  */
 export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Jira

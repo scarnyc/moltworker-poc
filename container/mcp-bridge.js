@@ -68,7 +68,7 @@ rl.on("line", async (line) => {
 					JSON.stringify({
 						jsonrpc: "2.0",
 						id: requestId ?? null,
-						error: { code: -32603, message: `Worker HTTP ${res.status}` },
+						error: { code: -32603, message: `Worker HTTP ${res.status}: ${text.slice(0, 500)}` },
 					}) + "\n",
 				);
 			} else {
