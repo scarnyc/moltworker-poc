@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleTelegramWebhook } from "../../src/handlers/telegram-webhook";
+import { _telegramRateLimiter, handleTelegramWebhook } from "../../src/handlers/telegram-webhook";
 import type { Env } from "../../src/types";
 
 const mockFetch = vi.fn();
@@ -21,18 +21,33 @@ function makeDb(firstResult: Record<string, unknown> | null = null) {
 	};
 }
 
-function createTestApp(db: ReturnType<typeof makeDb>, chatId = "12345") {
+function makeKv(getResult: string | null = null) {
+	return {
+		get: vi.fn().mockResolvedValue(getResult),
+		put: vi.fn().mockResolvedValue(undefined),
+		delete: vi.fn().mockResolvedValue(undefined),
+	};
+}
+
+function createTestApp(
+	db: ReturnType<typeof makeDb>,
+	chatId = "12345",
+	kv: ReturnType<typeof makeKv> = makeKv(),
+	accessToken?: string,
+) {
 	const app = new Hono<{ Bindings: Env }>();
 	app.post("/api/telegram/webhook", handleTelegramWebhook);
 
 	const mockEnv = {
 		DB: db,
+		KV: kv,
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: chatId,
 		TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+		...(accessToken !== undefined ? { TELEGRAM_ACCESS_TOKEN: accessToken } : {}),
 	} as unknown as Env;
 
-	return { app, mockEnv };
+	return { app, mockEnv, mockKv: kv };
 }
 
 function makeWebhookRequest(body: unknown) {
@@ -49,7 +64,10 @@ function makeWebhookRequest(body: unknown) {
 describe("Telegram Webhook Handler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// Default: answerCallbackQuery succeeds
+		// Reset rate limiter between tests to avoid cross-test pollution
+		_telegramRateLimiter.reset("12345");
+		_telegramRateLimiter.reset("99999");
+		// Default: answerCallbackQuery / sendMessage succeeds
 		mockFetch.mockResolvedValue({
 			ok: true,
 			json: async () => ({ ok: true }),
@@ -103,7 +121,7 @@ describe("Telegram Webhook Handler", () => {
 		expect(body.status).toBe("denied");
 	});
 
-	it("rejects callback from unauthorized user", async () => {
+	it("silently ignores callback from unauthorized user", async () => {
 		const db = makeDb();
 		const { app, mockEnv } = createTestApp(db);
 
@@ -118,7 +136,8 @@ describe("Telegram Webhook Handler", () => {
 			mockEnv,
 		);
 
-		expect(res.status).toBe(403);
+		// Silent 200 — don't leak valid/invalid user info
+		expect(res.status).toBe(200);
 		// D1 must NOT be updated for unauthorized user
 		expect(db.prepare).not.toHaveBeenCalledWith(
 			expect.stringContaining("UPDATE pending_confirmations"),
@@ -216,6 +235,7 @@ describe("Telegram Webhook Handler", () => {
 				}),
 				batch: vi.fn().mockRejectedValue(new Error("batch failed")),
 			},
+			KV: makeKv(),
 			TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 			TELEGRAM_CHAT_ID: "12345",
 			TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
@@ -410,7 +430,7 @@ describe("Telegram Webhook Handler", () => {
 		expect(body.action).toBe("typing");
 	});
 
-	it("does not send typing indicator for unauthorized text messages", async () => {
+	it("silently ignores text messages from unauthorized users", async () => {
 		const db = makeDb();
 		const { app, mockEnv } = createTestApp(db);
 
@@ -424,12 +444,277 @@ describe("Telegram Webhook Handler", () => {
 
 		const res = await app.fetch(req, mockEnv);
 
-		expect(res.status).toBe(403);
+		// Silent 200 — don't leak valid/invalid user info
+		expect(res.status).toBe(200);
 
 		// Verify NO sendChatAction call was made
 		const chatActionCall = mockFetch.mock.calls.find(
 			(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
 		);
 		expect(chatActionCall).toBeUndefined();
+	});
+
+	// -------------------------------------------------------------------------
+	// Multi-user allowlist
+	// -------------------------------------------------------------------------
+
+	describe("multi-user allowlist", () => {
+		it("accepts messages from multiple allowed IDs", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db, "12345,67890");
+
+			const mockWaitUntil = vi.fn();
+			const res1 = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 1, chat: { id: 12345 }, text: "hello" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+			expect(res1.status).toBe(200);
+
+			// Reset rate limiter for second user
+			_telegramRateLimiter.reset("67890");
+			const res2 = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 2, chat: { id: 67890 }, text: "hi" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+			expect(res2.status).toBe(200);
+		});
+
+		it("rejects IDs not in the comma-separated list", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db, "12345,67890");
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 3, chat: { id: 99999 }, text: "intruder" },
+				}),
+				mockEnv,
+			);
+			expect(res.status).toBe(200); // Silent ignore
+		});
+
+		it("accepts callback queries from multiple allowed IDs", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db, "12345,67890");
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					callback_query: {
+						id: "cq-multi",
+						data: "approve:conf-a1b2c3d4e5f60001",
+						from: { id: 67890 },
+					},
+				}),
+				mockEnv,
+			);
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { status: string };
+			expect(body.status).toBe("approved");
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Passphrase gate
+	// -------------------------------------------------------------------------
+
+	describe("passphrase gate", () => {
+		it("authenticates user with correct passphrase and writes to KV", async () => {
+			const db = makeDb();
+			const kv = makeKv(null); // Not yet authenticated
+			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
+
+			const mockWaitUntil = vi.fn();
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 10, chat: { id: 12345 }, text: "super-secret-token" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+
+			expect(res.status).toBe(200);
+			// KV should have been written with auth key
+			expect(kv.put).toHaveBeenCalledWith("tg-auth:12345", "1", { expirationTtl: 86400 });
+
+			// Confirmation message sent via waitUntil
+			expect(mockWaitUntil).toHaveBeenCalled();
+		});
+
+		it("rejects wrong passphrase with prompt message", async () => {
+			const db = makeDb();
+			const kv = makeKv(null); // Not authenticated
+			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
+
+			const mockWaitUntil = vi.fn();
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 11, chat: { id: 12345 }, text: "wrong-token" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+
+			expect(res.status).toBe(200);
+			// KV should NOT be written
+			expect(kv.put).not.toHaveBeenCalled();
+			// Prompt message sent
+			expect(mockWaitUntil).toHaveBeenCalled();
+		});
+
+		it("skips gate for already-authenticated users", async () => {
+			const db = makeDb();
+			const kv = makeKv("1"); // Already authenticated
+			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
+
+			const mockWaitUntil = vi.fn();
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 12, chat: { id: 12345 }, text: "Hello bot" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+
+			expect(res.status).toBe(200);
+			// KV get was called to check auth
+			expect(kv.get).toHaveBeenCalledWith("tg-auth:12345");
+			// Should proceed to delegation (sendChatAction called)
+			const chatActionCall = mockFetch.mock.calls.find(
+				(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+			);
+			expect(chatActionCall).toBeDefined();
+		});
+
+		it("skips gate entirely when TELEGRAM_ACCESS_TOKEN is not set", async () => {
+			const db = makeDb();
+			const kv = makeKv(null);
+			// No accessToken parameter — gate disabled
+			const { app, mockEnv } = createTestApp(db, "12345", kv);
+
+			const mockWaitUntil = vi.fn();
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 13, chat: { id: 12345 }, text: "Hello bot" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+
+			expect(res.status).toBe(200);
+			// KV should NOT be checked
+			expect(kv.get).not.toHaveBeenCalled();
+			// Should proceed to delegation
+			const chatActionCall = mockFetch.mock.calls.find(
+				(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+			);
+			expect(chatActionCall).toBeDefined();
+		});
+
+		it("callback queries bypass passphrase gate", async () => {
+			const db = makeDb();
+			const kv = makeKv(null); // Not authenticated
+			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
+
+			const res = await app.fetch(
+				makeWebhookRequest({
+					callback_query: {
+						id: "cq-gate",
+						data: "approve:conf-a1b2c3d4e5f60001",
+						from: { id: 12345 },
+					},
+				}),
+				mockEnv,
+			);
+
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { status: string };
+			expect(body.status).toBe("approved");
+			// KV should NOT be checked for callbacks
+			expect(kv.get).not.toHaveBeenCalled();
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Per-user rate limiting
+	// -------------------------------------------------------------------------
+
+	describe("per-user rate limiting", () => {
+		it("rate limits after 10 messages from same user", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db);
+
+			const mockWaitUntil = vi.fn();
+			const mockCtx = { waitUntil: mockWaitUntil, passThroughOnException: vi.fn() };
+
+			// Send 10 requests — all should succeed
+			for (let i = 0; i < 10; i++) {
+				const res = await app.fetch(
+					makeWebhookRequest({
+						message: { message_id: 100 + i, chat: { id: 12345 }, text: `msg ${i}` },
+					}),
+					mockEnv,
+					mockCtx,
+				);
+				expect(res.status).toBe(200);
+			}
+
+			// 11th request should be silently rate limited
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 200, chat: { id: 12345 }, text: "one too many" },
+				}),
+				mockEnv,
+				mockCtx,
+			);
+			expect(res.status).toBe(200); // Silent — don't leak rate limit info
+
+			// No typing indicator for rate-limited request
+			// Count sendChatAction calls — should be exactly 10 (not 11)
+			const chatActionCalls = mockFetch.mock.calls.filter(
+				(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+			);
+			expect(chatActionCalls.length).toBe(10);
+		});
+
+		it("rate limits different users independently", async () => {
+			const db = makeDb();
+			const { app, mockEnv } = createTestApp(db, "12345,67890");
+
+			const mockCtx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() };
+
+			// Exhaust rate limit for user 12345
+			_telegramRateLimiter.reset("12345");
+			_telegramRateLimiter.reset("67890");
+			for (let i = 0; i < 10; i++) {
+				await app.fetch(
+					makeWebhookRequest({
+						message: { message_id: 100 + i, chat: { id: 12345 }, text: `msg ${i}` },
+					}),
+					mockEnv,
+					mockCtx,
+				);
+			}
+
+			// User 67890 should still be allowed
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 200, chat: { id: 67890 }, text: "still allowed" },
+				}),
+				mockEnv,
+				mockCtx,
+			);
+			expect(res.status).toBe(200);
+
+			// Verify typing indicator sent for user 67890's request
+			const lastChatAction = mockFetch.mock.calls.filter(
+				(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
+			);
+			expect(lastChatAction.length).toBe(11); // 10 for user 12345 + 1 for user 67890
+		});
 	});
 });

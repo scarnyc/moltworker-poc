@@ -42,6 +42,7 @@ export type Env = {
 	GRANOLA_REFRESH_TOKEN: string;
 	GRANOLA_CLIENT_ID: string;
 	TELEGRAM_BOT_TOKEN: string;
+	TELEGRAM_ACCESS_TOKEN?: string; // Optional passphrase gate for Telegram bot access
 	BRAVE_SEARCH_KEY: string;
 	CODE_DEPLOY_KEY: string;
 	ADMIN_API_KEY: string;

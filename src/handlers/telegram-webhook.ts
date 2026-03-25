@@ -1,5 +1,13 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { SessionRateLimiter } from "../security/rate-limiter";
+import {
+	authenticateUser,
+	isAuthenticated,
+	isAuthorizedUser,
+	isValidPassphrase,
+	parseAllowedChatIds,
+} from "../security/telegram-access";
 import { timingSafeEqual } from "../security/timing-safe";
 import { sendTelegramChatAction } from "../tools/telegram";
 import type { Env } from "../types";
@@ -24,15 +32,45 @@ const TextMessageSchema = z.object({
 	}),
 });
 
+/** Per-user rate limiter for Telegram webhook — 10 requests/minute per user. */
+const telegramRateLimiter = new SessionRateLimiter({
+	maxRequestsPerMinute: 10,
+	windowMs: 60_000,
+});
+
 /**
- * POST /api/telegram/webhook — Handle Telegram callback queries (HITL buttons)
+ * Send a simple text reply to a specific Telegram chat.
+ * Best-effort — logs failures but never throws.
+ */
+async function sendReply(botToken: string, chatId: number, text: string): Promise<void> {
+	try {
+		const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ chat_id: chatId, text }),
+		});
+		if (!res.ok) {
+			console.warn(`[telegram-webhook] sendReply failed: ${res.status}`);
+		}
+	} catch (err) {
+		console.warn(
+			`[telegram-webhook] sendReply error: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
+}
+
+/**
+ * POST /api/telegram/webhook — Handle Telegram webhook updates.
  *
- * When user taps Approve or Deny on the inline keyboard, Telegram sends
- * a callback_query to this webhook. We:
- * 1. Validate the sender is the authorized Telegram user
- * 2. Parse "approve:conf-xxx" or "deny:conf-xxx"
- * 3. Update D1 pending_confirmations (status + resolved_at)
- * 4. Answer the callback query (removes loading spinner in Telegram)
+ * Security layers (in order):
+ * 1. Webhook secret validation (timing-safe)
+ * 2. Multi-user allowlist (comma-separated TELEGRAM_CHAT_ID)
+ * 3. Per-user rate limiting (10 req/min)
+ * 4. Passphrase gate (KV-backed, optional — requires TELEGRAM_ACCESS_TOKEN secret)
+ *
+ * Handles two update types:
+ * - callback_query: HITL confirmation buttons (approve/deny)
+ * - message with text: Ad-hoc delegation to OpenClaw container
  */
 export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Promise<Response> {
 	const configuredSecret = (c.env as unknown as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
@@ -47,6 +85,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	}
 
 	const body = await c.req.json().catch(() => null);
+	const allowedIds = parseAllowedChatIds(c.env.TELEGRAM_CHAT_ID);
 	const parsed = CallbackQuerySchema.safeParse(body);
 
 	if (!parsed.success) {
@@ -54,10 +93,50 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 		const textParsed = TextMessageSchema.safeParse(body);
 		if (textParsed.success) {
 			const msg = textParsed.data.message;
-			const authorizedChatId = Number(c.env.TELEGRAM_CHAT_ID);
-			if (msg.chat.id !== authorizedChatId) {
-				return c.json({ error: "Unauthorized user" }, 403);
+
+			// Layer 2: Multi-user allowlist
+			if (!isAuthorizedUser(msg.chat.id, allowedIds)) {
+				return c.json({ ok: true }); // Silent ignore — don't leak valid/invalid user info
 			}
+
+			// Layer 3: Per-user rate limiting
+			const rateResult = telegramRateLimiter.check(String(msg.chat.id));
+			if (!rateResult.allowed) {
+				console.warn(
+					`[telegram-webhook] Rate limited user=${msg.chat.id} retryAfter=${rateResult.retryAfterMs}ms`,
+				);
+				return c.json({ ok: true }); // Silent — don't leak rate limit info to Telegram
+			}
+
+			// Layer 4: Passphrase gate (optional — only if TELEGRAM_ACCESS_TOKEN is set)
+			const accessToken = (c.env as unknown as Record<string, string | undefined>)
+				.TELEGRAM_ACCESS_TOKEN;
+			if (accessToken) {
+				const authed = await isAuthenticated(msg.chat.id, c.env.KV);
+				if (!authed) {
+					if (isValidPassphrase(msg.text, accessToken)) {
+						await authenticateUser(msg.chat.id, c.env.KV);
+						c.executionCtx.waitUntil(
+							sendReply(
+								c.env.TELEGRAM_BOT_TOKEN,
+								msg.chat.id,
+								"Access granted. You can now use this bot.",
+							),
+						);
+						return c.json({ ok: true });
+					}
+					// Wrong passphrase — prompt without revealing what's expected
+					c.executionCtx.waitUntil(
+						sendReply(
+							c.env.TELEGRAM_BOT_TOKEN,
+							msg.chat.id,
+							"Please send the access token to use this bot.",
+						),
+					);
+					return c.json({ ok: true });
+				}
+			}
+
 			// Send typing indicator immediately for instant UX feedback (never throws)
 			c.executionCtx.waitUntil(sendTelegramChatAction(c.env));
 			// Fire-and-forget delegation; respond 200 immediately to Telegram
@@ -81,11 +160,22 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 
 	const { callback_query } = parsed.data;
 
-	// Validate sender is the authorized Telegram user
-	const authorizedChatId = Number(c.env.TELEGRAM_CHAT_ID);
-	if (callback_query.from.id !== authorizedChatId) {
-		return c.json({ error: "Unauthorized user" }, 403);
+	// Layer 2: Multi-user allowlist (callback queries)
+	if (!isAuthorizedUser(callback_query.from.id, allowedIds)) {
+		return c.json({ ok: true }); // Silent ignore
 	}
+
+	// Layer 3: Per-user rate limiting (callback queries)
+	const rateResult = telegramRateLimiter.check(String(callback_query.from.id));
+	if (!rateResult.allowed) {
+		console.warn(
+			`[telegram-webhook] Rate limited callback user=${callback_query.from.id} retryAfter=${rateResult.retryAfterMs}ms`,
+		);
+		return c.json({ ok: true });
+	}
+
+	// Note: Callback queries skip the passphrase gate — the user already authenticated
+	// when they sent the original message that created the HITL confirmation.
 
 	// Parse action:confirmationId — expect exactly one colon separator
 	const colonIndex = callback_query.data.indexOf(":");
@@ -138,3 +228,6 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 
 	return c.json({ ok: true, status });
 }
+
+/** Exported for testing only. */
+export { telegramRateLimiter as _telegramRateLimiter };
