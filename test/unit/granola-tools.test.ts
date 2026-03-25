@@ -8,7 +8,6 @@ import {
 
 const mockEnv = {
 	GRANOLA_OAUTH_TOKEN: "test-oauth-token",
-	KV: { get: vi.fn().mockResolvedValue(null) },
 };
 
 /** DI mock — replaces GranolaMcpClient with a stub that records callTool calls. */
