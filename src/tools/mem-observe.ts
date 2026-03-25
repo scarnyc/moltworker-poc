@@ -48,9 +48,10 @@ export async function memObserve(
 			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
 		);
 
-		// Audit AFTER successful write (Invariant #2) — prevents false positives
-		// that would cause fallback diary to be skipped
-		await logger.logBestEffort({
+		// Strict audit AFTER successful write (Invariant #2) — prevents false positives
+		// that would cause fallback diary to be skipped. Uses strict log() (not logBestEffort)
+		// so memory writes are always trackable at the tool-specific level.
+		await logger.log({
 			request_id: requestId,
 			action: "mem_observe",
 			actor: "openclaw",
