@@ -225,8 +225,7 @@ describe("GranolaMcpClient", () => {
 	});
 
 	describe("auth failure", () => {
-		it("retries once on 401, then throws if retry also fails", async () => {
-			// First init
+		it("throws immediately on 401 with body excerpt", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okJsonResponse(
 					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
@@ -234,49 +233,11 @@ describe("GranolaMcpClient", () => {
 				),
 			);
 			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-			// tools/call gets 401
-			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "token_expired"));
-			// Re-init on retry
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse(
-					{ jsonrpc: "2.0", id: "init2", result: { capabilities: {} } },
-					{ "Mcp-Session-Id": "session-auth-new" },
-				),
-			);
-			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-			// Retry tools/call also gets 401
 			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "token_expired"));
 
 			await expect(client.callTool("test", {})).rejects.toThrow(/auth failed.*401/);
-		});
-
-		it("succeeds on 401 retry if re-init works", async () => {
-			// First init
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse(
-					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
-					{ "Mcp-Session-Id": "session-auth" },
-				),
-			);
-			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-			// tools/call gets 401
-			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "token_expired"));
-			// Re-init on retry
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse(
-					{ jsonrpc: "2.0", id: "init2", result: { capabilities: {} } },
-					{ "Mcp-Session-Id": "session-auth-new" },
-				),
-			);
-			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-			// Retry tools/call succeeds
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse({ jsonrpc: "2.0", id: "call", result: { ok: true } }),
-			);
-
-			const result = await client.callTool("test", {});
-			expect(result).toEqual({ ok: true });
-			expect(mockFetch).toHaveBeenCalledTimes(6);
+			// Should NOT retry — token is a static secret, retry won't help
+			expect(mockFetch).toHaveBeenCalledTimes(3);
 		});
 	});
 

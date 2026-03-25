@@ -40,8 +40,8 @@ export class GranolaMcpClient {
 			}),
 		});
 
-		// Session expired or auth failure — re-initialize and retry once
-		if ((res.status === 404 || res.status === 401) && this.initRetryCount < this.maxRetries) {
+		// Session expired — re-initialize and retry once
+		if (res.status === 404 && this.initRetryCount < this.maxRetries) {
 			this.sessionId = null;
 			this.initRetryCount++;
 			const result = await this.callTool(name, args);
@@ -49,7 +49,7 @@ export class GranolaMcpClient {
 			return result;
 		}
 
-		// Auth failure after retry exhausted
+		// Auth failure — fail fast (token is a static secret, retry won't help)
 		if (res.status === 401) {
 			const body = await res.text().catch(() => "");
 			throw new Error(`Granola MCP auth failed (401): ${body.slice(0, 200)}`);

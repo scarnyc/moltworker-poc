@@ -121,7 +121,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 |------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
-### Write Tools (require confirmation) — 5 tools
+### Write Tools (require confirmation) — 6 tools
 
 | Tool | Description |
 |------|-------------|
@@ -140,7 +140,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 29 MCP tools** (14 read + 7 browser + 1 notification + 5 write + 1 denied + 1 code = 29 registered, 28 callable).
+**Total: 29 MCP tools** (14 read + 7 browser + 1 notification + 6 write + 1 denied = 29 registered, 28 callable).
 
 ## HITL Confirmation Flow
 
