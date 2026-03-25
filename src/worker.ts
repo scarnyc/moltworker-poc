@@ -4,6 +4,7 @@ import type { Env } from "./types";
 
 // Re-export Container DO class — Wrangler requires it from the entrypoint
 export { OpenClawContainer } from "./container/openclaw-do";
+export { SessionDO } from "./session/session-do";
 
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";

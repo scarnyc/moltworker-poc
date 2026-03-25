@@ -48,12 +48,58 @@ function makeDb() {
 	};
 }
 
-function createMockEnv(r2Override?: ReturnType<typeof createMockR2>): DelegationEnv {
+/**
+ * Creates a mock SessionDO stub that responds to RPC requests.
+ * By default: no active session, no turn lookup hits, empty context.
+ */
+function createMockSessionsDO(overrides?: {
+	activeSessionId?: string | null;
+	lookupSessionId?: string | null;
+	context?: string;
+}) {
+	const activeSessionId = overrides?.activeSessionId ?? null;
+	const lookupSessionId = overrides?.lookupSessionId ?? null;
+	const context = overrides?.context ?? "";
+
+	const rpcCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+
+	const stubFetch = vi.fn(async (req: Request) => {
+		const body = (await req.json()) as { method: string; params?: Record<string, unknown> };
+		rpcCalls.push(body);
+		switch (body.method) {
+			case "getActiveSession":
+				return new Response(JSON.stringify({ sessionId: activeSessionId }));
+			case "lookupTurnSession":
+				return new Response(JSON.stringify({ sessionId: lookupSessionId }));
+			case "getContextForInjection":
+				return new Response(JSON.stringify({ context }));
+			case "addTurn":
+				return new Response(JSON.stringify({ ok: true, turnNumber: 1 }));
+			default:
+				return new Response(JSON.stringify({ error: "unknown method" }), { status: 400 });
+		}
+	});
+
+	const mockStub = { fetch: stubFetch };
+
+	return {
+		idFromName: vi.fn().mockReturnValue("mock-do-id"),
+		get: vi.fn().mockReturnValue(mockStub),
+		_stub: mockStub,
+		_rpcCalls: rpcCalls,
+	};
+}
+
+function createMockEnv(
+	r2Override?: ReturnType<typeof createMockR2>,
+	sessionsDOOverride?: ReturnType<typeof createMockSessionsDO>,
+): DelegationEnv {
 	return {
 		DB: makeDb() as unknown as D1Database,
 		R2_SESSIONS: (r2Override ?? createMockR2()) as unknown as R2Bucket,
 		R2_SKILLS: {} as R2Bucket,
 		CONTAINERS: {} as DurableObjectNamespace,
+		SESSIONS_DO: (sessionsDOOverride ?? createMockSessionsDO()) as unknown as DurableObjectNamespace,
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: "12345",
@@ -309,9 +355,32 @@ describe("handleTelegramDelegation", () => {
 	// Session ID resolution
 	// -------------------------------------------------------------------------
 
-	it("uses reply-to message ID as session seed for follow-up conversations", async () => {
+	it("Tier 1: uses thread ID for session when threadId is present", async () => {
 		const r2 = createMockR2();
 		const env = createMockEnv(r2);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Thread message",
+				messageId: 200,
+				threadId: 42,
+			},
+			deps,
+		);
+
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringContaining("tg-12345-thread-42"),
+			expect.any(String),
+		);
+	});
+
+	it("Tier 2: looks up parent session via DO when reply-to is present", async () => {
+		const r2 = createMockR2();
+		const sessionsDO = createMockSessionsDO({ lookupSessionId: "tg-12345-prev-session" });
+		const env = createMockEnv(r2, sessionsDO);
 		const deps = createMockDeps();
 
 		await handleTelegramDelegation(
@@ -326,14 +395,70 @@ describe("handleTelegramDelegation", () => {
 		);
 
 		expect(r2.put).toHaveBeenCalledWith(
-			expect.stringMatching(/tg-12345-150/),
-			"Continue that thought",
+			expect.stringContaining("tg-12345-prev-session"),
+			expect.any(String),
+		);
+		// Verify DO was called with lookupTurnSession
+		const lookupCall = sessionsDO._rpcCalls.find(
+			(c) => c.method === "lookupTurnSession",
+		);
+		expect(lookupCall).toBeDefined();
+	});
+
+	it("Tier 2 fallthrough: falls to Tier 3 when reply parent not found", async () => {
+		const r2 = createMockR2();
+		// lookupSessionId is null (not found), activeSessionId is set
+		const sessionsDO = createMockSessionsDO({
+			lookupSessionId: null,
+			activeSessionId: "tg-12345-active-session",
+		});
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Reply to unknown",
+				messageId: 201,
+				replyToMessageId: 999,
+			},
+			deps,
+		);
+
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringContaining("tg-12345-active-session"),
+			expect.any(String),
 		);
 	});
 
-	it("resolves new session ID from chatId + messageId when no reply", async () => {
+	it("Tier 3: continues active session within sliding window", async () => {
 		const r2 = createMockR2();
-		const env = createMockEnv(r2);
+		const sessionsDO = createMockSessionsDO({ activeSessionId: "tg-12345-existing-session" });
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Continue session",
+				messageId: 300,
+			},
+			deps,
+		);
+
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringContaining("tg-12345-existing-session"),
+			expect.any(String),
+		);
+	});
+
+	it("Tier 3 fallback: creates new timestamp-based session when no active session", async () => {
+		const r2 = createMockR2();
+		// No active session in DO
+		const sessionsDO = createMockSessionsDO({ activeSessionId: null });
+		const env = createMockEnv(r2, sessionsDO);
 		const deps = createMockDeps();
 
 		await handleTelegramDelegation(
@@ -346,7 +471,119 @@ describe("handleTelegramDelegation", () => {
 			deps,
 		);
 
-		expect(r2.put).toHaveBeenCalledWith(expect.stringMatching(/tg-99999-500/), "New conversation");
+		// Falls through to tg-chatId-timestamp
+		expect(r2.put).toHaveBeenCalledWith(
+			expect.stringMatching(/tg-99999-\d+/),
+			expect.any(String),
+		);
+	});
+
+	// -------------------------------------------------------------------------
+	// Context injection
+	// -------------------------------------------------------------------------
+
+	it("injects prior conversation context into prompt when available", async () => {
+		const r2 = createMockR2();
+		const sessionsDO = createMockSessionsDO({
+			activeSessionId: "tg-12345-existing",
+			context: "User: hello\nAssistant: hi there",
+		});
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "What was I saying?",
+				messageId: 600,
+			},
+			deps,
+		);
+
+		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		expect(promptPut).toBeDefined();
+		const written = promptPut?.[1] as string;
+		expect(written).toContain("## Prior conversation");
+		expect(written).toContain("User: hello");
+		expect(written).toContain("## Current message");
+		expect(written).toContain("What was I saying?");
+	});
+
+	it("writes raw message when context is empty (no prior turns)", async () => {
+		const r2 = createMockR2();
+		const sessionsDO = createMockSessionsDO({ context: "" });
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "First message",
+				messageId: 601,
+			},
+			deps,
+		);
+
+		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		expect(promptPut?.[1]).toBe("First message");
+	});
+
+	it("stores user turn in SessionDO (best-effort)", async () => {
+		const sessionsDO = createMockSessionsDO();
+		const env = createMockEnv(undefined, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Store this turn",
+				messageId: 602,
+			},
+			deps,
+		);
+
+		const addTurnCalls = sessionsDO._rpcCalls.filter((c) => c.method === "addTurn");
+		expect(addTurnCalls).toHaveLength(1);
+		expect(addTurnCalls[0].params).toMatchObject({
+			role: "user",
+			content: "Store this turn",
+			messageId: 602,
+		});
+	});
+
+	it("context injection failure is non-fatal — falls back to raw message", async () => {
+		const r2 = createMockR2();
+		const sessionsDO = createMockSessionsDO();
+		// Make context injection fail
+		sessionsDO._stub.fetch = vi.fn(async (req: Request) => {
+			const body = (await req.json()) as { method: string };
+			if (body.method === "getContextForInjection") {
+				throw new Error("DO unavailable");
+			}
+			if (body.method === "addTurn") {
+				return new Response(JSON.stringify({ ok: true, turnNumber: 1 }));
+			}
+			return new Response(JSON.stringify({ sessionId: null }));
+		});
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Should still work",
+				messageId: 603,
+			},
+			deps,
+		);
+
+		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		expect(promptPut?.[1]).toBe("Should still work");
+		expect(deps.createContainer).toHaveBeenCalledOnce();
 	});
 
 	// -------------------------------------------------------------------------

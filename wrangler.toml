@@ -43,9 +43,17 @@ instance_type = "basic"  # 1/4 vCPU, 1 GiB memory, 4 GB disk (lite=256MiB is too
 name = "CONTAINERS"
 class_name = "OpenClawContainer"
 
+[[durable_objects.bindings]]
+name = "SESSIONS_DO"
+class_name = "SessionDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["OpenClawContainer"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SessionDO"]
 
 [ai]
 binding = "AI"
