@@ -12,6 +12,7 @@
  *   L2 = D1 + Vectorize (on-demand via mem_search)
  */
 
+import { filterCredentials } from "../security/credential-filter";
 import type { Env } from "../types";
 
 /** Model used for memory composition — cost-efficient for summarization */
@@ -124,13 +125,14 @@ export async function updateMemoryHotCache(
 			linesWritten: capped.split("\n").length,
 		};
 	} catch (err) {
-		const message = err instanceof Error ? err.message : String(err);
-		console.error(`[hot-cache] Failed to update MEMORY.md (non-fatal): ${message}`);
+		const rawMessage = err instanceof Error ? err.message : String(err);
+		const safeMessage = filterCredentials(rawMessage);
+		console.error(`[hot-cache] Failed to update MEMORY.md (non-fatal): ${safeMessage}`);
 		return {
 			updated: false,
 			entriesProcessed: 0,
 			linesWritten: 0,
-			error: message,
+			error: safeMessage,
 		};
 	}
 }
