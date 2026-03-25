@@ -326,12 +326,12 @@ async function generateFallbackDiary(
 	auditLogger: AuditLogger,
 ): Promise<void> {
 	try {
-		// Check if OC already called mem_observe for this session
+		// Check if OC already called mem_observe recently (last 15 minutes).
+		// mem_observe generates its own request_id (not the session's), so we use
+		// a time-window correlation instead of request_id matching.
 		const memObserveCheck = await env.DB.prepare(
-			"SELECT COUNT(*) as count FROM audit_log WHERE request_id = ? AND action = 'mem_observe'",
-		)
-			.bind(requestId)
-			.first<{ count: number }>();
+			"SELECT COUNT(*) as count FROM audit_log WHERE action = 'mem_observe' AND timestamp > datetime('now', '-15 minutes')",
+		).first<{ count: number }>();
 
 		if (memObserveCheck && memObserveCheck.count > 0) {
 			return; // OC wrote its own diary — no fallback needed
