@@ -320,7 +320,7 @@ export const browserScreenshotTool = {
 	name: "browser_screenshot",
 	description: "Navigate to URL, capture a JPEG screenshot, upload to R2, and return the R2 key",
 	inputSchema: BrowserScreenshotSchema,
-	requiresHitl: true as const,
+	requiresHitl: false as const,
 	handler: browserScreenshot,
 };
 
@@ -356,6 +356,6 @@ export const browserEvaluateTool = {
 	name: "browser_evaluate",
 	description: "Navigate to URL and evaluate a JavaScript expression, returning the result",
 	inputSchema: BrowserEvaluateSchema,
-	requiresHitl: true as const,
+	requiresHitl: false as const,
 	handler: browserEvaluate,
 };
