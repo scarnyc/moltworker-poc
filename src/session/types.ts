@@ -2,27 +2,13 @@
 // Shared types for session continuity — used by SessionDO, context injection, and delegation handlers.
 
 export interface SessionTurn {
-  readonly session_id: string;
-  readonly turn_number: number;
-  readonly role: "user" | "assistant";
-  readonly content: string;
-  readonly message_id?: number;
-  readonly token_estimate?: number;
-  readonly created_at: string;
-}
-
-export interface SessionMeta {
-  readonly session_id: string;
-  readonly created_at: string;
-  readonly last_activity_at: string;
-  readonly summary_status: "none" | "draft" | "archived";
-  readonly turn_count: number;
-}
-
-export interface ConversationContext {
-  readonly sessionId: string;
-  readonly turns: readonly SessionTurn[];
-  readonly truncatedCount: number;
+	readonly session_id: string;
+	readonly turn_number: number;
+	readonly role: "user" | "assistant";
+	readonly content: string;
+	readonly message_id?: number;
+	readonly token_estimate?: number;
+	readonly created_at: string;
 }
 
 /** DM idle reset: 240 minutes (OC community default for DM sessions) */

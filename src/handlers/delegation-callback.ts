@@ -167,7 +167,7 @@ export async function handleDelegationCallback(
 		try {
 			const doId = c.env.SESSIONS_DO.idFromName(metadata.chatId);
 			const stub = c.env.SESSIONS_DO.get(doId);
-			await stub.fetch(
+			const doRes = await stub.fetch(
 				new Request("https://do/rpc", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
@@ -177,6 +177,10 @@ export async function handleDelegationCallback(
 					}),
 				}),
 			);
+			if (!doRes.ok) {
+				const body = await doRes.text().catch(() => "");
+				console.warn(`[delegation-callback] SessionDO addTurn returned ${doRes.status}: ${body}`);
+			}
 		} catch (doErr) {
 			console.warn(
 				`[delegation-callback] SessionDO addTurn failed (non-fatal): ${doErr instanceof Error ? doErr.message : String(doErr)}`,

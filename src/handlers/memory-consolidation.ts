@@ -87,11 +87,13 @@ export async function handleMemoryConsolidation(
 
 	// Prune archived session turns older than 7 days (best-effort, non-fatal)
 	try {
-		const pruneResult = await env.DB
-			.prepare("DELETE FROM session_turns WHERE created_at < datetime('now', '-7 days')")
-			.run();
+		const pruneResult = await env.DB.prepare(
+			"DELETE FROM session_turns WHERE created_at < datetime('now', '-7 days')",
+		).run();
 		if (pruneResult.meta.changes > 0) {
-			console.log(`[memory-consolidation] Pruned ${pruneResult.meta.changes} archived session turns (>7d)`);
+			console.log(
+				`[memory-consolidation] Pruned ${pruneResult.meta.changes} archived session turns (>7d)`,
+			);
 		}
 	} catch (pruneErr) {
 		console.error(
@@ -134,7 +136,10 @@ export async function handleMemoryConsolidation(
 
 		// 5. Cap and write
 		const lines = updatedMemory.split("\n");
-		const capped = lines.length > MEMORY_MD_MAX_LINES ? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n") : updatedMemory;
+		const capped =
+			lines.length > MEMORY_MD_MAX_LINES
+				? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n")
+				: updatedMemory;
 
 		// Scrub credentials from LLM output before persistence (Invariant #5, defense-in-depth)
 		const scrubbedMemory = filterCredentials(capped);
@@ -233,7 +238,9 @@ async function composeConsolidation(
 
 	if (!response.ok) {
 		const errorText = await response.text().catch(() => "");
-		throw new Error(`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`);
+		throw new Error(
+			`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
+		);
 	}
 
 	const data = (await response.json()) as {
@@ -247,7 +254,10 @@ async function composeConsolidation(
 		throw new Error("Gemini response missing text content");
 	}
 
-	return text.replace(/^```(?:markdown)?\n?/, "").replace(/\n?```$/, "").trim();
+	return text
+		.replace(/^```(?:markdown)?\n?/, "")
+		.replace(/\n?```$/, "")
+		.trim();
 }
 
 // Exports for testing

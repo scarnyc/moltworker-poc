@@ -155,9 +155,17 @@ export async function handleTelegramDelegation(
 					}),
 				}),
 			);
-			const ctxData = (await ctxRes.json()) as { context: string };
-			if (ctxData.context) {
-				enrichedPrompt = `## Prior conversation\n${ctxData.context}\n\n## Current message\n${request.messageText}`;
+			if (!ctxRes.ok) {
+				console.warn(
+					`[telegram-delegation] Context injection DO returned ${ctxRes.status} (non-fatal)`,
+				);
+			} else {
+				const ctxData = (await ctxRes.json()) as { context?: string; error?: string };
+				if (ctxData.error) {
+					console.warn(`[telegram-delegation] Context injection DO error: ${ctxData.error}`);
+				} else if (ctxData.context) {
+					enrichedPrompt = `## Prior conversation\n${ctxData.context}\n\n## Current message\n${request.messageText}`;
+				}
 			}
 		} catch (ctxErr) {
 			console.warn(
@@ -167,7 +175,7 @@ export async function handleTelegramDelegation(
 
 		// Store user turn in SessionDO (best-effort)
 		try {
-			await doStub.fetch(
+			const turnRes = await doStub.fetch(
 				new Request("https://do/rpc", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
@@ -182,6 +190,10 @@ export async function handleTelegramDelegation(
 					}),
 				}),
 			);
+			if (!turnRes.ok) {
+				const body = await turnRes.text().catch(() => "");
+				console.warn(`[telegram-delegation] addTurn returned ${turnRes.status}: ${body}`);
+			}
 		} catch (turnErr) {
 			console.warn(
 				`[telegram-delegation] Failed to store user turn (non-fatal): ${turnErr instanceof Error ? turnErr.message : String(turnErr)}`,
@@ -382,8 +394,12 @@ async function resolveSessionId(
 					}),
 				}),
 			);
-			const data = (await res.json()) as { sessionId: string | null };
-			if (data.sessionId) return data.sessionId;
+			if (!res.ok) {
+				console.warn(`[telegram-delegation] Tier 2 DO returned ${res.status} — falling through`);
+			} else {
+				const data = (await res.json()) as { sessionId: string | null };
+				if (data.sessionId) return data.sessionId;
+			}
 		} catch (err) {
 			console.warn(
 				`[telegram-delegation] Tier 2 session lookup failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -401,8 +417,12 @@ async function resolveSessionId(
 				body: JSON.stringify({ method: "getActiveSession" }),
 			}),
 		);
-		const data = (await res.json()) as { sessionId: string | null };
-		if (data.sessionId) return data.sessionId;
+		if (!res.ok) {
+			console.warn(`[telegram-delegation] Tier 3 DO returned ${res.status} — creating new session`);
+		} else {
+			const data = (await res.json()) as { sessionId: string | null };
+			if (data.sessionId) return data.sessionId;
+		}
 	} catch (err) {
 		console.warn(
 			`[telegram-delegation] Tier 3 session lookup failed: ${err instanceof Error ? err.message : String(err)}`,

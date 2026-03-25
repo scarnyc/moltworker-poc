@@ -13,7 +13,8 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 import { formatContextForInjection } from "./context-injection";
-import { CONTEXT_MAX_CHARS, SUMMARY_ALARM_MS } from "./types";
+import { z } from "zod";
+import { CONTEXT_MAX_CHARS, MAX_CONTEXT_TURNS, SESSION_IDLE_MS, SUMMARY_ALARM_MS } from "./types";
 import type { SessionTurn } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -98,7 +99,9 @@ export class SessionDO extends DurableObject<Env> {
 					);
 			}
 		} catch (err) {
-			return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+			const msg = filterCredentials(err instanceof Error ? err.message : String(err));
+			console.error(`[SessionDO] RPC error: ${msg}`);
+			return json({ error: msg }, 500);
 		}
 	}
 
@@ -107,18 +110,41 @@ export class SessionDO extends DurableObject<Env> {
 	// -----------------------------------------------------------------------
 
 	async alarm(): Promise<void> {
-		await processAlarmSummary(this.ctx.storage.sql, this.env);
+		try {
+			await processAlarmSummary(this.ctx.storage.sql, this.env);
+		} catch (err) {
+			const msg = filterCredentials(err instanceof Error ? err.message : String(err));
+			console.error(
+				`[SessionDO] CRITICAL: Alarm handler failed — session turns may not be archived: ${msg}`,
+			);
+			// Re-schedule alarm so we can retry (5 min backoff)
+			try {
+				await this.ctx.storage.setAlarm(Date.now() + 5 * 60 * 1000);
+			} catch (alarmErr) {
+				console.error(
+					`[SessionDO] Failed to reschedule alarm: ${alarmErr instanceof Error ? alarmErr.message : String(alarmErr)}`,
+				);
+			}
+		}
 	}
 
 	// -----------------------------------------------------------------------
 	// RPC methods (private)
 	// -----------------------------------------------------------------------
 
+	static readonly AddTurnSchema = z.object({
+		sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
+		role: z.enum(["user", "assistant"]),
+		content: z.string().min(1),
+		messageId: z.number().optional(),
+	});
+
 	async #addTurn(params: Record<string, unknown>): Promise<{ ok: true; turnNumber: number }> {
-		const sessionId = String(params.sessionId);
-		const role = String(params.role) as "user" | "assistant";
-		const content = String(params.content);
-		const messageId = params.messageId != null ? Number(params.messageId) : null;
+		const parsed = SessionDO.AddTurnSchema.parse(params);
+		const sessionId = parsed.sessionId;
+		const role = parsed.role;
+		const content = parsed.content;
+		const messageId = parsed.messageId ?? null;
 		const tokenEstimate = Math.ceil(content.length / 4);
 
 		const sql = this.ctx.storage.sql;
@@ -164,7 +190,7 @@ export class SessionDO extends DurableObject<Env> {
 		const rows = this.ctx.storage.sql
 			.exec<{ session_id: string }>(
 				`SELECT session_id FROM sessions
-				 WHERE last_activity_at > datetime('now', '-240 minutes')
+				 WHERE last_activity_at > datetime('now', '-${SESSION_IDLE_MS / 60000} minutes')
 				 ORDER BY last_activity_at DESC, rowid DESC LIMIT 1`,
 			)
 			.toArray();
@@ -217,7 +243,7 @@ export class SessionDO extends DurableObject<Env> {
 			}>(
 				`SELECT session_id, turn_number, role, content, message_id, token_estimate, created_at
 				 FROM turns WHERE session_id = ?
-				 ORDER BY turn_number DESC, role ASC LIMIT 20`,
+				 ORDER BY turn_number DESC, role ASC LIMIT ${MAX_CONTEXT_TURNS * 2}`,
 				sessionId,
 			)
 			.toArray();
@@ -337,6 +363,9 @@ export async function processAlarmSummary(
 	// Safe — length > 0 is guarded above
 	const sessionId = sessions[0]?.session_id ?? "";
 	if (!sessionId) {
+		console.error(
+			"[SessionDO] Alarm: session row found but session_id is empty/null — data integrity issue",
+		);
 		return { summarized: false, sessionId: null, turnsArchived: 0 };
 	}
 
@@ -372,8 +401,8 @@ export async function processAlarmSummary(
 		const batch = turns.map((t) =>
 			stmt.bind(sessionId, t.turn_number, t.role, t.content, t.token_estimate, t.created_at),
 		);
-		await env.DB.batch(batch);
-		turnsArchived = turns.length;
+		const results = await env.DB.batch(batch);
+		turnsArchived = results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
 		console.log(`[SessionDO] Archived ${turnsArchived} turns to D1 for session ${sessionId}`);
 	} catch (archiveErr) {
 		const safeMsg = filterCredentials(
@@ -475,8 +504,14 @@ export async function processAlarmSummary(
 	}
 
 	// 6. Mark summary_status = 'draft' in DO SQLite
-	sql.exec("UPDATE sessions SET summary_status = 'draft' WHERE session_id = ?", sessionId);
-	console.log(`[SessionDO] Session ${sessionId} marked as draft`);
+	try {
+		sql.exec("UPDATE sessions SET summary_status = 'draft' WHERE session_id = ?", sessionId);
+		console.log(`[SessionDO] Session ${sessionId} marked as draft`);
+	} catch (statusErr) {
+		console.error(
+			`[SessionDO] Failed to mark session as draft (D1 archive + summary already written): ${statusErr instanceof Error ? statusErr.message : String(statusErr)}`,
+		);
+	}
 
 	return { summarized: true, sessionId, turnsArchived };
 }
