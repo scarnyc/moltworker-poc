@@ -9,6 +9,8 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 import { formatContextForInjection } from "./context-injection";
 import { CONTEXT_MAX_CHARS, SUMMARY_ALARM_MS } from "./types";
@@ -19,7 +21,12 @@ import type { SessionTurn } from "./types";
 // ---------------------------------------------------------------------------
 
 interface RpcRequest {
-	method: "addTurn" | "getActiveSession" | "lookupTurnSession" | "getContextForInjection";
+	method:
+		| "addTurn"
+		| "getActiveSession"
+		| "lookupTurnSession"
+		| "getContextForInjection"
+		| "_triggerAlarm";
 	params: Record<string, unknown>;
 }
 
@@ -80,9 +87,13 @@ export class SessionDO extends DurableObject<Env> {
 					return json(await this.#lookupTurnSession(body.params));
 				case "getContextForInjection":
 					return json(await this.#getContextForInjection(body.params));
+				case "_triggerAlarm":
+					return json(await this.#triggerAlarm(body.params));
 				default:
 					return json(
-						{ error: `Unknown method: ${String((body as { method: string }).method)}` },
+						{
+							error: `Unknown method: ${String((body as { method: string }).method)}`,
+						},
 						400,
 					);
 			}
@@ -92,11 +103,11 @@ export class SessionDO extends DurableObject<Env> {
 	}
 
 	// -----------------------------------------------------------------------
-	// alarm() — stub for Task 5
+	// alarm() — deferred summarization after silence
 	// -----------------------------------------------------------------------
 
 	async alarm(): Promise<void> {
-		console.log("[SessionDO] Summary alarm fired — stub (full implementation in Task 5)");
+		await processAlarmSummary(this.ctx.storage.sql, this.env);
 	}
 
 	// -----------------------------------------------------------------------
@@ -185,7 +196,9 @@ export class SessionDO extends DurableObject<Env> {
 			)
 			.toArray();
 
-		return { sessionId: rows.length > 0 ? (rows[0]?.session_id ?? null) : null };
+		return {
+			sessionId: rows.length > 0 ? (rows[0]?.session_id ?? null) : null,
+		};
 	}
 
 	async #getContextForInjection(params: Record<string, unknown>): Promise<{ context: string }> {
@@ -223,24 +236,247 @@ export class SessionDO extends DurableObject<Env> {
 		const context = formatContextForInjection(turns, maxChars);
 		return { context };
 	}
+
+	/**
+	 * Test-only RPC: trigger alarm logic with injectable deps.
+	 * Allows tests to provide a mock fetchLlm without needing real API keys.
+	 */
+	async #triggerAlarm(params: Record<string, unknown>): Promise<AlarmResult> {
+		const mockResponse = params.mockLlmResponse as string | undefined;
+		const mockFailure = params.mockLlmFailure as boolean | undefined;
+
+		let deps: AlarmDeps | undefined;
+		if (mockResponse != null) {
+			deps = {
+				fetchLlm: async () =>
+					new Response(
+						JSON.stringify({
+							candidates: [{ content: { parts: [{ text: mockResponse }] } }],
+						}),
+						{
+							status: 200,
+							headers: { "Content-Type": "application/json" },
+						},
+					),
+			};
+		} else if (mockFailure) {
+			deps = {
+				fetchLlm: async () => new Response("Internal Server Error", { status: 500 }),
+			};
+		}
+
+		return processAlarmSummary(this.ctx.storage.sql, this.env, deps);
+	}
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Placeholder for deferred alarm-based summarization (future task).
- * Called from alarm() after SUMMARY_ALARM_MS of inactivity.
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-async function processAlarmSummary(_sql: SqlStorage, _env: Env): Promise<void> {
-	// TODO: implement LLM-based context summarization on alarm
-}
-
 function json(data: unknown, status = 200): Response {
 	return new Response(JSON.stringify(data), {
 		status,
 		headers: { "Content-Type": "application/json" },
 	});
+}
+
+// ---------------------------------------------------------------------------
+// Alarm logic — extracted for testability (DO alarm() has no parameters)
+// ---------------------------------------------------------------------------
+
+const SUMMARY_SYSTEM_PROMPT = `You are a session summarizer. Given the conversation turns below, write a concise diary entry summarizing:
+1. What the user asked for (intent/goal)
+2. What the agent did (actions taken, tools used)
+3. The outcome (success, partial, failure, pending)
+4. Any insights or patterns worth remembering
+
+Keep it under 500 words. Output only the summary text, no preamble.`;
+
+export interface AlarmDeps {
+	fetchLlm: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+const defaultAlarmDeps: AlarmDeps = {
+	fetchLlm: fetch,
+};
+
+export interface AlarmResult {
+	readonly summarized: boolean;
+	readonly sessionId: string | null;
+	readonly turnsArchived: number;
+	readonly error?: string;
+}
+
+/**
+ * Core alarm logic: find latest session with turns, archive to D1, summarize via LLM, write summary.
+ *
+ * Memory flush pattern: archive turns to D1 BEFORE any clearing.
+ * On LLM failure: still archive turns, log error, don't clear DO state (non-destructive).
+ *
+ * Exported for direct testing — the DO alarm() delegates here.
+ */
+export async function processAlarmSummary(
+	sql: SqlStorage,
+	env: Pick<Env, "DB" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN">,
+	deps: AlarmDeps = defaultAlarmDeps,
+): Promise<AlarmResult> {
+	// 1. Find the latest session with turns
+	const sessions = sql
+		.exec<{ session_id: string; turn_count: number }>(
+			`SELECT session_id, turn_count FROM sessions
+			 WHERE turn_count > 0 AND summary_status != 'archived'
+			 ORDER BY last_activity_at DESC LIMIT 1`,
+		)
+		.toArray();
+
+	if (sessions.length === 0) {
+		console.log("[SessionDO] Alarm fired but no sessions with turns — no-op");
+		return { summarized: false, sessionId: null, turnsArchived: 0 };
+	}
+
+	// Safe — length > 0 is guarded above
+	const sessionId = sessions[0]?.session_id ?? "";
+	if (!sessionId) {
+		return { summarized: false, sessionId: null, turnsArchived: 0 };
+	}
+
+	// 2. Read all turns from DO SQLite
+	const turns = sql
+		.exec<{
+			turn_number: number;
+			role: string;
+			content: string;
+			token_estimate: number | null;
+			created_at: string;
+		}>(
+			`SELECT turn_number, role, content, token_estimate, created_at
+			 FROM turns WHERE session_id = ?
+			 ORDER BY turn_number ASC`,
+			sessionId,
+		)
+		.toArray();
+
+	if (turns.length === 0) {
+		console.log(
+			`[SessionDO] Session ${sessionId} has turn_count > 0 but no turns in table — no-op`,
+		);
+		return { summarized: false, sessionId, turnsArchived: 0 };
+	}
+
+	// 3. Archive turns to D1 FIRST (memory flush pattern — non-destructive)
+	let turnsArchived = 0;
+	try {
+		const stmt = env.DB.prepare(
+			"INSERT OR IGNORE INTO session_turns (session_id, turn_number, role, content, token_estimate, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		);
+		const batch = turns.map((t) =>
+			stmt.bind(sessionId, t.turn_number, t.role, t.content, t.token_estimate, t.created_at),
+		);
+		await env.DB.batch(batch);
+		turnsArchived = turns.length;
+		console.log(`[SessionDO] Archived ${turnsArchived} turns to D1 for session ${sessionId}`);
+	} catch (archiveErr) {
+		const safeMsg = filterCredentials(
+			archiveErr instanceof Error ? archiveErr.message : String(archiveErr),
+		);
+		console.error(`[SessionDO] Failed to archive turns to D1: ${safeMsg}`);
+		// Non-destructive: don't modify DO state, bail out
+		return {
+			summarized: false,
+			sessionId,
+			turnsArchived: 0,
+			error: `D1 archive failed: ${safeMsg}`,
+		};
+	}
+
+	// 4. Call Gemini Flash Lite for session summary
+	let summary: string | null = null;
+	try {
+		const turnsText = turns
+			.map(
+				(t) => `[${t.role.toUpperCase()}] (turn ${t.turn_number}, ${t.created_at}):\n${t.content}`,
+			)
+			.join("\n\n");
+
+		const userMessage = `Session ID: ${sessionId}\nTurns: ${turns.length}\n\n${turnsText}`;
+
+		const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1/models/gemini-2.0-flash-lite:generateContent?key=${env.GOOGLE_AI_KEY}`;
+		const response = await deps.fetchLlm(url, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"cf-aig-authorization": `Bearer ${env.CF_AIG_TOKEN}`,
+			},
+			body: JSON.stringify({
+				contents: [{ role: "user", parts: [{ text: userMessage }] }],
+				systemInstruction: {
+					parts: [{ text: SUMMARY_SYSTEM_PROMPT }],
+				},
+				generationConfig: { maxOutputTokens: 2048, temperature: 0.3 },
+			}),
+		});
+
+		if (!response.ok) {
+			const errorText = await response.text().catch(() => "");
+			throw new Error(
+				`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
+			);
+		}
+
+		const data = (await response.json()) as {
+			candidates?: Array<{
+				content?: { parts?: Array<{ text?: string }> };
+			}>;
+		};
+
+		const rawSummary = data.candidates?.[0]?.content?.parts?.[0]?.text;
+		if (!rawSummary || rawSummary.trim().length === 0) {
+			throw new Error("Gemini response missing text content");
+		}
+
+		// Invariant #1/#5: scrub credentials + PII before persistence
+		summary = scrubPii(filterCredentials(rawSummary.trim()));
+	} catch (llmErr) {
+		const safeMsg = filterCredentials(llmErr instanceof Error ? llmErr.message : String(llmErr));
+		console.error(`[SessionDO] LLM summary failed (turns already archived): ${safeMsg}`);
+		// Non-destructive: turns are archived in D1 but no summary written.
+		// Don't clear DO state — session can be re-summarized on next alarm.
+		return {
+			summarized: false,
+			sessionId,
+			turnsArchived,
+			error: `LLM failed: ${safeMsg}`,
+		};
+	}
+
+	// 5. Write summary to D1 memory_entries with session_id FK
+	try {
+		const title = `Session summary: ${sessionId}`;
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			`INSERT OR REPLACE INTO memory_entries (id, source, title, content, content_hash, file_path, source_modified, category, session_id)
+			 VALUES (?, 'openclaw', ?, ?, ?, NULL, ?, 'chat', ?)`,
+		)
+			.bind(`summary-${sessionId}`, title, summary, `summary-${sessionId}`, now, sessionId)
+			.run();
+
+		console.log(`[SessionDO] Summary written to D1 for session ${sessionId}`);
+	} catch (writeErr) {
+		const safeMsg = filterCredentials(
+			writeErr instanceof Error ? writeErr.message : String(writeErr),
+		);
+		console.error(`[SessionDO] Failed to write summary to D1: ${safeMsg}`);
+		return {
+			summarized: false,
+			sessionId,
+			turnsArchived,
+			error: `D1 summary write failed: ${safeMsg}`,
+		};
+	}
+
+	// 6. Mark summary_status = 'draft' in DO SQLite
+	sql.exec("UPDATE sessions SET summary_status = 'draft' WHERE session_id = ?", sessionId);
+	console.log(`[SessionDO] Session ${sessionId} marked as draft`);
+
+	return { summarized: true, sessionId, turnsArchived };
 }

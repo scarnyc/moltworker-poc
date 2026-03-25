@@ -289,4 +289,217 @@ describe("SessionDO", () => {
 			expect(res.status).toBe(500);
 		});
 	});
+
+	// -----------------------------------------------------------------------
+	// alarm (deferred summarization)
+	// -----------------------------------------------------------------------
+
+	describe("alarm — deferred summarization", () => {
+		it("archives turns to D1 session_turns on alarm", async () => {
+			const stub = getStub("alarm-archive");
+			// Add turns
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-1",
+				role: "user",
+				content: "Hello from user",
+			});
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-1",
+				role: "assistant",
+				content: "Hello from assistant",
+			});
+
+			// Trigger alarm with mock LLM
+			const { body } = await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "User asked for a greeting. Agent replied. Outcome: success.",
+			});
+
+			expect(body.turnsArchived).toBe(2);
+
+			// Verify turns in D1 session_turns
+			const d1Result = await env.DB.prepare(
+				"SELECT session_id, turn_number, role, content FROM session_turns WHERE session_id = ? ORDER BY turn_number",
+			)
+				.bind("sess-alarm-1")
+				.all();
+
+			expect(d1Result.results.length).toBe(2);
+			expect(d1Result.results[0].role).toBe("user");
+			expect(d1Result.results[0].content).toBe("Hello from user");
+			expect(d1Result.results[1].role).toBe("assistant");
+			expect(d1Result.results[1].content).toBe("Hello from assistant");
+		});
+
+		it("writes summary to D1 memory_entries with session_id", async () => {
+			const stub = getStub("alarm-summary");
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-2",
+				role: "user",
+				content: "Summarize this",
+			});
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-2",
+				role: "assistant",
+				content: "Here is your summary.",
+			});
+
+			const summaryText = "The user requested a summary. The agent provided one. Outcome: success.";
+			const { body } = await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: summaryText,
+			});
+
+			expect(body.summarized).toBe(true);
+			expect(body.sessionId).toBe("sess-alarm-2");
+
+			// Verify summary in D1
+			const d1Result = await env.DB.prepare(
+				"SELECT title, content, category, session_id FROM memory_entries WHERE id = ?",
+			)
+				.bind("summary-sess-alarm-2")
+				.first();
+
+			expect(d1Result).toBeTruthy();
+			expect(d1Result?.title).toBe("Session summary: sess-alarm-2");
+			expect(d1Result?.content).toBe(summaryText);
+			expect(d1Result?.category).toBe("chat");
+			expect(d1Result?.session_id).toBe("sess-alarm-2");
+		});
+
+		it("sets summary_status to draft after successful alarm", async () => {
+			const stub = getStub("alarm-draft");
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-3",
+				role: "user",
+				content: "Draft test",
+			});
+
+			await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "Simple summary of draft test session.",
+			});
+
+			// Trigger alarm again — session should be status=draft now
+			// The second alarm should still find it (draft != archived)
+			const { body: secondResult } = await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "Updated summary after re-trigger.",
+			});
+
+			// Draft sessions are still eligible for re-summarization
+			expect(secondResult.summarized).toBe(true);
+		});
+
+		it("is a no-op when no turns exist", async () => {
+			const stub = getStub("alarm-empty");
+			// Don't add any turns — just trigger alarm
+			const { body } = await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "Should not be called",
+			});
+
+			expect(body.summarized).toBe(false);
+			expect(body.sessionId).toBeNull();
+			expect(body.turnsArchived).toBe(0);
+		});
+
+		it("on LLM failure: still archives turns to D1 (non-destructive)", async () => {
+			const stub = getStub("alarm-llm-fail");
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-fail",
+				role: "user",
+				content: "This should still be archived",
+			});
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-fail",
+				role: "assistant",
+				content: "Even on LLM failure",
+			});
+
+			// Trigger alarm with LLM failure
+			const { body } = await rpc(stub, "_triggerAlarm", {
+				mockLlmFailure: true,
+			});
+
+			expect(body.summarized).toBe(false);
+			expect(body.turnsArchived).toBe(2);
+			expect(body.error).toContain("LLM failed");
+
+			// Verify turns were still archived to D1
+			const d1Result = await env.DB.prepare(
+				"SELECT COUNT(*) as count FROM session_turns WHERE session_id = ?",
+			)
+				.bind("sess-alarm-fail")
+				.first();
+
+			expect(d1Result?.count).toBe(2);
+
+			// Verify no summary was written
+			const summaryResult = await env.DB.prepare(
+				"SELECT COUNT(*) as count FROM memory_entries WHERE id = ?",
+			)
+				.bind("summary-sess-alarm-fail")
+				.first();
+
+			expect(summaryResult?.count).toBe(0);
+		});
+
+		it("scrubs credentials and PII from summary before D1 write", async () => {
+			const stub = getStub("alarm-scrub");
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-scrub",
+				role: "user",
+				content: "Check my credentials",
+			});
+
+			// Mock LLM returns a summary containing credential + PII patterns
+			// sk-<32+ alphanumeric> matches the openai_anthropic_key pattern
+			const fakeKey = "sk-abcdefghijklmnopqrstuvwxyz1234567890ABCD";
+			const summaryWithCred = `User asked about credentials. Found API key ${fakeKey} and SSN 123-45-6789.`;
+			const { body } = await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: summaryWithCred,
+			});
+
+			expect(body.summarized).toBe(true);
+
+			// Read back from D1 and check that the credential was scrubbed
+			const d1Result = await env.DB.prepare("SELECT content FROM memory_entries WHERE id = ?")
+				.bind("summary-sess-alarm-scrub")
+				.first();
+
+			expect(d1Result).toBeTruthy();
+			// The raw credential should NOT appear in the stored content
+			expect(d1Result?.content).not.toContain(fakeKey);
+			// SSN should also be scrubbed
+			expect(d1Result?.content).not.toContain("123-45-6789");
+		});
+
+		it("replaces summary on re-trigger (draft is wholesale replaced)", async () => {
+			const stub = getStub("alarm-replace");
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-replace",
+				role: "user",
+				content: "First message",
+			});
+
+			// First alarm
+			await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "First summary version.",
+			});
+
+			// Add another turn and re-trigger
+			await rpc(stub, "addTurn", {
+				sessionId: "sess-alarm-replace",
+				role: "assistant",
+				content: "Second message",
+			});
+
+			await rpc(stub, "_triggerAlarm", {
+				mockLlmResponse: "Updated summary version.",
+			});
+
+			// Verify the summary was replaced (INSERT OR REPLACE)
+			const d1Result = await env.DB.prepare("SELECT content FROM memory_entries WHERE id = ?")
+				.bind("summary-sess-alarm-replace")
+				.first();
+
+			expect(d1Result?.content).toBe("Updated summary version.");
+		});
+	});
 });
