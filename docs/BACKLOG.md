@@ -25,7 +25,7 @@
 - [ ] Perform a memory purge once it's all set
 - [ ] Make sure OC can recieve attachements via telegram
 - [ ] Moltworkers CF architecture is fire and forget, OC doesn't respond to all messages: "Sorry, something went wrong processing your request. Please try again."
-- [ ] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests
+- [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
 - [ ] Update TASKS.md with the most recent priorities
 
 ## v.3

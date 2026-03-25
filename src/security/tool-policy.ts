@@ -135,7 +135,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 	browser_screenshot: {
-		approvalMode: "ask",
+		approvalMode: "allow",
 		owaspCategory: "web-browse",
 		conditionalRules: [
 			{ field: "url", pattern: "^https?://localhost", action: "deny" },
@@ -148,7 +148,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 	browser_evaluate: {
-		approvalMode: "ask",
+		approvalMode: "allow",
 		owaspCategory: "web-browse",
 		conditionalRules: [
 			{ field: "url", pattern: "^https?://localhost", action: "deny" },
