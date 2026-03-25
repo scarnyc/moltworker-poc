@@ -122,7 +122,9 @@ export async function handleMemoryConsolidation(
 		const lines = updatedMemory.split("\n");
 		const capped = lines.length > MEMORY_MD_MAX_LINES ? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n") : updatedMemory;
 
-		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, capped);
+		// Scrub credentials from LLM output before persistence (Invariant #5, defense-in-depth)
+		const scrubbedMemory = filterCredentials(capped);
+		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, scrubbedMemory);
 
 		// 6. Audit
 		await logger.logBestEffort({

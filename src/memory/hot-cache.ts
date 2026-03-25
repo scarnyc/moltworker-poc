@@ -13,6 +13,7 @@
  */
 
 import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 
 /** Model used for memory composition — cost-efficient for summarization */
@@ -116,8 +117,11 @@ export async function updateMemoryHotCache(
 		const lines = updatedMemory.split("\n");
 		const capped = lines.length > MEMORY_MD_MAX_LINES ? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n") : updatedMemory;
 
-		// 5. Write to R2 workspace
-		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, capped);
+		// 5. Scrub credentials from LLM output before persistence (Invariant #5, defense-in-depth)
+		const scrubbedMemory = filterCredentials(capped);
+
+		// 6. Write to R2 workspace
+		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, scrubbedMemory);
 
 		return {
 			updated: true,
@@ -127,7 +131,12 @@ export async function updateMemoryHotCache(
 	} catch (err) {
 		const rawMessage = err instanceof Error ? err.message : String(err);
 		const safeMessage = filterCredentials(rawMessage);
-		console.error(`[hot-cache] Failed to update MEMORY.md (non-fatal): ${safeMessage}`);
+		// Differentiate programming errors from transient failures
+		if (err instanceof TypeError || err instanceof ReferenceError || err instanceof SyntaxError) {
+			console.error(`[hot-cache] BUG in MEMORY.md composition — not transient: ${safeMessage}`);
+		} else {
+			console.error(`[hot-cache] Failed to update MEMORY.md (non-fatal): ${safeMessage}`);
+		}
 		return {
 			updated: false,
 			entriesProcessed: 0,
@@ -148,12 +157,18 @@ async function queryRecentDiaries(db: D1Database): Promise<DiaryEntry[]> {
 		)
 		.all<DiaryEntry>();
 
+	if (!result.success) {
+		throw new Error(`D1 diary query failed: ${result.error ?? "unknown error"}`);
+	}
 	return result.results ?? [];
 }
 
 async function readCurrentMemory(r2: R2Bucket): Promise<string> {
 	const obj = await r2.get(MEMORY_MD_KEY);
-	if (!obj) return "";
+	if (!obj) {
+		console.warn(`[hot-cache] No existing MEMORY.md found at ${MEMORY_MD_KEY} — will compose from scratch`);
+		return "";
+	}
 	return obj.text();
 }
 
@@ -200,7 +215,7 @@ async function composeMEMORY(
 
 	if (!response.ok) {
 		const errorText = await response.text().catch(() => "");
-		throw new Error(`Gemini API error ${response.status}: ${errorText.slice(0, 200)}`);
+		throw new Error(`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`);
 	}
 
 	const data = (await response.json()) as {
@@ -215,7 +230,10 @@ async function composeMEMORY(
 	}
 
 	// Strip markdown code fences if the model wraps its output
-	return text.replace(/^```(?:markdown)?\n?/, "").replace(/\n?```$/, "").trim();
+	const cleaned = text.replace(/^```(?:markdown)?\n?/, "").replace(/\n?```$/, "").trim();
+
+	// Invariant #1/#5: LLM may hallucinate credential-like patterns — scrub before persistence
+	return scrubPii(filterCredentials(cleaned));
 }
 
 // ---------------------------------------------------------------------------
