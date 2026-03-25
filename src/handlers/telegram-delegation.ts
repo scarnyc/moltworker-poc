@@ -28,6 +28,7 @@ import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
+import { CONTEXT_MAX_CHARS } from "../session/types";
 import type { Env } from "../types";
 
 export interface DelegationRequest {
@@ -49,6 +50,7 @@ export type DelegationEnv = Pick<
 	| "R2_SESSIONS"
 	| "R2_SKILLS"
 	| "CONTAINERS"
+	| "SESSIONS_DO"
 	| "TELEGRAM_BOT_TOKEN"
 	| "TELEGRAM_CHAT_ID"
 	| "SANDBOX_AUTH_TOKEN"
@@ -89,7 +91,7 @@ export async function handleTelegramDelegation(
 	deps: DelegationDeps = defaultDeps,
 ): Promise<void> {
 	const requestId = crypto.randomUUID();
-	const sessionId = resolveSessionId(request);
+	const sessionId = await resolveSessionId(env, request);
 	const auditLogger = new AuditLogger(env.DB);
 
 	// Invariant #2: audit every delegation request
@@ -137,8 +139,57 @@ export async function handleTelegramDelegation(
 	try {
 		// 1. Write prompt to R2 — the /current/ prefix is where OpenClaw looks at startup
 		const promptKey = `sessions/${sessionId}/current/prompt.md`;
-		// Invariant #4: validate memory write size before R2 put
-		const promptCapCheck = validateMemoryWrite(request.messageText);
+
+		// Inject prior conversation context from SessionDO
+		let enrichedPrompt = request.messageText;
+		const doId = env.SESSIONS_DO.idFromName(request.chatId);
+		const doStub = env.SESSIONS_DO.get(doId);
+		try {
+			const ctxRes = await doStub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "getContextForInjection",
+						params: { sessionId, maxChars: CONTEXT_MAX_CHARS },
+					}),
+				}),
+			);
+			const ctxData = (await ctxRes.json()) as { context: string };
+			if (ctxData.context) {
+				enrichedPrompt = `## Prior conversation\n${ctxData.context}\n\n## Current message\n${request.messageText}`;
+			}
+		} catch (ctxErr) {
+			console.warn(
+				`[telegram-delegation] Context injection failed (non-fatal): ${ctxErr instanceof Error ? ctxErr.message : String(ctxErr)}`,
+			);
+		}
+
+		// Store user turn in SessionDO (best-effort)
+		try {
+			await doStub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "addTurn",
+						params: {
+							sessionId,
+							role: "user",
+							content: request.messageText,
+							messageId: request.messageId,
+						},
+					}),
+				}),
+			);
+		} catch (turnErr) {
+			console.warn(
+				`[telegram-delegation] Failed to store user turn (non-fatal): ${turnErr instanceof Error ? turnErr.message : String(turnErr)}`,
+			);
+		}
+
+		// Invariant #4: validate memory write size before R2 put (check enriched prompt)
+		const promptCapCheck = validateMemoryWrite(enrichedPrompt);
 		if (!promptCapCheck.allowed) {
 			console.warn(
 				`[telegram-delegation] Prompt exceeds memory cap for ${sessionId}: ${promptCapCheck.reason}`,
@@ -160,7 +211,7 @@ export async function handleTelegramDelegation(
 			});
 			return;
 		}
-		await env.R2_SESSIONS.put(promptKey, request.messageText);
+		await env.R2_SESSIONS.put(promptKey, enrichedPrompt);
 
 		// 2. Write delegation metadata for callback endpoint
 		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
@@ -300,14 +351,63 @@ export async function handleTelegramDelegation(
 // ---------------------------------------------------------------------------
 
 /**
- * Resolves the session ID for this message.
- * If the user is replying to a previous message, we use that message ID as
- * the session root so the conversation stays in the same context.
+ * 3-tier session resolution via SessionDO:
+ *   Tier 1: Thread mode — deterministic ID from chatId + threadId
+ *   Tier 2: Explicit reply — look up parent message's session in DO
+ *   Tier 3: Implicit continuation — 240-min sliding window via DO
+ *   Fallback: new session with timestamp
  */
-function resolveSessionId(request: DelegationRequest): string {
-	if (request.replyToMessageId !== undefined) {
-		return `tg-${request.chatId}-${request.replyToMessageId}`;
+async function resolveSessionId(
+	env: Pick<DelegationEnv, "SESSIONS_DO">,
+	request: DelegationRequest,
+): Promise<string> {
+	// Tier 1: Thread mode
+	if (request.threadId !== undefined) {
+		return `tg-${request.chatId}-thread-${request.threadId}`;
 	}
-	return `tg-${request.chatId}-${request.messageId}`;
-}
 
+	const doId = env.SESSIONS_DO.idFromName(request.chatId);
+	const stub = env.SESSIONS_DO.get(doId);
+
+	// Tier 2: Explicit reply — look up parent session
+	if (request.replyToMessageId !== undefined) {
+		try {
+			const res = await stub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "lookupTurnSession",
+						params: { messageId: request.replyToMessageId },
+					}),
+				}),
+			);
+			const data = (await res.json()) as { sessionId: string | null };
+			if (data.sessionId) return data.sessionId;
+		} catch (err) {
+			console.warn(
+				`[telegram-delegation] Tier 2 session lookup failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
+		// Fallback: parent session archived/expired — fall through to tier 3
+	}
+
+	// Tier 3: Implicit continuation or new session (240-min sliding window)
+	try {
+		const res = await stub.fetch(
+			new Request("https://do/rpc", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ method: "getActiveSession" }),
+			}),
+		);
+		const data = (await res.json()) as { sessionId: string | null };
+		if (data.sessionId) return data.sessionId;
+	} catch (err) {
+		console.warn(
+			`[telegram-delegation] Tier 3 session lookup failed: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
+
+	return `tg-${request.chatId}-${Date.now()}`;
+}
