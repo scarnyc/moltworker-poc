@@ -85,7 +85,7 @@
 		"maintenance": {
 			"mode": "enforce",
 			"pruneAfter": "7d",
-			"maxEntries": 100
+			"maxEntries": 500
 		}
 	},
 
