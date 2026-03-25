@@ -491,21 +491,21 @@ describe("Browser Tools", () => {
 			).toBe("allow");
 		});
 
-		it("browser_screenshot has allow policy", () => {
+		it("browser_screenshot has ask policy", () => {
 			expect(
 				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "browser_screenshot", {
 					url: "https://example.com",
 				}),
-			).toBe("allow");
+			).toBe("ask");
 		});
 
-		it("browser_evaluate has allow policy", () => {
+		it("browser_evaluate has ask policy", () => {
 			expect(
 				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "browser_evaluate", {
 					url: "https://example.com",
 					expression: "1+1",
 				}),
-			).toBe("allow");
+			).toBe("ask");
 		});
 
 		it("all browser tools have web-browse OWASP category", () => {
