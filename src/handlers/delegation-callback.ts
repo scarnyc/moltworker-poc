@@ -359,8 +359,10 @@ async function generateFallbackDiary(
 			try {
 				const meta = JSON.parse(await metadataObj.text()) as Record<string, unknown>;
 				category = meta.source === "telegram" ? "chat" : "briefing";
-			} catch {
-				/* use default */
+			} catch (parseErr) {
+				console.warn(
+					`[delegation-callback] Metadata parse failed for category detection in session ${sessionId}: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`,
+				);
 			}
 		}
 

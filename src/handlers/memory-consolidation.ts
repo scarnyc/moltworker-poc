@@ -10,6 +10,7 @@
  * Writes the consolidated MEMORY.md to R2 workspace.
  */
 
+import { filterCredentials } from "../security/credential-filter";
 import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
@@ -142,14 +143,15 @@ export async function handleMemoryConsolidation(
 			linesWritten: capped.split("\n").length,
 		};
 	} catch (err) {
-		const message = err instanceof Error ? err.message : String(err);
-		console.error(`[memory-consolidation] Failed (non-fatal): ${message}`);
+		const rawMessage = err instanceof Error ? err.message : String(err);
+		const safeMessage = filterCredentials(rawMessage);
+		console.error(`[memory-consolidation] Failed (non-fatal): ${safeMessage}`);
 		return {
 			processed: false,
 			entriesLast24h: 0,
 			entriesLast7d: 0,
 			linesWritten: 0,
-			error: message,
+			error: safeMessage,
 		};
 	}
 }

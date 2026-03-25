@@ -30,15 +30,8 @@ export async function memObserve(
 	env: Pick<Env, "DB"> & { AI?: AiBinding; VECTORIZE?: VectorizeBinding; ADMIN_API_KEY?: string },
 ): Promise<{ content: string }> {
 	const input = MemObserveSchema.parse(args);
-
-	// Audit the write (Invariant #2)
 	const logger = new AuditLogger(env.DB);
-	await logger.logBestEffort({
-		request_id: crypto.randomUUID(),
-		action: "mem_observe",
-		actor: "openclaw",
-		details: JSON.stringify({ title: input.title, category: input.category, contentLength: input.content.length }),
-	});
+	const requestId = crypto.randomUUID();
 
 	try {
 		const id = await indexEntry(
@@ -54,6 +47,15 @@ export async function memObserve(
 			(env as Record<string, unknown>).AI as AiBinding | undefined,
 			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
 		);
+
+		// Audit AFTER successful write (Invariant #2) — prevents false positives
+		// that would cause fallback diary to be skipped
+		await logger.logBestEffort({
+			request_id: requestId,
+			action: "mem_observe",
+			actor: "openclaw",
+			details: JSON.stringify({ id, title: input.title, category: input.category, status: "observed" }),
+		});
 
 		return {
 			content: JSON.stringify({ id, status: "observed", category: input.category }),

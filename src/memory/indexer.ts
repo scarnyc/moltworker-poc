@@ -201,14 +201,20 @@ export async function indexEntry(
 		)
 		.run();
 
-	// Update stats
-	const contentBytes = new TextEncoder().encode(scrubbedContent).byteLength;
-	await db
-		.prepare(
-			"UPDATE memory_stats SET entry_count = entry_count + 1, total_bytes = total_bytes + ?, updated_at = datetime('now') WHERE source = ?",
-		)
-		.bind(contentBytes, entry.source)
-		.run();
+	// Update stats (best-effort — don't fail the index if stats update fails)
+	try {
+		const contentBytes = new TextEncoder().encode(scrubbedContent).byteLength;
+		await db
+			.prepare(
+				"UPDATE memory_stats SET entry_count = entry_count + 1, total_bytes = total_bytes + ?, updated_at = datetime('now') WHERE source = ?",
+			)
+			.bind(contentBytes, entry.source)
+			.run();
+	} catch (statsErr) {
+		console.error(
+			`[memory-indexer] Stats update failed (entry still indexed): ${statsErr instanceof Error ? statsErr.message : String(statsErr)}`,
+		);
+	}
 
 	// Generate and upsert embedding to Vectorize (best-effort — don't fail D1 write)
 	if (ai && vectorize) {
