@@ -126,6 +126,11 @@ export async function handleTelegramDelegation(
 		return;
 	}
 
+	// Note: MEMORY.md hot cache update is NOT called here because DelegationEnv
+	// lacks the required bindings (R2_WORKSPACE, AI_GATEWAY_BASE, GOOGLE_AI_KEY, CF_AIG_TOKEN).
+	// The scheduled handler updates MEMORY.md before each briefing. For ad-hoc Telegram
+	// sessions, OC reads the MEMORY.md that was last composed by the cron or consolidation job.
+
 	let container: ContainerInstance | undefined;
 
 	try {

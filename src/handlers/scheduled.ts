@@ -15,6 +15,8 @@
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
+import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
+import { updateMemoryHotCache } from "../memory/hot-cache";
 import { indexR2Files } from "../memory/indexer";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
@@ -61,7 +63,14 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 
 	// Memory indexing — index R2 markdown files into D1 (best-effort, non-blocking for briefing)
 	try {
-		const indexResult = await indexR2Files(env.DB, env.R2_SESSIONS, "memory/", "openclaw");
+		const indexResult = await indexR2Files(
+			env.DB,
+			env.R2_WORKSPACE,
+			"workspace/memory/",
+			"openclaw",
+			(env as Record<string, unknown>).AI as AiBinding | undefined,
+			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
+		);
 		await logger.logBestEffort({
 			request_id: requestId,
 			action: "memory_index_complete",
@@ -71,6 +80,21 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 	} catch (indexErr) {
 		console.error(
 			`[scheduled] Memory indexing failed (non-fatal): ${indexErr instanceof Error ? indexErr.message : String(indexErr)}`,
+		);
+	}
+
+	// MEMORY.md hot cache — update workspace/MEMORY.md with recent diary entries (best-effort)
+	try {
+		const hotCacheResult = await updateMemoryHotCache(env);
+		await logger.logBestEffort({
+			request_id: requestId,
+			action: "memory_hot_cache_update",
+			actor: "cron",
+			details: JSON.stringify(hotCacheResult),
+		});
+	} catch (hotCacheErr) {
+		console.error(
+			`[scheduled] MEMORY.md hot cache update failed (non-fatal): ${hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr)}`,
 		);
 	}
 

@@ -24,6 +24,7 @@ import {
 } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
 import { listTasksTool } from "./list-tasks";
+import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
 import { sendTelegramMessageTool } from "./telegram";
 import { updateTaskTool } from "./update-task";
@@ -100,8 +101,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 	asToolDef(browserScreenshotTool, "browser"),
 	asToolDef(browserEvaluateTool, "browser"),
 
-	// Memory (1 tool)
+	// Memory (2 tools)
 	asToolDef(memSearchTool, "memory"),
+	asToolDef(memObserveTool, "memory"),
 
 	// Workspace (1 tool — R2-backed directory listing)
 	asToolDef(workspaceLsTool, "workspace"),

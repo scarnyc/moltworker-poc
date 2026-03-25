@@ -48,13 +48,18 @@ export async function handleMemoryObserve(c: Context<{ Bindings: Env }>): Promis
 	}
 
 	try {
-		const id = await indexEntry(c.env.DB, {
-			source,
-			title,
-			content,
-			filePath: file_path ?? null,
-			sourceModified: new Date().toISOString(),
-		});
+		const id = await indexEntry(
+			c.env.DB,
+			{
+				source,
+				title,
+				content,
+				filePath: file_path ?? null,
+				sourceModified: new Date().toISOString(),
+			},
+			(c.env as Record<string, unknown>).AI as AiBinding | undefined,
+			(c.env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
+		);
 
 		return c.json({ id, status: "indexed" }, 201);
 	} catch (err) {
