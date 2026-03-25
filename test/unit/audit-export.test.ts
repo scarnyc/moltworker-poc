@@ -130,8 +130,10 @@ describe("Audit Export Handler", () => {
 
 		// Also verify CEF_SEVERITY mapping directly
 		expect(CEF_SEVERITY.injection_blocked).toBe(9);
+		expect(CEF_SEVERITY.result_injection_blocked).toBe(9);
 		expect(CEF_SEVERITY.tool_denied).toBe(7);
 		expect(CEF_SEVERITY.injection_flagged).toBe(5);
+		expect(CEF_SEVERITY.result_injection_flagged).toBe(5);
 		expect(CEF_SEVERITY.mcp_tool_call).toBe(3);
 	});
 

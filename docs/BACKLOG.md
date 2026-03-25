@@ -20,15 +20,18 @@
 - [x] Ensure the scheduled briefing cron job works
 - [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
 - [ ] Check if the shared memory store is actually working
+- [ ] Make sure it doesn't return markdown and check how its prompt injection works at runtime
 - [ ] Verify obsidian notes script is being loaded 
 - [ ] Perform a memory purge once it's all set
 - [ ] Make sure OC can recieve attachements via telegram
+- [ ] Moltworkers CF architecture is fire and forget, OC doesn't respond to all messages: "Sorry, something went wrong processing your request. Please try again."
 - [ ] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests
 - [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
 - [ ] Adapt all anthropic skills currently being used in CC for OC
+- [ ] Download top openclaw skills from clawdhub
 - [ ] Research and apply intelligent reasoning optimization across all model providers
 - [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via  | Tier 3: Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
 
@@ -38,7 +41,7 @@
 - [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
 - [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
 - [ ] Audit current set of security settings & and make sure that they're working as expected
-- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.)
+- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.) - make sure auth works and we have zero trust enabled
 - [ ] Create guide to make it more intuitive and user friendly
 - [ ] Create state machine diagram and explain how the platform works            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
@@ -56,7 +59,7 @@
 - [ ] Wire new job hunter agent, using job-hunter for inspiration; but make sure it's able to adapt and reflect (to avoid issues we experienced with CC's job-hunter) expand to messaging and referrals on LinkedIn, and using the Indeed MCP and greenhouse job search
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] Add Google Model Armor
-- [ ] JIRA setup for briefing
+- [ ] CF worker pen test agent
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.7
