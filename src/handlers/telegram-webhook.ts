@@ -8,6 +8,7 @@ import {
 	isValidPassphrase,
 	parseAllowedChatIds,
 } from "../security/telegram-access";
+import { validateEgressUrl } from "../security/network-policy";
 import { timingSafeEqual } from "../security/timing-safe";
 import { sendTelegramChatAction } from "../tools/telegram";
 import type { Env } from "../types";
@@ -44,7 +45,9 @@ const telegramRateLimiter = new SessionRateLimiter({
  */
 async function sendReply(botToken: string, chatId: number, text: string): Promise<void> {
 	try {
-		const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+		const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+		validateEgressUrl(url); // Invariant #8: defense-in-depth SSRF check
+		const res = await fetch(url, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ chat_id: chatId, text }),
@@ -210,17 +213,16 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 	}
 
 	// Answer callback query (removes loading spinner in Telegram)
-	const ackRes = await fetch(
-		`https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
-		{
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				callback_query_id: callback_query.id,
-				text: status === "approved" ? "Action approved" : "Action denied",
-			}),
-		},
-	);
+	const ackUrl = `https://api.telegram.org/bot${c.env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`;
+	validateEgressUrl(ackUrl); // Invariant #8: defense-in-depth SSRF check
+	const ackRes = await fetch(ackUrl, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			callback_query_id: callback_query.id,
+			text: status === "approved" ? "Action approved" : "Action denied",
+		}),
+	});
 
 	if (!ackRes.ok) {
 		console.error(`[telegram-webhook] answerCallbackQuery failed: ${ackRes.status}`);
