@@ -168,6 +168,12 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 
 	// Memory
 	mem_search: { approvalMode: "allow", owaspCategory: "data-read" },
+	// mem_observe: "allow" despite data-write category — deliberate exception.
+	// Diary writes are low-risk: content is credential+PII scrubbed before D1 persistence,
+	// MEMORY.md composition adds a second LLM layer with structural delimiters, and the
+	// MCP pipeline audits every call. HITL confirmation for every session diary would
+	// make the reflection system unusable.
+	mem_observe: { approvalMode: "allow", owaspCategory: "data-write" },
 
 	// Workspace
 	workspace_ls: { approvalMode: "allow", owaspCategory: "data-read" },

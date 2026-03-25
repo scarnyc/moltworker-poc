@@ -96,6 +96,7 @@ The following tools are called via the Worker's MCP server — the trust boundar
 | `brave_search` | Web search via Brave Search API |
 | `list_tasks` | List tasks from the task manager |
 | `mem_search` | Search shared memory (D1 + Vectorize) |
+| `mem_observe` | Record a memory observation — use at session end to capture learnings |
 | `workspace_ls` | List workspace files and directories (R2 metadata — names, sizes, timestamps) |
 | `check_confirmation` | Poll for HITL confirmation status |
 

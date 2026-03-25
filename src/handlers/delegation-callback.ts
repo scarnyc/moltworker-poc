@@ -27,6 +27,8 @@
 
 import type { Context } from "hono";
 import { z } from "zod";
+import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
+import { indexEntry } from "../memory/indexer";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
@@ -163,6 +165,9 @@ export async function handleDelegationCallback(
 
 		// 9. Persist conversation context
 		await persistContext(c.env.R2_SESSIONS, sessionId, metadata, safeResponse, auditLogger);
+
+		// 9b. Fallback diary: if OC didn't call mem_observe, generate a basic diary entry
+		await generateFallbackDiary(c.env, sessionId, metadata.requestId, safeResponse, auditLogger);
 
 		// 10. Audit completion
 		await auditLogger.logBestEffort({
@@ -304,4 +309,87 @@ function truncateContext(context: ConversationEntry[], maxBytes: number): Conver
 	}
 
 	return working;
+}
+
+/**
+ * Fallback diary generation — if OC didn't call mem_observe during the session,
+ * generate a basic diary entry from the prompt+response and index it to D1.
+ *
+ * Checks the audit log for any `mem_observe` action in this session.
+ * If none found, creates a summary diary entry (best-effort, non-blocking).
+ */
+async function generateFallbackDiary(
+	env: Env,
+	sessionId: string,
+	requestId: string,
+	safeResponse: string,
+	auditLogger: AuditLogger,
+): Promise<void> {
+	try {
+		// Check if OC already called mem_observe recently (last 15 minutes).
+		// mem_observe generates its own request_id (not the session's), so we use
+		// a time-window correlation instead of request_id matching.
+		const memObserveCheck = await env.DB.prepare(
+			"SELECT COUNT(*) as count FROM audit_log WHERE action = 'mem_observe' AND timestamp > datetime('now', '-15 minutes')",
+		).first<{ count: number }>();
+
+		if (memObserveCheck && memObserveCheck.count > 0) {
+			return; // OC wrote its own diary — no fallback needed
+		}
+
+		// Read prompt for context
+		const promptKey = `sessions/${sessionId}/current/prompt.md`;
+		const promptObj = await env.R2_SESSIONS.get(promptKey);
+		const promptText = promptObj ? await promptObj.text() : "";
+
+		// Generate a basic diary title from the first line of the prompt
+		const firstLine = (promptText || safeResponse).split("\n")[0]?.trim() ?? "Session activity";
+		const title = `Fallback diary: ${firstLine.slice(0, 150)}`;
+
+		// Compose content from prompt summary + response summary
+		const promptSummary = promptText ? promptText.slice(0, 500) : "(no prompt available)";
+		const responseSummary = safeResponse.slice(0, 1000);
+		const content = `## Prompt\n${promptSummary}\n\n## Response Summary\n${responseSummary}\n\n---\n*Auto-generated fallback — OC did not call mem_observe this session.*`;
+
+		// Determine category based on source (cron = briefing, telegram = chat)
+		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
+		const metadataObj = await env.R2_SESSIONS.get(metadataKey);
+		let category = "project";
+		if (metadataObj) {
+			try {
+				const meta = JSON.parse(await metadataObj.text()) as Record<string, unknown>;
+				category = meta.source === "telegram" ? "chat" : "briefing";
+			} catch (parseErr) {
+				console.warn(
+					`[delegation-callback] Metadata parse failed for category detection in session ${sessionId}: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`,
+				);
+			}
+		}
+
+		await indexEntry(
+			env.DB,
+			{
+				source: "openclaw",
+				title,
+				content,
+				filePath: null,
+				sourceModified: new Date().toISOString(),
+				category,
+			},
+			(env as Record<string, unknown>).AI as AiBinding | undefined,
+			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
+		);
+
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "fallback_diary_generated",
+			actor: "worker",
+			details: JSON.stringify({ sessionId, category, titleLength: title.length }),
+		});
+	} catch (err) {
+		// Best-effort — don't fail the callback if diary generation fails
+		console.error(
+			`[delegation-callback] Fallback diary generation failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
 }

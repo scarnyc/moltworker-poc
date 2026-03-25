@@ -18,14 +18,17 @@
 - [x] Fix JIRA issue - Jira search tool is failing with a server-side 500
 - [x] Shared calendar issue
 - [x] Ensure the scheduled briefing cron job works
-- [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
-- [ ] Check if the shared memory store is actually working
-- [ ] Make sure it doesn't return markdown and check how its prompt injection works at runtime
-- [ ] Verify obsidian notes script is being loaded 
-- [ ] Perform a memory purge once it's all set
-- [ ] Make sure OC can recieve attachements via telegram
-- [ ] Moltworkers CF architecture is fire and forget, OC doesn't respond to all messages: "Sorry, something went wrong processing your request. Please try again."
+- [x] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
+- [ ] Check if the shared memory store is actually working.
+- [ ] Moltworkers CF architecture is fire and forget, OC doesn’t respond to all messages: "Sorry, something went wrong processing your request. Please try again." - how do we enable true multi-turn conversations with session persistence in OC? "I’m missing the bit right before this on my side. What do you want me to go ahead with?"
 - [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
+- [ ] Make sure OC doesn’t return markdown and check how its prompt injection works at runtime
+- [ ] Verify obsidian notes script is being loaded
+- [ ] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC’s built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database.
+- [ ] Enable compaction and context pruning in OC
+- [ ] Consider project-based workspace structure
+- [ ] Make sure OC can recieve attachements via telegram
+- [ ] Perform a memory purge and workspace reset
 - [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
@@ -42,6 +45,7 @@
 - [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
 - [ ] Audit current set of security settings & and make sure that they're working as expected
 - [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.) - make sure auth works and we have zero trust enabled
+- [ ] Create an adversarial pen test agent with CF workers - have it scan for vulnerabilities and delegate, open up issues in GH and delegate coding tasks to Claude Code to fix vulnerabilities and issues
 - [ ] Create guide to make it more intuitive and user friendly
 - [ ] Create state machine diagram and explain how the platform works            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
@@ -60,10 +64,11 @@
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] Add Google Model Armor
 - [ ] CF worker pen test agent
+- [ ] Add OCR image processing (via Gemini or Deepseek OCR hosted locally)
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.7
-- [ ] A2A for multi-agent orchestration
+- [ ] A2A for multi-agent / sub-agent orchestration
 - [ ] Evaluate Plano Arch-router for LLM-based model orchestration: `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Plano Model Orchestration.md`
 - [ ] Wire new social media agent starting with LinkedIn and Substack
 - [ ] Wire new AI newsletter and briefing agent

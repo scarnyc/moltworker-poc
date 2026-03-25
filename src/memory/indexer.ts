@@ -14,6 +14,8 @@
 import { filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
+import type { AiBinding, VectorizeBinding } from "./embeddings";
+import { generateEmbeddings, upsertEmbeddings } from "./embeddings";
 import { DuplicateEntryError, MemoryQuotaError } from "./errors";
 import type { MemorySource } from "./schemas";
 
@@ -145,7 +147,10 @@ export async function indexEntry(
 		content: string;
 		filePath: string | null;
 		sourceModified: string | null;
+		category?: string;
 	},
+	ai?: AiBinding | null,
+	vectorize?: VectorizeBinding | null,
 ): Promise<string> {
 	// Scrub content before any persistence
 	const scrubbedTitle = scrubContent(entry.title).trim();
@@ -179,9 +184,10 @@ export async function indexEntry(
 
 	// Insert entry
 	const id = crypto.randomUUID();
+	const category = entry.category ?? "project";
 	await db
 		.prepare(
-			"INSERT INTO memory_entries (id, source, file_path, title, content, content_hash, source_modified) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO memory_entries (id, source, file_path, title, content, content_hash, source_modified, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 		)
 		.bind(
 			id,
@@ -191,17 +197,42 @@ export async function indexEntry(
 			scrubbedContent,
 			contentHash,
 			entry.sourceModified,
+			category,
 		)
 		.run();
 
-	// Update stats
-	const contentBytes = new TextEncoder().encode(scrubbedContent).byteLength;
-	await db
-		.prepare(
-			"UPDATE memory_stats SET entry_count = entry_count + 1, total_bytes = total_bytes + ?, updated_at = datetime('now') WHERE source = ?",
-		)
-		.bind(contentBytes, entry.source)
-		.run();
+	// Update stats (best-effort — don't fail the index if stats update fails)
+	try {
+		const contentBytes = new TextEncoder().encode(scrubbedContent).byteLength;
+		await db
+			.prepare(
+				"UPDATE memory_stats SET entry_count = entry_count + 1, total_bytes = total_bytes + ?, updated_at = datetime('now') WHERE source = ?",
+			)
+			.bind(contentBytes, entry.source)
+			.run();
+	} catch (statsErr) {
+		console.error(
+			`[memory-indexer] Stats update failed (entry still indexed): ${statsErr instanceof Error ? statsErr.message : String(statsErr)}`,
+		);
+	}
+
+	// Generate and upsert embedding to Vectorize (best-effort — don't fail D1 write)
+	if (ai && vectorize) {
+		try {
+			const textForEmbedding = `${scrubbedTitle}\n${scrubbedContent}`;
+			const embeddings = await generateEmbeddings(ai, [textForEmbedding]);
+			const embedding = embeddings[0];
+			if (embedding) {
+				await upsertEmbeddings(vectorize, [
+					{ id, embedding, source: entry.source, title: scrubbedTitle },
+				]);
+			}
+		} catch (embeddingErr) {
+			console.error(
+				`[memory-indexer] Embedding generation failed (non-fatal): ${embeddingErr instanceof Error ? embeddingErr.message : String(embeddingErr)}`,
+			);
+		}
+	}
 
 	return id;
 }
@@ -215,6 +246,8 @@ export async function indexR2Files(
 	r2: R2Bucket,
 	prefix: string,
 	source: MemorySource,
+	ai?: AiBinding | null,
+	vectorize?: VectorizeBinding | null,
 ): Promise<IndexResult> {
 	const files = await listR2MemoryFiles(r2, prefix);
 	let indexed = 0;
@@ -235,13 +268,18 @@ export async function indexR2Files(
 				continue;
 			}
 
-			await indexEntry(db, {
-				source,
-				title: parsed.title,
-				content: parsed.content,
-				filePath: file.key,
-				sourceModified: file.lastModified.toISOString(),
-			});
+			await indexEntry(
+				db,
+				{
+					source,
+					title: parsed.title,
+					content: parsed.content,
+					filePath: file.key,
+					sourceModified: file.lastModified.toISOString(),
+				},
+				ai,
+				vectorize,
+			);
 			indexed++;
 		} catch (err) {
 			if (err instanceof DuplicateEntryError) {
