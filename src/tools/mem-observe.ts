@@ -1,0 +1,89 @@
+/**
+ * mem_observe MCP tool — cross-agent memory write.
+ *
+ * Allows OpenClaw to write diary entries / observations to
+ * the shared D1+Vectorize memory store. Used for session-end
+ * reflection and ongoing learning capture.
+ *
+ * Security Invariants maintained:
+ *   #1 — filterCredentials() strips credential patterns before D1 persistence
+ *   #2 — AuditLogger records every observation
+ *   #4 — validateMemoryWrite() enforces per-entry size cap
+ *   #5 — scrubPii() + filterCredentials() before persistence (no creds in memory)
+ */
+
+import { z } from "zod";
+import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
+import { DuplicateEntryError, MemoryQuotaError } from "../memory/errors";
+import { indexEntry } from "../memory/indexer";
+import { AuditLogger } from "../services/audit-logger";
+import type { Env } from "../types";
+
+export const MemObserveSchema = z.object({
+	title: z.string().min(1, "Title is required").max(200),
+	content: z.string().min(1, "Content is required").max(10000),
+	category: z.enum(["briefing", "chat", "project", "principle"]),
+});
+
+export async function memObserve(
+	args: z.infer<typeof MemObserveSchema>,
+	env: Pick<Env, "DB"> & { AI?: AiBinding; VECTORIZE?: VectorizeBinding; ADMIN_API_KEY?: string },
+): Promise<{ content: string }> {
+	const input = MemObserveSchema.parse(args);
+
+	// Audit the write (Invariant #2)
+	const logger = new AuditLogger(env.DB);
+	await logger.logBestEffort({
+		request_id: crypto.randomUUID(),
+		action: "mem_observe",
+		actor: "openclaw",
+		details: JSON.stringify({ title: input.title, category: input.category, contentLength: input.content.length }),
+	});
+
+	try {
+		const id = await indexEntry(
+			env.DB,
+			{
+				source: "openclaw",
+				title: input.title,
+				content: input.content,
+				filePath: null,
+				sourceModified: new Date().toISOString(),
+				category: input.category,
+			},
+			(env as Record<string, unknown>).AI as AiBinding | undefined,
+			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,
+		);
+
+		return {
+			content: JSON.stringify({ id, status: "observed", category: input.category }),
+		};
+	} catch (err) {
+		if (err instanceof DuplicateEntryError) {
+			return {
+				content: JSON.stringify({
+					status: "duplicate",
+					message: "This observation has already been recorded.",
+				}),
+			};
+		}
+		if (err instanceof MemoryQuotaError) {
+			return {
+				content: JSON.stringify({
+					status: "quota_exceeded",
+					message: err.message,
+				}),
+			};
+		}
+		throw err;
+	}
+}
+
+export const memObserveTool = {
+	name: "mem_observe",
+	description:
+		"Record a memory observation to shared long-term memory. Use at the end of every session to capture what you learned — task outcomes, patterns, gotchas, and user preferences.",
+	inputSchema: MemObserveSchema,
+	requiresHitl: false as const,
+	handler: memObserve,
+};

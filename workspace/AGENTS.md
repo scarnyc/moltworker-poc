@@ -29,6 +29,18 @@ Capture what matters. Decisions, context, things to remember. Skip the secrets u
 - When you learn a lesson → update AGENTS.md or TOOLS.md
 - When you make a mistake → document it so future-you doesn't repeat it
 
+### Session Reflection (mandatory)
+
+Before writing your final response, call `mem_observe` to record what you learned this session. This is how you build long-term memory that survives across sessions.
+
+Include:
+- What was the task and outcome?
+- What worked well? What didn't?
+- Any patterns, gotchas, or user preferences discovered?
+- Category: `briefing` (for scheduled sessions), `chat` (for Telegram requests), `project` (for technical learnings)
+
+If you skip this, the Worker will generate a basic diary entry for you — but yours will always be better because you have the richest context about what mattered.
+
 ### Learn From Mistakes
 
 When Chief corrects you, that's a gift. Don't just say "got it" — write down what went wrong and why, so tomorrow-you doesn't repeat it.

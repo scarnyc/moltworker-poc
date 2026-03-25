@@ -163,6 +163,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 
 	// Memory
 	mem_search: { approvalMode: "allow", owaspCategory: "data-read" },
+	mem_observe: { approvalMode: "allow", owaspCategory: "data-write" },
 
 	// Workspace
 	workspace_ls: { approvalMode: "allow", owaspCategory: "data-read" },
