@@ -182,7 +182,7 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 29 registered tools", () => {
+		it("should have entries for all 30 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -211,6 +211,7 @@ describe("Tool Policy Engine", () => {
 				"browser_screenshot",
 				"browser_evaluate",
 				"mem_search",
+				"mem_observe",
 				"workspace_ls",
 				"check_confirmation",
 			];
