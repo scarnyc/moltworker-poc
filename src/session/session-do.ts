@@ -229,6 +229,15 @@ export class SessionDO extends DurableObject<Env> {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Placeholder for deferred alarm-based summarization (future task).
+ * Called from alarm() after SUMMARY_ALARM_MS of inactivity.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+async function processAlarmSummary(_sql: SqlStorage, _env: Env): Promise<void> {
+	// TODO: implement LLM-based context summarization on alarm
+}
+
 function json(data: unknown, status = 200): Response {
 	return new Response(JSON.stringify(data), {
 		status,

@@ -163,6 +163,26 @@ export async function handleDelegationCallback(
 		// No parseMode — agent responses may contain Markdown-conflicting chars
 		await deps.sendMessage({ text: safeResponse }, c.env);
 
+		// Store assistant turn in SessionDO (best-effort, non-fatal)
+		try {
+			const doId = c.env.SESSIONS_DO.idFromName(metadata.chatId);
+			const stub = c.env.SESSIONS_DO.get(doId);
+			await stub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "addTurn",
+						params: { sessionId, role: "assistant", content: safeResponse },
+					}),
+				}),
+			);
+		} catch (doErr) {
+			console.warn(
+				`[delegation-callback] SessionDO addTurn failed (non-fatal): ${doErr instanceof Error ? doErr.message : String(doErr)}`,
+			);
+		}
+
 		// 9. Persist conversation context
 		await persistContext(c.env.R2_SESSIONS, sessionId, metadata, safeResponse, auditLogger);
 
