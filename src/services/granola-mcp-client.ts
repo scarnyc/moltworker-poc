@@ -91,6 +91,9 @@ export class GranolaMcpClient {
 
 		if (!res.ok) {
 			const body = await res.text().catch(() => "");
+			if (res.status === 401) {
+				throw new Error(`Granola MCP auth failed (401): ${body.slice(0, 200)}`);
+			}
 			throw new Error(`Granola MCP initialize failed: ${res.status} — ${body.slice(0, 200)}`);
 		}
 
@@ -163,8 +166,8 @@ export class GranolaMcpClient {
 							);
 						}
 					} catch (e) {
-						if (e instanceof Error && e.message.includes("JSON-RPC")) throw e;
-						// Skip non-JSON events
+						if (e instanceof SyntaxError) continue; // Skip non-JSON SSE events
+						throw e; // Re-throw unexpected errors (including JSON-RPC errors)
 					}
 				}
 			}

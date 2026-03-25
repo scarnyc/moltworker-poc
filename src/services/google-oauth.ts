@@ -33,8 +33,7 @@ interface GoogleOAuthResponse {
 async function refreshToken(creds: OAuthCredentials): Promise<TokenResult> {
 	// NOTE: Do NOT pass "scope" on refresh. Scopes are bound to the refresh
 	// token at consent time. Passing scopes here causes "invalid_scope" if
-	// the token was granted different scopes (e.g., Keep scopes omitted
-	// from the setup script but present in READONLY_SCOPES).
+	// the token was granted different scopes than what's in the request.
 	const body = new URLSearchParams({
 		client_id: creds.clientId,
 		client_secret: creds.clientSecret,
