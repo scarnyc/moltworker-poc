@@ -21,7 +21,7 @@
 - [x] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
 - [ ] Check if the shared memory store is actually working. 
 - [ ] Moltworkers CF architecture is fire and forget, OC doesn't respond to all messages: "Sorry, something went wrong processing your request. Please try again." - how do we enable true multi-turn conversations with session persistence in OC? "I’m missing the bit right before this on my side. What do you want me to go ahead with?"
-- [ ] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests
+- [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
 - [ ] Make sure OC doesn't return markdown and check how its prompt injection works at runtime
 - [ ] Verify obsidian notes script is being loaded
 - [ ] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC's built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database.
