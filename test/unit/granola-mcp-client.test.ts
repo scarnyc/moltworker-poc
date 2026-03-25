@@ -225,7 +225,7 @@ describe("GranolaMcpClient", () => {
 	});
 
 	describe("auth failure", () => {
-		it("throws on 401 with body excerpt", async () => {
+		it("throws immediately on 401 with body excerpt", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okJsonResponse(
 					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
@@ -236,6 +236,8 @@ describe("GranolaMcpClient", () => {
 			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "token_expired"));
 
 			await expect(client.callTool("test", {})).rejects.toThrow(/auth failed.*401/);
+			// Should NOT retry — token is a static secret, retry won't help
+			expect(mockFetch).toHaveBeenCalledTimes(3);
 		});
 	});
 

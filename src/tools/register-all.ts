@@ -15,20 +15,8 @@ import { checkConfirmationTool } from "./check-confirmation";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { deleteTaskTool } from "./delete-task";
-import {
-	calendarEventsTool,
-	calendarListTool,
-	driveListTool,
-	gmailListTool,
-	keepGetTool,
-	keepListTool,
-} from "./google-read";
-import {
-	createCalendarEventTool,
-	createKeepNoteTool,
-	deleteKeepNoteTool,
-	sendEmailTool,
-} from "./google-write";
+import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
+import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import {
 	getGranolaMeetingTool,
 	listGranolaMeetingsTool,
@@ -81,19 +69,15 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Brave Search (1 tool)
 	asToolDef(braveSearchTool, "brave"),
 
-	// Google Read (6 tools — Worker-side, credential injection)
+	// Google Read (4 tools — Worker-side, credential injection)
 	asToolDef(gmailListTool, "google"),
 	asToolDef(calendarEventsTool, "google"),
 	asToolDef(calendarListTool, "google"),
 	asToolDef(driveListTool, "google"),
-	asToolDef(keepListTool, "google"),
-	asToolDef(keepGetTool, "google"),
 
-	// Google Write (4 tools)
+	// Google Write (2 tools)
 	asToolDef(sendEmailTool, "google"),
 	asToolDef(createCalendarEventTool, "google"),
-	asToolDef(createKeepNoteTool, "google"),
-	asToolDef(deleteKeepNoteTool, "google"),
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),

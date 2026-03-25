@@ -14,9 +14,9 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI01 — Input validation (every tool has Zod schema)", () => {
-		it("all 33 registered tools have Zod input schemas", () => {
+		it("all 29 registered tools have Zod input schemas", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
-			expect(tools.length).toBe(33);
+			expect(tools.length).toBe(29);
 			for (const tool of tools) {
 				expect(tool.inputSchema, `Tool "${tool.name}" missing inputSchema`).toBeDefined();
 				// Verify it's a Zod schema (has safeParse method)
@@ -48,7 +48,6 @@ describe("OWASP Agentic Security Assessment", () => {
 	describe("ASI03 — Sandboxing (tool approval modes)", () => {
 		it("destructive tools are denied", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", {})).toBe("deny");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_keep_delete", {})).toBe("deny");
 		});
 
 		it("write tools require confirmation", () => {

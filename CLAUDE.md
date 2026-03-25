@@ -62,7 +62,7 @@ What's working now:
 
 Remaining to complete later:
 
-- Google OAuth credentials — SET (Gmail, Calendar, Drive working; Keep scopes require Workspace service account)
+- Google OAuth credentials — SET (Gmail, Calendar, Drive working)
 - Brave Search API key — SET
 - Granola API key — SET (enterprise-only; verify Workspaces → API tab access)
 - Openclaw onboarding
@@ -109,7 +109,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
-- Tool policy completeness test hardcodes expected tool count (currently 31) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- Tool policy completeness test hardcodes expected tool count (currently 29) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
 - `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 
 ---
@@ -146,7 +146,7 @@ The Worker remains the security boundary — all real credentials live there.
 |--------------|-------------------|
 | Responses API agent loop (model ↔ container feedback) | OpenClaw drives loop in container; Worker provides MCP + LLM proxy |
 | Sidecar egress proxy with placeholder secrets | Worker MCP server — credentials injected at tool execution time |
-| Skill Registry → Bundle Storage → Container Runtime | `src/skills/loader.ts` — KV metadata + R2 bundles + `/root/skills/` mount |
+| Skill Registry → Bundle Storage → Container Runtime | `src/skills/loader.ts` — KV metadata + R2 bundles + `/root/skills/` mount. **Skill `tools` arrays are permission boundaries** — tools not listed are invisible to the agent even if the prompt references them. |
 | Session multiplexer (async command execution) | Write prompt + metadata to R2 → spawn container → container callbacks Worker when done |
 | Push-based delivery (replaces polling) | Container curls `/api/sandbox/delegation-callback` after writing response to R2 |
 

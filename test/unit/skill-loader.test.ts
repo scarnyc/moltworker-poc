@@ -176,6 +176,7 @@ describe("loadSkillContext", () => {
 		TOOL_REGISTRY.clear();
 		TOOL_REGISTRY.set("google_gmail_list", makeTool("google_gmail_list"));
 		TOOL_REGISTRY.set("google_calendar_events", makeTool("google_calendar_events"));
+		TOOL_REGISTRY.set("google_calendar_list", makeTool("google_calendar_list"));
 		TOOL_REGISTRY.set("send_telegram_message", makeTool("send_telegram_message"));
 		TOOL_REGISTRY.set("brave_search", makeTool("brave_search"));
 		TOOL_REGISTRY.set("list_granola_meetings", makeTool("list_granola_meetings"));
@@ -199,11 +200,12 @@ describe("loadSkillContext", () => {
 
 		expect(ctx.metadata.name).toBe("daily-briefing");
 		expect(ctx.prompt).toBe("# Daily Briefing\nGood morning.");
-		// daily-briefing declares 8 tools — only those registered in mock should appear
+		// daily-briefing declares 9 tools — only those registered in mock should appear
 		expect(ctx.availableTools.map((t) => t.name).sort()).toEqual([
 			"brave_search",
 			"get_granola_meeting",
 			"google_calendar_events",
+			"google_calendar_list",
 			"google_gmail_list",
 			"list_granola_meetings",
 			"list_tasks",
@@ -230,7 +232,7 @@ describe("loadSkillContext", () => {
 		const ctx = await loadSkillContext("open-skill", kv, r2);
 
 		// All registered tools should be available
-		expect(ctx.availableTools).toHaveLength(9);
+		expect(ctx.availableTools).toHaveLength(10);
 	});
 
 	it("throws when skill not found", async () => {

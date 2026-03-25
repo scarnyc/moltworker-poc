@@ -78,7 +78,7 @@ Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the 
 
 The following tools are called via the Worker's MCP server — the trust boundary. The Worker handles credential injection, response filtering, rate limiting, and audit logging.
 
-### Read Tools (auto-approved) — 16 tools
+### Read Tools (auto-approved) — 14 tools
 
 | Tool | Description |
 |------|-------------|
@@ -86,8 +86,6 @@ The following tools are called via the Worker's MCP server — the trust boundar
 | `google_calendar_events` | Get calendar events (pass `calendarId` for shared calendars; defaults to primary) |
 | `google_calendar_list` | List all calendars (including shared) the user has access to |
 | `google_drive_list` | List/search Google Drive files |
-| `google_keep_list` | List Google Keep notes |
-| `google_keep_get` | Get a specific Google Keep note |
 | `search_jira` | Search Jira issues via JQL |
 | `get_jira_issue` | Get details of a specific Jira issue |
 | `list_granola_meetings` | List Granola meeting notes |
@@ -123,7 +121,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 |------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
-### Write Tools (require confirmation) — 7 tools
+### Write Tools (require confirmation) — 6 tools
 
 | Tool | Description |
 |------|-------------|
@@ -132,19 +130,17 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 | `create_jira_issue` | Create a new Jira issue |
 | `create_task` | Create a task in the task manager |
 | `update_task` | Update an existing task |
-| `google_keep_create` | Create a Google Keep note |
 | `delegate_code_task` | Delegate a coding task to a code container |
 
-### Denied Tools — 2 tools
+### Denied Tools — 1 tool
 
 | Tool | Description |
 |------|-------------|
-| `google_keep_delete` | Delete a Google Keep note (destructive) |
 | `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 33 MCP tools** (16 read + 7 browser + 1 notification + 7 write + 2 denied = 33 registered, 31 callable).
+**Total: 29 MCP tools** (14 read + 7 browser + 1 notification + 6 write + 1 denied = 29 registered, 28 callable).
 
 ## HITL Confirmation Flow
 
