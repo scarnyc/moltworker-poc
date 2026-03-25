@@ -85,6 +85,20 @@ export async function handleMemoryConsolidation(
 	const logger = new AuditLogger(env.DB);
 	const requestId = crypto.randomUUID();
 
+	// Prune archived session turns older than 7 days (best-effort, non-fatal)
+	try {
+		const pruneResult = await env.DB
+			.prepare("DELETE FROM session_turns WHERE created_at < datetime('now', '-7 days')")
+			.run();
+		if (pruneResult.meta.changes > 0) {
+			console.log(`[memory-consolidation] Pruned ${pruneResult.meta.changes} archived session turns (>7d)`);
+		}
+	} catch (pruneErr) {
+		console.error(
+			`[memory-consolidation] Session turns pruning failed (non-fatal): ${pruneErr instanceof Error ? pruneErr.message : String(pruneErr)}`,
+		);
+	}
+
 	try {
 		// 1. Query last 24h entries
 		const last24h = await queryEntries(env.DB, "-24 hours");
