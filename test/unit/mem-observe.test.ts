@@ -129,21 +129,37 @@ describe("mem_observe tool", () => {
 			expect(JSON.parse(second.content).status).toBe("duplicate");
 		});
 
-		it("returns quota_exceeded for oversized content", async () => {
+		it("succeeds for large content within Zod and memory caps", async () => {
 			const result = await memObserve(
 				{
 					title: "Big entry",
-					// 10000 chars is within the Zod limit, but we need to test the memory cap
-					// Memory cap is 256KB — generate content close to that
+					// 9999 chars is within Zod (10000) and memory cap (256KB)
 					content: "x".repeat(9999),
 					category: "project",
 				},
 				env,
 			);
 
-			// 9999 chars is within 256KB — should succeed
 			const parsed = JSON.parse(result.content);
 			expect(parsed.status).toBe("observed");
+		});
+
+		it("scrubs PII patterns from content before storing", async () => {
+			const result = await memObserve(
+				{
+					title: "PII scrub test",
+					content: "User's SSN is 123-45-6789 and phone is (555) 123-4567.",
+					category: "chat",
+				},
+				env,
+			);
+
+			const parsed = JSON.parse(result.content);
+			const row = await env.DB.prepare("SELECT content FROM memory_entries WHERE id = ?")
+				.bind(parsed.id)
+				.first<{ content: string }>();
+			expect(row?.content).toContain("[PII_REDACTED]");
+			expect(row?.content).not.toContain("123-45-6789");
 		});
 
 		it("stores correct source as openclaw", async () => {

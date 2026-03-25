@@ -26,6 +26,16 @@ describe("Tool Policy Engine", () => {
 			);
 		});
 
+		it("should return 'allow' for mem_observe (auto-approved memory write)", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "mem_observe", {
+					title: "Test",
+					content: "Content",
+					category: "project",
+				}),
+			).toBe("allow");
+		});
+
 		it("should return 'ask' for write tools", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {})).toBe("ask");
