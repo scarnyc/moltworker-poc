@@ -68,7 +68,12 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	update_task: { approvalMode: "ask", owaspCategory: "data-write" },
 	delete_task: { approvalMode: "deny", owaspCategory: "data-write-destructive" },
 
-	// Browser — SSRF conditional rules on all URL-accepting tools
+	// Browser — all 'allow' with SSRF conditional rules on URL-accepting tools.
+	// browser_evaluate + browser_screenshot: auto-approved because results go through
+	// the full MCP pipeline (Invariant #13 injection scanner + credential filter +
+	// PII filter + trust-level delimiters + 512KB output cap). Both remain in
+	// HIGH_RISK_TOOLS for heightened result scanning. Same risk profile as
+	// browser_snapshot (already allow) — no new attack surface on the output path.
 	browser_navigate: {
 		approvalMode: "allow",
 		owaspCategory: "web-browse",
