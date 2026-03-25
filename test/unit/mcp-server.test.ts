@@ -185,9 +185,12 @@ describe("MCP Server Handler", () => {
 		const json = (await res.json()) as Record<string, unknown>;
 		expect(json.jsonrpc).toBe("2.0");
 		expect(json.id).toBe(1);
-		expect(json.result).toMatchObject({
-			content: [{ type: "text", text: "echo: hello" }],
-		});
+		const result = json.result as { content: Array<{ type: string; text: string }> };
+		expect(result.content[0].type).toBe("text");
+		expect(result.content[0].text).toContain("echo: hello");
+		// Layer 2: trust-level delimiters wrap tool results (Command Channel Isolation)
+		expect(result.content[0].text).toContain("[TOOL RESULT: echo");
+		expect(result.content[0].text).toContain("[END TOOL RESULT]");
 	});
 
 	it("applies credential filter to tool response (Invariant #1)", async () => {
@@ -342,11 +345,10 @@ describe("MCP Server Handler", () => {
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
-		const result = json.result as Record<string, unknown>;
+		const result = json.result as { content: Array<{ type: string; text: string }> };
 		// Should have the tool result, not pending_confirmation
-		expect(result).toMatchObject({
-			content: [{ type: "text", text: "email sent" }],
-		});
+		expect(result.content[0].text).toContain("email sent");
+		expect(result.content[0].text).toContain("[TOOL RESULT: send_email");
 		expect(sendEmailHandler).toHaveBeenCalled();
 	});
 
@@ -420,11 +422,10 @@ describe("MCP Server Handler", () => {
 
 		expect(res.status).toBe(200);
 		const json = (await res.json()) as Record<string, unknown>;
-		const result = json.result as Record<string, unknown>;
+		const result = json.result as { content: Array<{ type: string; text: string }> };
 		// Tool should execute directly without requesting confirmation
-		expect(result).toMatchObject({
-			content: [{ type: "text", text: "email sent" }],
-		});
+		expect(result.content[0].text).toContain("email sent");
+		expect(result.content[0].text).toContain("[TOOL RESULT: send_email");
 		expect(requestConfirmation).not.toHaveBeenCalled();
 		expect(sendEmailHandler).toHaveBeenCalled();
 	});
@@ -808,7 +809,9 @@ describe("MCP Server Handler", () => {
 	it("handles tool result with no content field gracefully", async () => {
 		const app = createTestApp();
 		// Simulate a tool returning { data: "..." } — no content field
-		echoHandler.mockResolvedValueOnce({ data: "unexpected shape" } as unknown as { content: string });
+		echoHandler.mockResolvedValueOnce({ data: "unexpected shape" } as unknown as {
+			content: string;
+		});
 
 		const res = await app.request(
 			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
@@ -846,7 +849,8 @@ describe("MCP Server Handler", () => {
 			content: Array<{ type: string; text: string }>;
 			isError: boolean;
 		};
-		expect(result.content[0].text).toBe("API rate limit exceeded");
+		expect(result.content[0].text).toContain("API rate limit exceeded");
+		expect(result.content[0].text).toContain("[TOOL RESULT: echo");
 		expect(result.isError).toBe(true);
 	});
 
@@ -868,7 +872,8 @@ describe("MCP Server Handler", () => {
 		const result = json.result as {
 			content: Array<{ type: string; text: string }>;
 		};
-		// Should pass through, not corrupt with String() coercion
+		// Array-format content passes through without corruption
+		// Note: array-format results don't get delimiter wrapping (only string content does)
 		expect(result.content[0].type).toBe("text");
 		expect(result.content[0].text).toBe("already formatted");
 	});

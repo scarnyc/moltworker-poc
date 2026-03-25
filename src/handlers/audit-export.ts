@@ -32,8 +32,10 @@ export function adminAuth(): MiddlewareHandler<{ Bindings: Env }> {
 // Severity mapping for CEF format
 export const CEF_SEVERITY: Record<string, number> = {
 	injection_blocked: 9,
+	result_injection_blocked: 9,
 	tool_denied: 7,
 	injection_flagged: 5,
+	result_injection_flagged: 5,
 	mcp_tool_call: 3,
 };
 
