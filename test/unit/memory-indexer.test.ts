@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { AiBinding, VectorizeBinding } from "../../src/memory/embeddings";
 import { DuplicateEntryError, MemoryQuotaError } from "../../src/memory/errors";
 import {
 	computeContentHash,
@@ -285,6 +286,176 @@ describe("Memory Indexer", () => {
 
 			expect(first.indexed).toBeGreaterThanOrEqual(1);
 			expect(second.skipped).toBeGreaterThanOrEqual(1);
+		});
+	});
+
+	describe("indexEntry — embedding integration", () => {
+		beforeEach(async () => {
+			await clearMemoryTables();
+		});
+
+		function createMockAi(embeddings: number[][] = [[0.1, 0.2, 0.3]]): AiBinding {
+			return {
+				run: async (_model: string, _input: { text: string | string[] }) => ({
+					data: embeddings,
+				}),
+			};
+		}
+
+		function createMockVectorize(): VectorizeBinding & { upserted: Array<{ id: string }> } {
+			const upserted: Array<{ id: string }> = [];
+			return {
+				upserted,
+				upsert: async (vectors) => {
+					for (const v of vectors) upserted.push({ id: v.id });
+					return { count: vectors.length };
+				},
+				query: async (_vector, options) => ({
+					matches: [],
+				}),
+			};
+		}
+
+		it("generates and upserts embedding when AI + Vectorize provided", async () => {
+			const mockAi = createMockAi();
+			const mockVectorize = createMockVectorize();
+
+			const id = await indexEntry(
+				env.DB,
+				{
+					source: "openclaw",
+					title: "Embedding Test",
+					content: "Content that should get an embedding.",
+					filePath: null,
+					sourceModified: null,
+				},
+				mockAi,
+				mockVectorize,
+			);
+
+			// D1 entry created
+			const row = await env.DB.prepare("SELECT id FROM memory_entries WHERE id = ?")
+				.bind(id)
+				.first();
+			expect(row).toBeTruthy();
+
+			// Vectorize received the embedding
+			expect(mockVectorize.upserted).toHaveLength(1);
+			expect(mockVectorize.upserted[0]?.id).toBe(id);
+		});
+
+		it("succeeds without embedding when AI/Vectorize not provided", async () => {
+			const id = await indexEntry(env.DB, {
+				source: "openclaw",
+				title: "No Embedding",
+				content: "Content indexed without embeddings.",
+				filePath: null,
+				sourceModified: null,
+			});
+
+			const row = await env.DB.prepare("SELECT id FROM memory_entries WHERE id = ?")
+				.bind(id)
+				.first();
+			expect(row).toBeTruthy();
+		});
+
+		it("succeeds even when embedding generation fails", async () => {
+			const failingAi: AiBinding = {
+				run: async () => {
+					throw new Error("AI service unavailable");
+				},
+			};
+			const mockVectorize = createMockVectorize();
+
+			const id = await indexEntry(
+				env.DB,
+				{
+					source: "openclaw",
+					title: "Failing AI",
+					content: "D1 write should succeed despite embedding failure.",
+					filePath: null,
+					sourceModified: null,
+				},
+				failingAi,
+				mockVectorize,
+			);
+
+			// D1 entry still created
+			const row = await env.DB.prepare("SELECT id FROM memory_entries WHERE id = ?")
+				.bind(id)
+				.first();
+			expect(row).toBeTruthy();
+
+			// Vectorize NOT called (AI failed before upsert)
+			expect(mockVectorize.upserted).toHaveLength(0);
+		});
+
+		it("stores category column when provided", async () => {
+			const id = await indexEntry(env.DB, {
+				source: "openclaw",
+				title: "Category Test",
+				content: "Entry with explicit briefing category.",
+				filePath: null,
+				sourceModified: null,
+				category: "briefing",
+			});
+
+			const row = await env.DB.prepare("SELECT category FROM memory_entries WHERE id = ?")
+				.bind(id)
+				.first<{ category: string }>();
+			expect(row?.category).toBe("briefing");
+		});
+
+		it("defaults category to 'project' when not provided", async () => {
+			const id = await indexEntry(env.DB, {
+				source: "openclaw",
+				title: "Default Category",
+				content: "Entry without explicit category.",
+				filePath: null,
+				sourceModified: null,
+			});
+
+			const row = await env.DB.prepare("SELECT category FROM memory_entries WHERE id = ?")
+				.bind(id)
+				.first<{ category: string }>();
+			expect(row?.category).toBe("project");
+		});
+	});
+
+	describe("indexR2Files — embedding passthrough", () => {
+		beforeEach(async () => {
+			await clearMemoryTables();
+		});
+
+		it("passes AI + Vectorize bindings through to indexEntry", async () => {
+			const upserted: string[] = [];
+			const mockAi: AiBinding = {
+				run: async () => ({ data: [[0.1, 0.2]] }),
+			};
+			const mockVectorize: VectorizeBinding = {
+				upsert: async (vectors) => {
+					for (const v of vectors) upserted.push(v.id);
+					return { count: vectors.length };
+				},
+				query: async () => ({ matches: [] }),
+			};
+
+			await env.R2_SESSIONS.put(
+				"memidx-embed/test.md",
+				"# Embed Test\nContent for embedding passthrough.",
+			);
+
+			const result = await indexR2Files(
+				env.DB,
+				env.R2_SESSIONS,
+				"memidx-embed/",
+				"openclaw",
+				mockAi,
+				mockVectorize,
+			);
+
+			expect(result.indexed).toBeGreaterThanOrEqual(1);
+			expect(upserted.length).toBeGreaterThanOrEqual(1);
 		});
 	});
 });
