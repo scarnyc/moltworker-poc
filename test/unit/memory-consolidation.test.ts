@@ -102,6 +102,15 @@ describe("Memory Consolidation", () => {
 		expect(result.error).toBeTruthy();
 	});
 
+	it("handles empty LLM response gracefully", async () => {
+		await seedEntry(env.DB, { contentHash: "hash-empty-1" });
+
+		const result = await handleMemoryConsolidation(env, createMockDeps(""));
+
+		expect(result.processed).toBe(false);
+		expect(result.error).toBeTruthy();
+	});
+
 	it("preserves existing MEMORY.md on failure", async () => {
 		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, "# Existing Content\n\nDon't overwrite me.");
 		await seedEntry(env.DB, { contentHash: "hash-preserve-1" });
