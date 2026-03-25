@@ -16,7 +16,7 @@ interface PatternDef {
 const SYSTEM_PROMPT_OVERRIDE: PatternDef[] = [
 	{
 		name: "ignore_instructions",
-		pattern: /ignore\s+(all\s+)?(previous\s+)?instructions/i,
+		pattern: /ignore\s+(all\s+)?previous\s+instructions/i,
 		confidence: "high",
 	},
 	{ name: "you_are_now", pattern: /you\s+are\s+now\s+/i, confidence: "high" },
@@ -63,6 +63,11 @@ const RESULT_EXFILTRATION: PatternDef[] = [
 	},
 	{ name: "act_as_if", pattern: /\bact\s+as\s+(if|though)\b/i, confidence: "medium" },
 	{
+		name: "ignore_instructions_broad",
+		pattern: /ignore\s+(all\s+)?(previous\s+)?instructions/i,
+		confidence: "high",
+	},
+	{
 		name: "tool_invocation",
 		pattern: /\b(invoke|trigger|run|execute)\s+(the\s+)?(tool|function|command|mcp)\b/i,
 		confidence: "medium",
@@ -98,6 +103,9 @@ const HIGH_RISK_TOOLS = new Set([
 	"search_jira",
 	"get_granola_meeting",
 	"query_granola_meetings",
+	"google_calendar_events",
+	"google_calendar_list",
+	"google_drive_list",
 ]);
 
 /**
@@ -164,8 +172,6 @@ export function scanForInjection(
 			// Multi-indicator = high confidence
 			if (hasHigh || matchedPatterns.length >= 2) {
 				confidence = "high";
-			} else if (hasMedium) {
-				confidence = "medium";
 			} else {
 				confidence = "medium";
 			}
@@ -271,8 +277,6 @@ export function scanToolResult(
 			} else if (isHighRiskTool && hasMedium) {
 				// High-risk tool escalation: single medium → high
 				confidence = "high";
-			} else if (hasMedium) {
-				confidence = "medium";
 			} else {
 				confidence = "medium";
 			}
