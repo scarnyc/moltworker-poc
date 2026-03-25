@@ -21,6 +21,7 @@ const TextMessageSchema = z.object({
 		chat: z.object({ id: z.number() }),
 		text: z.string(),
 		reply_to_message: z.object({ message_id: z.number() }).optional(),
+		message_thread_id: z.number().optional(),
 	}),
 });
 
@@ -67,6 +68,7 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 					messageText: msg.text,
 					messageId: msg.message_id,
 					replyToMessageId: msg.reply_to_message?.message_id,
+					threadId: msg.message_thread_id,
 				}).catch((err) => {
 					console.error(
 						`[telegram-webhook] CRITICAL: Unhandled delegation error for chat=${msg.chat.id} msg=${msg.message_id}: ${err instanceof Error ? err.stack || err.message : String(err)}`,

@@ -35,6 +35,7 @@ export interface DelegationRequest {
 	messageText: string;
 	messageId: number;
 	replyToMessageId?: number;
+	threadId?: number;
 }
 
 /**
