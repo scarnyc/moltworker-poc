@@ -23,6 +23,7 @@
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
 import type { ContainerInstance } from "../container/openclaw-container";
+import { updateMemoryHotCache } from "../memory/hot-cache";
 import { filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
@@ -124,6 +125,15 @@ export async function handleTelegramDelegation(
 			);
 		}
 		return;
+	}
+
+	// MEMORY.md hot cache — update workspace/MEMORY.md with recent diary entries (best-effort)
+	try {
+		await updateMemoryHotCache(env as unknown as Parameters<typeof updateMemoryHotCache>[0]);
+	} catch (hotCacheErr) {
+		console.error(
+			`[telegram-delegation] MEMORY.md hot cache update failed (non-fatal): ${hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr)}`,
+		);
 	}
 
 	let container: ContainerInstance | undefined;
