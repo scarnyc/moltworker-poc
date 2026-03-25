@@ -77,9 +77,16 @@ app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
 
 export default {
 	fetch: app.fetch,
-	scheduled: async (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
-		// Dynamic import avoids eagerly bundling scheduled.ts (and its telegram.ts dep)
-		// into the worker entry point — required for Vitest module mocks to work correctly.
+	scheduled: async (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+		// Dispatch based on cron schedule:
+		//   "30 11 * * *" → daily briefing pipeline
+		//   "0 4 * * *"   → midnight memory consolidation (EDT)
+		if (event.cron === "0 4 * * *") {
+			const { handleMemoryConsolidation } = await import("./handlers/memory-consolidation");
+			await handleMemoryConsolidation(env);
+			return;
+		}
+		// Default: daily briefing pipeline
 		const { handleScheduled } = await import("./handlers/scheduled");
 		await handleScheduled(env, ctx);
 	},
