@@ -22,7 +22,7 @@ You call tools via the Worker's MCP server and get LLM completions via the Worke
 The Worker handles credential injection — you never see real API keys.
 Tool calls are JSON blocks: `{"tool": "tool_name", "args": {...}}`
 
-## Pipeline (10 Steps)
+## Pipeline (9 Steps)
 
 ### Step 1: Read Workspace
 
@@ -92,18 +92,7 @@ Check recently modified files:
 {"tool": "google_drive_list", "args": {"query": "modifiedTime > 'YESTERDAY'", "maxResults": 10}}
 ```
 
-### Step 8: Keep Notes
-
-List notes and check for pinned/recent items:
-```json
-{"tool": "google_keep_list", "args": {}}
-```
-For pinned or recently updated notes, get full content:
-```json
-{"tool": "google_keep_get", "args": {"id": "NOTE_ID"}}
-```
-
-### Step 9: Triage & Analysis
+### Step 8: Triage & Analysis
 
 Synthesize all collected data. Perform cross-source analysis:
 - Cross-reference meeting action items with JIRA tickets and TASKS.md
@@ -120,7 +109,7 @@ Create or update tasks as needed:
 {"tool": "update_task", "args": {"id": "TASK_ID", "status": "blocked", "notes": "Waiting on Y"}}
 ```
 
-### Step 10: Output
+### Step 9: Output
 
 Send the structured briefing via Telegram:
 ```json
@@ -140,8 +129,6 @@ Send the structured briefing via Telegram:
 *NEWS* — [top AI/tech stories with one-line summaries]
 
 *FILES* — [recently modified Drive files]
-
-*NOTES* — [relevant Keep notes]
 
 *TASKS* — [active tasks, blocked items, new items created]
 

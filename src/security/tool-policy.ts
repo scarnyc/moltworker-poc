@@ -35,14 +35,10 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	google_calendar_events: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_calendar_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_drive_list: { approvalMode: "allow", owaspCategory: "data-read" },
-	google_keep_list: { approvalMode: "allow", owaspCategory: "data-read" },
-	google_keep_get: { approvalMode: "allow", owaspCategory: "data-read" },
 
 	// Google Write
 	send_email: { approvalMode: "ask", owaspCategory: "data-write" },
 	create_calendar_event: { approvalMode: "ask", owaspCategory: "data-write" },
-	google_keep_create: { approvalMode: "ask", owaspCategory: "data-write" },
-	google_keep_delete: { approvalMode: "deny", owaspCategory: "data-write-destructive" },
 
 	// Telegram
 	send_telegram_message: { approvalMode: "allow", owaspCategory: "notification" },

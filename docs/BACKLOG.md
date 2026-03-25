@@ -1,18 +1,4 @@
-# Backlog
-
-## MVP
-- [x] Complete remaining gaps for productivity hub and schedule job (Wave 7 — skill enrichment, infra scripts)
-- [x] Pen test, JWT, OWASP Top 10 (Wave 7 — JWT middleware on admin routes, OWASP assessment tests, pen test cases)
-- [x] PII hardening + remaining invariants (Wave 7 — 5 new security modules, all 12 invariants enforced)
-- [x] Steal security patterns from security article (Wave 7 — entropy detection, credential scope, skill integrity, timeouts, size caps, HITL enrichment)
-- [x] Migrate Identity.md to openclaw's workspace in CF bucket (Wave 7 — added to setup-cloudflare.sh)
-- [x] cron job on your Mac Mini that uploads changed notes to R2 (Wave 7 — sync-obsidian-to-r2.sh + launchd plist)
-- [x] v0 State Machine diagram & quick start guide (Wave 7 — docs/state-machine-v0.md + docs/QUICKSTART.md)
-
-## v.1
-- [x] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
-- [x] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
-- [x] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
+# Active
 
 ## v.2  (Deploy)
 - [x] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
@@ -29,14 +15,15 @@
 - [x] Typing or thinking indicator 
 - [x] Briefing returns in markdown - strip out all formatting
 - [x] Granola is erroring out
-- [ ] Telegram HITL confirmation flow works on all requests
-- [ ] Fix JIRA issue - Jira search tool is failing with a server-side 500
-- [ ] Shared calendar issue
-- [ ] Ensure the scheduled briefing cron job works
+- [x] Fix JIRA issue - Jira search tool is failing with a server-side 500
+- [x] Shared calendar issue
+- [x] Ensure the scheduled briefing cron job works
 - [ ] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
 - [ ] Check if the shared memory store is actually working
 - [ ] Verify obsidian notes script is being loaded 
 - [ ] Perform a memory purge once it's all set
+- [ ] Make sure OC can recieve attachements via telegram
+- [ ] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests
 - [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
@@ -93,3 +80,20 @@
 - [ ] Enable DLP in CF (requires upgrade of zero trust account)
 - [ ] Explore SSH into mac mini for desktop tasks
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
+
+
+# Done
+
+## v.0
+- [x] Complete remaining gaps for productivity hub and schedule job (Wave 7 — skill enrichment, infra scripts)
+- [x] Pen test, JWT, OWASP Top 10 (Wave 7 — JWT middleware on admin routes, OWASP assessment tests, pen test cases)
+- [x] PII hardening + remaining invariants (Wave 7 — 5 new security modules, all 12 invariants enforced)
+- [x] Steal security patterns from security article (Wave 7 — entropy detection, credential scope, skill integrity, timeouts, size caps, HITL enrichment)
+- [x] Migrate Identity.md to openclaw's workspace in CF bucket (Wave 7 — added to setup-cloudflare.sh)
+- [x] cron job on your Mac Mini that uploads changed notes to R2 (Wave 7 — sync-obsidian-to-r2.sh + launchd plist)
+- [x] v0 State Machine diagram & quick start guide (Wave 7 — docs/state-machine-v0.md + docs/QUICKSTART.md)
+
+## v.1
+- [x] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
+- [x] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
+- [x] Install Playwright CLI, Browserbase and Actionbook for Web Browsing

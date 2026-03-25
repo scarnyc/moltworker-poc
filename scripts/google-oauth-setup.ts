@@ -3,8 +3,8 @@
  * Google OAuth Token Exchange — one-time local script.
  *
  * Runs two OAuth consent flows to obtain refresh tokens:
- * 1. Read-only token (Gmail, Calendar, Drive, Keep readonly)
- * 2. Full-scope token (adds Gmail send, Calendar write, Keep write)
+ * 1. Read-only token (Gmail, Calendar, Drive readonly)
+ * 2. Full-scope token (adds Gmail send, Calendar write)
  *
  * Usage:
  *   npx tsx scripts/google-oauth-setup.ts
@@ -12,7 +12,7 @@
  * Prerequisites:
  *   1. Create OAuth 2.0 Client ID in Google Cloud Console (Web application)
  *   2. Add redirect URI: http://localhost:3456/callback
- *   3. Enable APIs: Gmail, Calendar, Drive, Keep
+ *   3. Enable APIs: Gmail, Calendar, Drive
  *   4. Set env vars: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
  *      (or pass via envchain: envchain moltworker npx tsx scripts/google-oauth-setup.ts)
  */
@@ -54,7 +54,6 @@ const READONLY_SCOPES = [
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events.readonly",
 	"https://www.googleapis.com/auth/drive.readonly",
-	// Keep scopes require Workspace service account — omitted until configured
 ];
 
 const FULL_SCOPES = [

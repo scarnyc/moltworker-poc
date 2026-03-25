@@ -6,7 +6,7 @@
  * container never sees credentials.
  *
  * Tools: google_gmail_list, google_calendar_events, google_calendar_list,
- *        google_drive_list, google_keep_list, google_keep_get
+ *        google_drive_list
  */
 
 import { z } from "zod";
@@ -316,107 +316,4 @@ export const driveListTool = {
 	requiresHitl: false as const,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
 	handler: driveListHandler,
-};
-
-// ---------------------------------------------------------------------------
-// keep_list — list Google Keep notes
-// ---------------------------------------------------------------------------
-
-export const KeepListSchema = z.object({
-	filter: z.string().optional(),
-	pageSize: z.number().min(1).max(100).default(25),
-});
-
-async function keepListHandler(
-	args: z.infer<typeof KeepListSchema>,
-	env: GoogleReadEnv,
-): Promise<{ content: string }> {
-	const input = KeepListSchema.parse(args);
-	const token = await getReadToken(env);
-
-	const params = new URLSearchParams({
-		pageSize: String(input.pageSize),
-	});
-	if (input.filter) {
-		params.set("filter", input.filter);
-	}
-
-	const url = `https://keep.googleapis.com/v1/notes?${params}`;
-	const data = (await googleGet(url, token)) as {
-		notes?: Array<{
-			name: string;
-			title: string;
-			body?: { text?: { text?: string } };
-			createTime?: string;
-			updateTime?: string;
-		}>;
-	};
-
-	const notes = (data.notes ?? []).map((n) => ({
-		noteId: n.name.replace("notes/", ""),
-		title: n.title,
-		snippet: (n.body?.text?.text ?? "").slice(0, 200),
-		createTime: n.createTime,
-		updateTime: n.updateTime,
-	}));
-
-	return { content: JSON.stringify({ notes }) };
-}
-
-export const keepListTool = {
-	name: "google_keep_list",
-	description: "List Google Keep notes with optional filter (read-only)",
-	inputSchema: KeepListSchema,
-	requiresHitl: false as const,
-	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
-	handler: keepListHandler,
-};
-
-// ---------------------------------------------------------------------------
-// keep_get — get a single Google Keep note by ID
-// ---------------------------------------------------------------------------
-
-export const KeepGetSchema = z.object({
-	noteId: z
-		.string()
-		.min(1)
-		.regex(/^[a-zA-Z0-9_-]+$/, "noteId must be alphanumeric"),
-});
-
-async function keepGetHandler(
-	args: z.infer<typeof KeepGetSchema>,
-	env: GoogleReadEnv,
-): Promise<{ content: string }> {
-	const input = KeepGetSchema.parse(args);
-	const token = await getReadToken(env);
-
-	const url = `https://keep.googleapis.com/v1/notes/${input.noteId}`;
-	const data = (await googleGet(url, token)) as {
-		name: string;
-		title: string;
-		body?: { text?: { text?: string } };
-		createTime?: string;
-		updateTime?: string;
-		trashed?: boolean;
-	};
-
-	return {
-		content: JSON.stringify({
-			noteId: data.name.replace("notes/", ""),
-			title: data.title,
-			body: data.body?.text?.text ?? "",
-			createTime: data.createTime,
-			updateTime: data.updateTime,
-			trashed: data.trashed ?? false,
-		}),
-	};
-}
-
-export const keepGetTool = {
-	name: "google_keep_get",
-	description: "Get a single Google Keep note by ID (read-only)",
-	inputSchema: KeepGetSchema,
-	requiresHitl: false as const,
-	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
-	handler: keepGetHandler,
 };

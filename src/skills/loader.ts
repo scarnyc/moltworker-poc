@@ -63,9 +63,8 @@ const DEFAULT_SKILLS: SkillMetadata[] = [
 		tools: [
 			"google_gmail_list",
 			"google_calendar_events",
+			"google_calendar_list",
 			"google_drive_list",
-			"google_keep_list",
-			"google_keep_get",
 			"list_granola_meetings",
 			"get_granola_meeting",
 			"query_granola_meetings",
@@ -86,6 +85,7 @@ const DEFAULT_SKILLS: SkillMetadata[] = [
 		tools: [
 			"google_gmail_list",
 			"google_calendar_events",
+			"google_calendar_list",
 			"list_granola_meetings",
 			"get_granola_meeting",
 			"brave_search",

@@ -20,19 +20,14 @@ export const QueryGranolaMeetingsSchema = z.object({
 	query: z.string().min(2, "Query must be at least 2 characters"),
 });
 
-type GranolaEnv = Pick<Env, "GRANOLA_OAUTH_TOKEN" | "KV">;
+type GranolaEnv = Pick<Env, "GRANOLA_OAUTH_TOKEN">;
 
 export interface GranolaDeps {
 	createClient: (env: GranolaEnv) => GranolaMcpClient;
 }
 
 const defaultDeps: GranolaDeps = {
-	createClient: (env: GranolaEnv) =>
-		new GranolaMcpClient(async () => {
-			// Try KV-cached token first (from refresh), fall back to secret
-			const cached = await env.KV?.get("granola:access_token");
-			return cached ?? env.GRANOLA_OAUTH_TOKEN;
-		}),
+	createClient: (env: GranolaEnv) => new GranolaMcpClient(async () => env.GRANOLA_OAUTH_TOKEN),
 };
 
 export async function listGranolaMeetings(

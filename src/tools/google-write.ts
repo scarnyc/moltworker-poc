@@ -4,7 +4,7 @@
  * These tools run in the Worker (not the container). All write operations
  * require HITL approval. Uses full-scope OAuth (not read-only).
  *
- * Tools: send_email, create_calendar_event, google_keep_create, google_keep_delete
+ * Tools: send_email, create_calendar_event
  */
 
 import { z } from "zod";
@@ -159,106 +159,4 @@ export const createCalendarEventTool = {
 	requiresHitl: true as const,
 	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
 	handler: createCalendarEventHandler,
-};
-
-// ---------------------------------------------------------------------------
-// Google Keep — create + delete
-// ---------------------------------------------------------------------------
-
-export const CreateKeepNoteSchema = z.object({
-	title: z.string().min(1).max(1000),
-	body: z.string().max(20000),
-});
-
-export const DeleteKeepNoteSchema = z.object({
-	noteId: z
-		.string()
-		.min(1)
-		.regex(/^[a-zA-Z0-9_-]+$/, "noteId must be alphanumeric"),
-});
-
-async function createKeepNoteHandler(
-	args: z.infer<typeof CreateKeepNoteSchema>,
-	env: GoogleWriteEnv,
-): Promise<{ content: string }> {
-	const input = CreateKeepNoteSchema.parse(args);
-	const token = await getWriteToken(env);
-
-	const createUrl = "https://keep.googleapis.com/v1/notes";
-	validateEgressUrl(createUrl);
-
-	const res = await fetch(createUrl, {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${token}`,
-			"Content-Type": "application/json",
-		},
-		body: JSON.stringify({
-			title: input.title,
-			body: { text: { text: input.body } },
-		}),
-	});
-
-	if (!res.ok) {
-		throw new Error(`Keep create failed: ${res.status} ${res.statusText}`);
-	}
-	const data = (await res.json()) as { name: string; title: string; createTime?: string };
-	return {
-		content: JSON.stringify({
-			noteId: data.name.replace("notes/", ""),
-			title: data.title,
-			createTime: data.createTime,
-		}),
-	};
-}
-
-async function deleteKeepNoteHandler(
-	args: z.infer<typeof DeleteKeepNoteSchema>,
-	env: GoogleWriteEnv,
-): Promise<{ content: string }> {
-	const input = DeleteKeepNoteSchema.parse(args);
-	const token = await getWriteToken(env);
-
-	const deleteUrl = `https://keep.googleapis.com/v1/notes/${input.noteId}`;
-	validateEgressUrl(deleteUrl);
-
-	const res = await fetch(deleteUrl, {
-		method: "DELETE",
-		headers: {
-			Authorization: `Bearer ${token}`,
-		},
-	});
-
-	if (!res.ok) {
-		throw new Error(`Keep delete failed: ${res.status} ${res.statusText}`);
-	}
-	return { content: JSON.stringify({ deleted: true, noteId: input.noteId }) };
-}
-
-export const createKeepNote = {
-	requiresHitl: true as const,
-	handler: createKeepNoteHandler,
-};
-
-export const deleteKeepNote = {
-	requiresHitl: true as const,
-	handler: deleteKeepNoteHandler,
-};
-
-export const createKeepNoteTool = {
-	name: "google_keep_create",
-	description: "Create a Google Keep note (requires approval)",
-	inputSchema: CreateKeepNoteSchema,
-	requiresHitl: true as const,
-	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
-	handler: createKeepNoteHandler,
-};
-
-export const deleteKeepNoteTool = {
-	name: "google_keep_delete",
-	description: "Delete a Google Keep note (blocked by default — destructive)",
-	inputSchema: DeleteKeepNoteSchema,
-	requiresHitl: true as const,
-	credentialKey: "GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
-	handler: deleteKeepNoteHandler,
 };
