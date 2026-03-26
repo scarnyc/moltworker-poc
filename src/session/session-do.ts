@@ -323,7 +323,7 @@ export interface AlarmDeps {
 }
 
 const defaultAlarmDeps: AlarmDeps = {
-	fetchLlm: fetch,
+	fetchLlm: (url: string, init: RequestInit) => fetch(url, init),
 };
 
 export interface AlarmResult {

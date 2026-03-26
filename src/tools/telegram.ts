@@ -31,7 +31,8 @@ async function sendTelegramMessageHandler(
 	});
 
 	if (!res.ok) {
-		throw new Error(`Telegram send failed: ${res.status} ${res.statusText}`);
+		const errBody = await res.text().catch(() => "");
+		throw new Error(`Telegram send failed: ${res.status} — ${errBody.slice(0, 300)}`);
 	}
 	const data = await res.json();
 	return { content: JSON.stringify(data) };

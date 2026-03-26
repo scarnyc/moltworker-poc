@@ -49,7 +49,7 @@ export interface ConsolidationDeps {
 }
 
 const defaultDeps: ConsolidationDeps = {
-	fetchLlm: fetch,
+	fetchLlm: (url, init) => fetch(url, init),
 };
 
 // ---------------------------------------------------------------------------
