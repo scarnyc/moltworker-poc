@@ -15,12 +15,15 @@
  *   - #1: Patch scanned for credentials before forwarding
  *   - #2: Audit trail via code-delegation handler
  *   - #8: CODE_DEPLOY_KEY never enters the container
+ *   - #8: validateEgressUrl called in executeGitPush before GitHub API fetch (Invariant #8)
  */
 
 import { z } from "zod";
 import { executeGitPush } from "../handlers/code-delegation";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
 import type { Env } from "../types";
+// Note: This tool delegates fetch() to executeGitPush() in code-delegation.ts.
+// validateEgressUrl() is called there (Invariant #8), not here — see code-delegation.ts.
 
 export const GitPushSchema = z.object({
 	repo: z
@@ -69,8 +72,15 @@ export async function gitPush(
 		);
 	}
 
-	// 3. Call executeGitPush (currently throws "not yet implemented")
-	await executeGitPush(env as unknown as Env, input.sessionId, input.repo, env.R2_WORKSPACE);
+	// 3. Call executeGitPush — pass pre-validated patchText (no duplicate R2 read)
+	await executeGitPush(
+		env as unknown as Env,
+		input.sessionId,
+		input.repo,
+		input.branch,
+		patchText,
+		env.R2_WORKSPACE,
+	);
 
 	// 4. Return result summary
 	return {

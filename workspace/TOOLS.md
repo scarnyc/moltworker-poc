@@ -174,7 +174,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 30 MCP tools** (14 read + 7 browser + 1 notification + 7 write + 1 denied = 30 registered, 29 callable).
+**Total: 31 MCP tools** (14 read + 7 browser + 1 notification + 8 write + 1 denied = 31 registered, 30 callable).
 
 ## HITL Confirmation Flow
 

@@ -62,14 +62,13 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 
-	// Git
+	// Git — SSRF defense on repo: Zod schema rejects colons (^[a-zA-Z0-9_.\/-]+$),
+	// so https:// URLs never reach policy. If schema is broadened to accept URLs,
+	// add back: { field: "repo", pattern: "^https?://localhost", action: "deny" }
 	git_push: {
 		approvalMode: "ask",
 		owaspCategory: "code-execution",
-		conditionalRules: [
-			{ field: "repo", pattern: "^https?://localhost", action: "deny" },
-			{ field: "branch", pattern: "^(main|master|production)$", action: "deny" },
-		],
+		conditionalRules: [{ field: "branch", pattern: "^(main|master|production)$", action: "deny" }],
 	},
 
 	// Task Manager
