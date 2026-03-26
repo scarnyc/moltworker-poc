@@ -23,9 +23,18 @@ import { containsCredential, filterCredentials } from "../security/credential-fi
 import type { Env } from "../types";
 
 export const GitPushSchema = z.object({
-	repo: z.string().min(1).regex(/^[a-zA-Z0-9_.\/-]+$/, "Invalid repo format"),
-	branch: z.string().min(1).regex(/^[a-zA-Z0-9_.\/-]+$/, "Invalid branch format"),
-	sessionId: z.string().min(1).regex(/^[a-zA-Z0-9_-]+$/),
+	repo: z
+		.string()
+		.min(1)
+		.regex(/^[a-zA-Z0-9_.\/-]+$/, "Invalid repo format"),
+	branch: z
+		.string()
+		.min(1)
+		.regex(/^[a-zA-Z0-9_.\/-]+$/, "Invalid branch format"),
+	sessionId: z
+		.string()
+		.min(1)
+		.regex(/^[a-zA-Z0-9_-]+$/),
 	commitMessage: z.string().min(1).max(500),
 });
 
@@ -50,9 +59,7 @@ export async function gitPush(
 	// 2. Validate patch — size cap
 	const patchBytes = new TextEncoder().encode(patchText).byteLength;
 	if (patchBytes > MAX_PATCH_BYTES) {
-		throw new Error(
-			`Patch exceeds size cap: ${patchBytes} bytes > ${MAX_PATCH_BYTES} bytes`,
-		);
+		throw new Error(`Patch exceeds size cap: ${patchBytes} bytes > ${MAX_PATCH_BYTES} bytes`);
 	}
 
 	// 2b. Validate patch — no credentials (Invariant #1)

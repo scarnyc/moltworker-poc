@@ -256,7 +256,9 @@ function validateGitInput(
 	// (g) Workdir validation
 	if (workdir) {
 		const resolvedWorkdir = resolveAbsolutePath(workdir);
-		const workdirWithSlash = resolvedWorkdir.endsWith("/") ? resolvedWorkdir : `${resolvedWorkdir}/`;
+		const workdirWithSlash = resolvedWorkdir.endsWith("/")
+			? resolvedWorkdir
+			: `${resolvedWorkdir}/`;
 		const isAllowed = GIT_ALLOWED_ROOTS.some((root) => workdirWithSlash.startsWith(root));
 		if (!isAllowed) {
 			return `Working directory '${workdir}' is outside allowed git directories`;
@@ -1058,15 +1060,11 @@ describe("Local MCP Tools — container_git blocked commands", () => {
 	});
 
 	it("blocks 'reset' regardless of tier", () => {
-		expect(validateGitInput("write", "reset", [], null)).toBe(
-			"Git sub-command 'reset' is blocked",
-		);
+		expect(validateGitInput("write", "reset", [], null)).toBe("Git sub-command 'reset' is blocked");
 	});
 
 	it("blocks 'clean' regardless of tier", () => {
-		expect(validateGitInput("write", "clean", [], null)).toBe(
-			"Git sub-command 'clean' is blocked",
-		);
+		expect(validateGitInput("write", "clean", [], null)).toBe("Git sub-command 'clean' is blocked");
 	});
 
 	it("blocks 'rebase' regardless of tier", () => {
@@ -1076,9 +1074,7 @@ describe("Local MCP Tools — container_git blocked commands", () => {
 	});
 
 	it("blocks 'merge' regardless of tier", () => {
-		expect(validateGitInput("write", "merge", [], null)).toBe(
-			"Git sub-command 'merge' is blocked",
-		);
+		expect(validateGitInput("write", "merge", [], null)).toBe("Git sub-command 'merge' is blocked");
 	});
 
 	it("blocks 'cherry-pick' regardless of tier", () => {
@@ -1213,9 +1209,7 @@ describe("Local MCP Tools — container_git remote restrictions", () => {
 
 describe("Local MCP Tools — container_git workdir validation", () => {
 	it("allows workdir under /root/.openclaw/workspace/", () => {
-		expect(
-			validateGitInput("read", "status", [], "/root/.openclaw/workspace/"),
-		).toBeNull();
+		expect(validateGitInput("read", "status", [], "/root/.openclaw/workspace/")).toBeNull();
 	});
 
 	it("allows workdir under /tmp/", () => {
