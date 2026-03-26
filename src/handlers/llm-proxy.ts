@@ -127,8 +127,24 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	);
 
 	// 4. Transform request to provider-native format
+	// Pre-transform: if this is a Responses API request (input, not messages) and
+	// the provider is NOT OpenAI, convert to Chat Completions format first.
+	// Non-OpenAI transformers (Anthropic, Google) expect the messages array.
+	let transformBody = body as import("../routing/transformers/types").OpenAIRequestBody;
+	if (provider.name !== "openai" && !transformBody.messages && transformBody.input != null) {
+		const input = transformBody.input;
+		const userContent = typeof input === "string" ? input : JSON.stringify(input);
+		transformBody = {
+			...transformBody,
+			messages: [{ role: "user" as const, content: userContent }],
+		};
+		console.log(
+			`[${requestId}] llm_proxy: converted Responses API input → messages for provider="${provider.name}"`,
+		);
+	}
+
 	const transformedRequest = transformer.transformRequest(
-		body as import("../routing/transformers/types").OpenAIRequestBody,
+		transformBody,
 		c.env,
 		gatewayBase,
 		pathSuffix,
