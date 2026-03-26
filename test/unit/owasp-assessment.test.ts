@@ -14,9 +14,9 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI01 — Input validation (every tool has Zod schema)", () => {
-		it("all 30 registered tools have Zod input schemas", () => {
+		it("all 26 registered tools have Zod input schemas", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
-			expect(tools.length).toBe(30);
+			expect(tools.length).toBe(26);
 			for (const tool of tools) {
 				expect(tool.inputSchema, `Tool "${tool.name}" missing inputSchema`).toBeDefined();
 				// Verify it's a Zod schema (has safeParse method)
@@ -46,16 +46,10 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI03 — Sandboxing (tool approval modes)", () => {
-		it("destructive tools are denied", () => {
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", {})).toBe("deny");
-		});
-
 		it("write tools require confirmation", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_calendar_event", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {})).toBe("ask");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_task", {})).toBe("ask");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "update_task", {})).toBe("ask");
 		});
 
 		it("read tools are allowed without confirmation", () => {
@@ -63,7 +57,6 @@ describe("OWASP Agentic Security Assessment", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_gmail_list", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_granola_meetings", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "brave_search", {})).toBe("allow");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
 		});
 	});
 

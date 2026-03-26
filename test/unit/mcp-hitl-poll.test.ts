@@ -137,11 +137,11 @@ describe("HITL poll helpers", () => {
 			await checkRecentApproval(
 				{ DB: mockDb } as unknown as Record<string, unknown>,
 				"session-xyz",
-				"create_task",
+				"create_jira_issue",
 				"some-hash",
 			);
 
-			expect(bindMock).toHaveBeenCalledWith("session-xyz", "create_task", expect.any(String));
+			expect(bindMock).toHaveBeenCalledWith("session-xyz", "create_jira_issue", expect.any(String));
 		});
 
 		it("uses a 5-minute lookback window", async () => {

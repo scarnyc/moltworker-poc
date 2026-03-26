@@ -94,7 +94,6 @@ The following tools are called via the Worker's MCP server — the trust boundar
 | `get_granola_meeting` | Get a specific meeting transcript |
 | `query_granola_meetings` | Search meeting titles by keyword |
 | `brave_search` | Web search via Brave Search API |
-| `list_tasks` | List tasks from the task manager |
 | `mem_search` | Search shared memory (D1 + Vectorize) |
 | `mem_observe` | Record a memory observation — use at session end to capture learnings |
 | `workspace_ls` | List workspace files and directories (R2 metadata — names, sizes, timestamps) |
@@ -124,26 +123,18 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 |------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
-### Write Tools (require confirmation) — 6 tools
+### Write Tools (require confirmation) — 4 tools
 
 | Tool | Description |
 |------|-------------|
 | `send_email` | Send email via Gmail |
 | `create_calendar_event` | Create a Google Calendar event (supports `calendarId` for shared calendars) |
 | `create_jira_issue` | Create a new Jira issue |
-| `create_task` | Create a task in the task manager |
-| `update_task` | Update an existing task |
 | `delegate_code_task` | Delegate a coding task to a code container |
-
-### Denied Tools — 1 tool
-
-| Tool | Description |
-|------|-------------|
-| `delete_task` | Delete a task (destructive) |
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 29 MCP tools** (14 read + 7 browser + 1 notification + 6 write + 1 denied = 29 registered, 28 callable).
+**Total: 26 MCP tools** (14 read + 7 browser + 1 notification + 4 write = 26 registered).
 
 ## HITL Confirmation Flow
 
