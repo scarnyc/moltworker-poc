@@ -17,6 +17,11 @@
 		"hono": "^4",
 		"zod": "^3"
 	},
+	"pnpm": {
+		"overrides": {
+			"picomatch": ">=4.0.4"
+		}
+	},
 	"devDependencies": {
 		"@biomejs/biome": "^1",
 		"@cloudflare/vitest-pool-workers": "^0",
