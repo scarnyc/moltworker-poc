@@ -57,7 +57,7 @@ const SUBSHELL_RE = /\$\(|\$\{/;
 // Git access configuration — KEEP IN SYNC with test/unit/local-tools.test.ts
 // ---------------------------------------------------------------------------
 
-const GIT_ACCESS_TIER = process.env.GIT_ACCESS_TIER || "none";
+const GIT_ACCESS_TIER = process.env.GIT_ACCESS_TIER || "read";
 
 // Sub-command → minimum required tier. Commands not listed here are rejected.
 const GIT_SUBCOMMAND_TIER = {
@@ -325,7 +325,9 @@ function validateGitInput(subcommand, args, workdir) {
 	// (g) Workdir validation
 	if (workdir) {
 		const resolvedWorkdir = path.resolve(workdir);
-		const workdirWithSlash = resolvedWorkdir.endsWith("/") ? resolvedWorkdir : `${resolvedWorkdir}/`;
+		const workdirWithSlash = resolvedWorkdir.endsWith("/")
+			? resolvedWorkdir
+			: `${resolvedWorkdir}/`;
 		const isAllowed = GIT_ALLOWED_ROOTS.some((root) => workdirWithSlash.startsWith(root));
 		if (!isAllowed) {
 			return `Working directory '${workdir}' is outside allowed git directories`;
@@ -337,6 +339,10 @@ function validateGitInput(subcommand, args, workdir) {
 	// checkout requires "--" separator to force file interpretation (prevents branch switching)
 	if (subcommand === "checkout" && !args.includes("--")) {
 		return "git checkout requires '--' separator to indicate file paths (branch switching is blocked)";
+	}
+	// checkout -b/-B creates branches — blocked even with "--" separator
+	if (subcommand === "checkout" && (args.includes("-b") || args.includes("-B"))) {
+		return "git checkout -b/-B (branch creation) is blocked — use only for file restoration";
 	}
 
 	// branch in read tier: block mutation flags

@@ -283,8 +283,7 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - All `fetch()` in tool files must call `validateEgressDestination(new URL(url))` first (Invariant #8, defense-in-depth)
 - Credential patterns in `container/local-tools.js` are inlined (no import possible — separate Node.js runtime). Marked `KEEP IN SYNC` with `src/security/credential-patterns.ts`. Update both when adding patterns.
 - `container_shell` and `container_git` are local MCP tools outside the Worker policy engine — governed by `container/local-tools.js` allowlists, not `src/security/tool-policy.ts`
-- `container_git` access controlled by `GIT_ACCESS_TIER` env var (none/read/write, default: read). Git validation logic in `local-tools.js` is KEEP IN SYNC with `test/unit/local-tools.test.ts`. Network git (push/pull/fetch/clone) always blocked at container; push goes through Worker MCP `git_push` tool.
-- Tool policy completeness test hardcodes expected tool count (currently 31) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- `container_git` access controlled by `GIT_ACCESS_TIER` env var (none/read/write, default: read). Git validation logic in `local-tools.js` is KEEP IN SYNC with `test/unit/local-tools.test.ts`. Network git (push/pull/fetch/clone) always blocked at container; push goes through Worker MCP `git_push` tool. `checkout -b`/`-B` blocked (branch creation prevention).
 - All IDs used in URL path segments need `.regex(/^[a-zA-Z0-9_-]+$/)` in Zod schema (prevents path traversal)
 - Date/time inputs: use `.regex(ISO_DATETIME_REGEX)` or `.datetime()`, never bare `z.string()`
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally

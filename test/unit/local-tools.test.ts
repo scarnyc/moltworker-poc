@@ -271,6 +271,10 @@ function validateGitInput(
 	if (subcommand === "checkout" && !args.includes("--")) {
 		return "git checkout requires '--' separator to indicate file paths (branch switching is blocked)";
 	}
+	// checkout -b/-B creates branches — blocked even with "--" separator
+	if (subcommand === "checkout" && (args.includes("-b") || args.includes("-B"))) {
+		return "git checkout -b/-B (branch creation) is blocked — use only for file restoration";
+	}
 
 	// branch in read tier: block mutation flags
 	if (subcommand === "branch" && tier === "read") {
@@ -383,57 +387,90 @@ function handleInitialize(id: number | string) {
 	};
 }
 
-function handleToolsList(id: number | string) {
+function handleToolsList(id: number | string, tier = "none") {
+	const tools = [CONTAINER_SHELL_TOOL];
+	if (tier !== "none") {
+		tools.push(CONTAINER_GIT_TOOL);
+	}
 	return {
 		jsonrpc: "2.0",
 		id,
-		result: { tools: [CONTAINER_SHELL_TOOL] },
+		result: { tools },
 	};
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: JSON-RPC params are untyped
-function handleToolsCall(id: number | string, params: any): any {
+function handleToolsCall(id: number | string, params: any, tier = "read"): any {
 	const name = params?.name;
-	if (name !== "container_shell") {
+	if (name === "container_shell") {
+		const args = params?.arguments ?? {};
+		const command = args.command;
+		const cmdArgs = args.args || [];
+
+		const validationError = validateInput(command, cmdArgs);
+		if (validationError) {
+			return {
+				jsonrpc: "2.0",
+				id,
+				result: {
+					content: [{ type: "text", text: validationError }],
+					isError: true,
+				},
+			};
+		}
+
+		// In test context we can't actually execute — return a mock success
 		return {
 			jsonrpc: "2.0",
 			id,
 			result: {
-				content: [{ type: "text", text: `Unknown tool: ${name}` }],
-				isError: true,
+				content: [{ type: "text", text: "(mock execution)" }],
+				isError: false,
 			},
 		};
 	}
 
-	const args = params?.arguments ?? {};
-	const command = args.command;
-	const cmdArgs = args.args || [];
+	if (name === "container_git") {
+		const args = params?.arguments ?? {};
+		const validationError = validateGitInput(
+			tier,
+			args.subcommand,
+			args.args || [],
+			args.workdir || null,
+		);
+		if (validationError) {
+			return {
+				jsonrpc: "2.0",
+				id,
+				result: {
+					content: [{ type: "text", text: validationError }],
+					isError: true,
+				},
+			};
+		}
 
-	const validationError = validateInput(command, cmdArgs);
-	if (validationError) {
 		return {
 			jsonrpc: "2.0",
 			id,
 			result: {
-				content: [{ type: "text", text: validationError }],
-				isError: true,
+				content: [{ type: "text", text: "(mock git execution)" }],
+				isError: false,
 			},
 		};
 	}
 
-	// In test context we can't actually execute — return a mock success
 	return {
 		jsonrpc: "2.0",
 		id,
 		result: {
-			content: [{ type: "text", text: "(mock execution)" }],
-			isError: false,
+			content: [{ type: "text", text: `Unknown tool: ${name}` }],
+			isError: true,
 		},
 	};
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: JSON-RPC params are untyped
-function handleMessage(parsed: any): any | null {
+function handleMessage(parsed: any, tier = "none"): any | null {
 	if (parsed.id === undefined) {
 		return null; // notification
 	}
@@ -444,9 +481,9 @@ function handleMessage(parsed: any): any | null {
 		case "initialize":
 			return handleInitialize(id);
 		case "tools/list":
-			return handleToolsList(id);
+			return handleToolsList(id, tier);
 		case "tools/call":
-			return handleToolsCall(id, params);
+			return handleToolsCall(id, params, tier);
 		default:
 			return {
 				jsonrpc: "2.0",
@@ -1165,6 +1202,18 @@ describe("Local MCP Tools — container_git checkout restrictions", () => {
 
 	it("allows checkout with -- separator", () => {
 		expect(validateGitInput("write", "checkout", ["--", "file.txt"], null)).toBeNull();
+	});
+
+	it("blocks checkout -b even with -- separator", () => {
+		expect(validateGitInput("write", "checkout", ["-b", "newbranch", "--", "file.txt"], null)).toBe(
+			"git checkout -b/-B (branch creation) is blocked — use only for file restoration",
+		);
+	});
+
+	it("blocks checkout -B even with -- separator", () => {
+		expect(validateGitInput("write", "checkout", ["-B", "newbranch", "--", "file.txt"], null)).toBe(
+			"git checkout -b/-B (branch creation) is blocked — use only for file restoration",
+		);
 	});
 });
 
