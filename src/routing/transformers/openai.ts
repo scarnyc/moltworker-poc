@@ -27,7 +27,8 @@ export const openaiTransformer: RequestTransformer & ResponseNormalizer = {
 		// Ref: https://developers.cloudflare.com/ai-gateway/usage/providers/openai/
 		const gatewayPath = pathSuffix.replace(/^\/v1/, "");
 
-		// Identity passthrough — just add prompt cache retention
+		// Identity passthrough — just add prompt cache retention.
+		// reasoning (e.g., { effort: "low" }) and thinking pass through via spread.
 		const transformedBody = {
 			...body,
 			// OpenAI prompt caching: retain cached prefixes for 24 hours

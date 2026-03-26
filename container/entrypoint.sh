@@ -210,7 +210,6 @@ if [ -f "$PROMPT_FILE" ]; then
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
         2> >(tee "$LOCAL_STDERR" > "$STDERR_LOG") | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
     exit_code=${PIPESTATUS[0]}
-    cp "$LOCAL_RESPONSE" "$RESPONSE_FILE" 2>/dev/null || echo "WARN: cp to FUSE response file failed" >&2
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
@@ -225,15 +224,42 @@ if [ -f "$PROMPT_FILE" ]; then
                 echo "No stderr output. Check container logs."
             fi
         } > /tmp/diag_response.md
-        cp /tmp/diag_response.md "$RESPONSE_FILE"
+        cp /tmp/diag_response.md "$LOCAL_RESPONSE"
     else
         echo "Briefing complete — response written to ${RESPONSE_FILE}"
-        echo "  Response size: $(wc -c < "$RESPONSE_FILE" 2>/dev/null || echo 'unknown') bytes"
-        # If response is empty (openclaw produced no stdout), write a fallback
-        if [ ! -s "$RESPONSE_FILE" ]; then
-            echo "Agent processed the request but produced no visible output." > "$RESPONSE_FILE"
+        echo "  Response size: $(wc -c < "$LOCAL_RESPONSE" 2>/dev/null || echo 'unknown') bytes"
+
+        # Check for empty response or timeout marker
+        RESPONSE_CONTENT=""
+        if [ -s "$LOCAL_RESPONSE" ]; then
+            RESPONSE_CONTENT=$(cat "$LOCAL_RESPONSE")
+        fi
+
+        IS_TIMEOUT_MARKER=false
+        if [ -z "$RESPONSE_CONTENT" ] || echo "$RESPONSE_CONTENT" | grep -q "^No reply from agent"; then
+            IS_TIMEOUT_MARKER=true
+        fi
+
+        if [ "$IS_TIMEOUT_MARKER" = true ]; then
+            # Check for PROGRESS.md checkpoint
+            PROGRESS_FILE="/root/.openclaw/workspace/PROGRESS.md"
+            if [ -f "$PROGRESS_FILE" ] && [ -s "$PROGRESS_FILE" ]; then
+                # Use PROGRESS.md as the response — gives user partial progress
+                {
+                    echo "Task did not complete within the time limit. Here's what was accomplished:"
+                    echo ""
+                    cat "$PROGRESS_FILE"
+                } > "$LOCAL_RESPONSE"
+            elif [ -z "$RESPONSE_CONTENT" ]; then
+                echo "Agent processed the request but produced no visible output." > "$LOCAL_RESPONSE"
+            fi
+            # If RESPONSE_CONTENT was "No reply from agent." and no PROGRESS.md,
+            # let it pass through to delegation-callback which has its own catch (Part 2)
         fi
     fi
+
+    # Copy final response to FUSE mount (after all fallback logic has run)
+    cp "$LOCAL_RESPONSE" "$RESPONSE_FILE" 2>/dev/null || echo "WARN: cp to FUSE response file failed" >&2
 
     # ---------------------------------------------------------------------------
     # Upload debug log + stderr directly to R2 via S3 API (bypasses FUSE sync)
