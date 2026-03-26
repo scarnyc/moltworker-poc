@@ -10,6 +10,7 @@
  *   2. Read delegation metadata from R2 (chatId, messageId, requestId)
  *   3. Read agent response from R2
  *   4. Handle empty/missing response (timeout fallback — early return)
+ *  4b. Detect OC timeout markers ("No reply from agent") — timeout summary + early return
  *   5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
  *   6. Strip debug JSON lines
  *   7. Refresh typing indicator (~5s Telegram expiry)
@@ -137,6 +138,67 @@ export async function handleDelegationCallback(
 			});
 
 			return c.json({ ok: true, status: hasError ? "error" : "timeout" });
+		}
+
+		// 4b. Detect OC timeout markers — short non-empty strings that indicate budget exhaustion.
+		// "No reply from agent" = OC's stdout when agent loop ends without text response.
+		// "NO_REPLY" = OC internal token emitted on timeout (filtered from final output).
+		const TIMEOUT_MARKERS = ["No reply from agent", "NO_REPLY"];
+		const trimmedResponse = rawResponse.trim();
+		const isTimeoutMarker =
+			trimmedResponse.length < 50 &&
+			TIMEOUT_MARKERS.some((m) => trimmedResponse.startsWith(m));
+
+		if (isTimeoutMarker) {
+			let fallbackText = await buildTimeoutSummary(c.env);
+
+			// Apply Telegram 4096-char truncation (same guard as step 8)
+			const TELEGRAM_MAX_CHARS = 4096;
+			if (fallbackText.length > TELEGRAM_MAX_CHARS) {
+				const suffix = `\n\n[Truncated — ${fallbackText.length} chars]`;
+				fallbackText =
+					fallbackText.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
+			}
+
+			try {
+				await deps.sendMessage({ text: fallbackText }, c.env);
+			} catch (sendErr) {
+				console.error(
+					`[delegation-callback] Failed to send timeout marker notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+				);
+			}
+
+			// Store timeout summary in SessionDO for session continuity
+			try {
+				const doId = c.env.SESSIONS_DO.idFromName(metadata.chatId);
+				const stub = c.env.SESSIONS_DO.get(doId);
+				await stub.fetch(
+					new Request("https://do/rpc", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							method: "addTurn",
+							params: { sessionId, role: "assistant", content: fallbackText },
+						}),
+					}),
+				);
+			} catch (doErr) {
+				console.warn(
+					`[delegation-callback] SessionDO addTurn (timeout) failed (non-fatal): ${doErr instanceof Error ? doErr.message : String(doErr)}`,
+				);
+			}
+
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "telegram_delegation_timeout_marker",
+				actor: `telegram:${metadata.chatId}`,
+				details: JSON.stringify({
+					sessionId,
+					marker: trimmedResponse.slice(0, 50),
+				}),
+			});
+
+			return c.json({ ok: true, status: "timeout_marker" });
 		}
 
 		// 5. Filter credentials (Invariant #1) + scrub PII (Invariant #10)
@@ -422,5 +484,75 @@ async function generateFallbackDiary(
 		console.error(
 			`[delegation-callback] Fallback diary generation failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
 		);
+	}
+}
+
+/**
+ * Build a descriptive timeout summary from recent audit log entries.
+ * Uses a 15-minute time window (not sessionId) because sessionId is not stored
+ * in audit details for mcp_tool_call or llm_proxy_request entries — same
+ * correlation pattern as generateFallbackDiary.
+ */
+async function buildTimeoutSummary(env: Env): Promise<string> {
+	try {
+		const recentEntries = await env.DB.prepare(
+			`SELECT action, details, timestamp FROM audit_log
+			 WHERE timestamp > datetime('now', '-15 minutes')
+			 AND action IN ('mcp_tool_call', 'llm_proxy_request', 'llm_proxy_stream_success', 'llm_proxy_success')
+			 ORDER BY id DESC LIMIT 20`,
+		)
+			.all<{ action: string; details: string; timestamp: string }>();
+
+		const rows = recentEntries.results ?? [];
+
+		const toolCalls = rows.filter((r) => r.action === "mcp_tool_call");
+		const llmCalls = rows.filter(
+			(r) => r.action === "llm_proxy_request" || r.action === "llm_proxy_success",
+		);
+
+		let lastToolInfo = "";
+		const firstToolCall = toolCalls[0];
+		if (firstToolCall) {
+			try {
+				const lastTool = JSON.parse(firstToolCall.details) as {
+					tool?: string;
+					args?: Record<string, unknown>;
+				};
+				const toolName = lastTool.tool ?? "unknown";
+				const url = lastTool.args?.url ?? lastTool.args?.query ?? "";
+				lastToolInfo = url ? `${toolName} on ${String(url).slice(0, 80)}` : toolName;
+			} catch {
+				lastToolInfo = "unknown tool";
+			}
+		}
+
+		let elapsedInfo = "";
+		const oldestRow = rows[rows.length - 1];
+		const newestRow = rows[0];
+		if (rows.length >= 2 && oldestRow && newestRow) {
+			const first = new Date(oldestRow.timestamp).getTime();
+			const last = new Date(newestRow.timestamp).getTime();
+			const elapsedMin = Math.round((last - first) / 60_000);
+			if (elapsedMin > 0) {
+				elapsedInfo = ` over ${elapsedMin} minute${elapsedMin > 1 ? "s" : ""}`;
+			}
+		}
+
+		const parts = [
+			`Task timed out. The agent made ${toolCalls.length} tool call${toolCalls.length !== 1 ? "s" : ""} and ${llmCalls.length} LLM call${llmCalls.length !== 1 ? "s" : ""}${elapsedInfo}.`,
+		];
+
+		if (lastToolInfo) {
+			parts.push(`Last action: ${lastToolInfo}`);
+		}
+
+		parts.push("Try breaking this into smaller requests.");
+
+		return scrubPii(filterCredentials(parts.join("\n")));
+	} catch (err) {
+		console.error(
+			`[delegation-callback] Failed to build timeout summary: ${err instanceof Error ? err.message : String(err)}`,
+		);
+		return "Task timed out before completing. Try breaking this into smaller requests.";
 	}
 }
