@@ -123,6 +123,28 @@ else
     echo "  Container will operate without R2 access"
 fi
 
+# ---------------------------------------------------------------------------
+# Git workspace init — version-control the workspace so OpenClaw can diff/revert
+# ---------------------------------------------------------------------------
+if [ "${GIT_ACCESS_TIER:-none}" != "none" ] && command -v git &>/dev/null; then
+    WORKSPACE="/root/.openclaw/workspace"
+    if [ -d "$WORKSPACE" ] && [ ! -d "$WORKSPACE/.git" ]; then
+        echo "Initializing git repo in workspace..."
+        git -C "$WORKSPACE" init -b main 2>/dev/null || echo "  WARN: git init failed"
+        git -C "$WORKSPACE" config user.name "OpenClaw" 2>/dev/null || echo "  WARN: git config user.name failed"
+        git -C "$WORKSPACE" config user.email "openclaw@container.local" 2>/dev/null || echo "  WARN: git config user.email failed"
+        git -C "$WORKSPACE" add -A 2>/dev/null || echo "  WARN: git add failed"
+        git -C "$WORKSPACE" commit -m "Initial workspace snapshot" --allow-empty 2>/dev/null || echo "  WARN: git commit failed"
+        echo "  OK workspace git repo initialized"
+    elif [ -d "$WORKSPACE/.git" ]; then
+        echo "  OK git repo already exists"
+    else
+        echo "  SKIP workspace git init (workspace dir not found)"
+    fi
+else
+    echo "  SKIP workspace git init (GIT_ACCESS_TIER=${GIT_ACCESS_TIER:-none} or git not installed)"
+fi
+
 # Session-scoped paths — R2 key maps to container path via mount at /root/.sessions
 SESSION_DIR="/root/.sessions/sessions/${SESSION_ID:-unknown}/current"
 PROMPT_FILE="${SESSION_DIR}/prompt.md"

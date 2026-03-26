@@ -58,6 +58,7 @@ describe("OpenClawContainer", () => {
 						OPENAI_API_KEY: "test-sandbox-token",
 						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.test-short-lived-token",
 						WORKER_URL: "https://moltworker.example.com",
+						GIT_ACCESS_TIER: "read",
 					},
 				}),
 			);
@@ -127,15 +128,34 @@ describe("OpenClawContainer", () => {
 			expect(startCall.envVars.OPENAI_API_KEY).toBe(env.SANDBOX_AUTH_TOKEN);
 		});
 
-		it("container receives exactly 8 env vars — no more, no less", async () => {
+		it("container receives exactly 9 env vars — no more, no less", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
-			expect(Object.keys(startCall.envVars)).toHaveLength(8);
+			expect(Object.keys(startCall.envVars)).toHaveLength(9);
 		});
 
-		it("includes R2 FUSE credentials when provided — 11 env vars total", async () => {
+		it("GIT_ACCESS_TIER appears in envVars when gitAccessTier param is set", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, {
+				...DEFAULT_PARAMS,
+				gitAccessTier: "write",
+			});
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars.GIT_ACCESS_TIER).toBe("write");
+		});
+
+		it("GIT_ACCESS_TIER defaults to 'read' when param is omitted", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars.GIT_ACCESS_TIER).toBe("read");
+		});
+
+		it("includes R2 FUSE credentials when provided — 12 env vars total", async () => {
 			const env = makeEnv({
 				R2_ACCESS_KEY_ID: "test-r2-access-key",
 				R2_SECRET_ACCESS_KEY: "test-r2-secret-key",
@@ -144,7 +164,7 @@ describe("OpenClawContainer", () => {
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
-			expect(Object.keys(startCall.envVars)).toHaveLength(11);
+			expect(Object.keys(startCall.envVars)).toHaveLength(12);
 			expect(startCall.envVars.AWS_ACCESS_KEY_ID).toBe("test-r2-access-key");
 			expect(startCall.envVars.AWS_SECRET_ACCESS_KEY).toBe("test-r2-secret-key");
 			expect(startCall.envVars.CF_ACCOUNT_ID).toBe("test-cf-account-id");

@@ -62,6 +62,15 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 
+	// Git — SSRF defense on repo: Zod schema rejects colons (^[a-zA-Z0-9_.\/-]+$),
+	// so https:// URLs never reach policy. If schema is broadened to accept URLs,
+	// add back: { field: "repo", pattern: "^https?://localhost", action: "deny" }
+	git_push: {
+		approvalMode: "ask",
+		owaspCategory: "code-execution",
+		conditionalRules: [{ field: "branch", pattern: "^(main|master|production)$", action: "deny" }],
+	},
+
 	// Browser — all 'allow' with SSRF conditional rules on URL-accepting tools.
 	// browser_evaluate + browser_screenshot: auto-approved because results go through
 	// the full MCP pipeline (Invariant #13 injection scanner + credential filter +

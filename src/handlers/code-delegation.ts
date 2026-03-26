@@ -275,7 +275,7 @@ function buildPushMessage(repo: string, diff: DiffSummary): string {
 	].join("\n");
 }
 
-async function executeGitPush(
+export async function executeGitPush(
 	env: Env,
 	sessionId: string,
 	repo: string,

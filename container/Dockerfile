@@ -2,7 +2,7 @@ FROM node:24-bookworm
 
 # System dependencies + FUSE support for R2 mounts
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip bash curl fuse libfuse2 \
+    python3 python3-pip bash curl fuse libfuse2 git \
     && rm -rf /var/lib/apt/lists/*
 
 # Install tigrisfs (S3-compatible FUSE adapter for R2 mounts)
@@ -22,7 +22,7 @@ ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
-RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-24-workspace-ls-v2" > /dev/null
+RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-26-git-access" > /dev/null
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
