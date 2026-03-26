@@ -53,6 +53,7 @@ A local MCP server running inside your container. These handle shell-level opera
 | Tool | What It Does |
 |------|-------------|
 | `container_shell` | Execute read-only shell commands (ls, cat, head, tail, grep, find, wc, file, du, tree, pwd, stat) |
+| `container_git` | Execute git commands (log, status, diff, add, commit, etc.) within allowed directories. Access tier controls available sub-commands. Push is never available locally — push goes through the Worker with HITL approval. |
 
 **Use for:** inspecting directory structures, reading files in `/root/.sessions/` or `/root/skills/`, searching across files, checking disk usage — anything that needs shell-level access beyond the workspace.
 
@@ -75,6 +76,35 @@ Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the 
 - **Find files by name/pattern** → `Glob` (native, workspace only)
 - **Check Gmail, Calendar, Jira** → Worker MCP tools (credential-injected)
 - **Send messages, create events** → Worker MCP tools (HITL-gated)
+- **Check what changed in workspace** → `container_git diff` (local MCP)
+- **Create undo point** → `container_git add -A` + `container_git commit` (local MCP)
+- **Push to GitHub** → `git_push` (Worker MCP, HITL-gated)
+
+### Git Workflow
+
+If your session has git access (`GIT_ACCESS_TIER` is `read` or `write`), you have the `container_git` local tool available.
+
+**Available operations by tier:**
+
+| Tier | Sub-commands |
+|------|-------------|
+| `read` | log, status, diff, show, blame, branch, remote, rev-parse, shortlog, ls-files, ls-tree, describe |
+| `write` | read tier + init, add, commit, stash, tag, checkout (files only via `--`), restore |
+
+**Always blocked:** push, pull, fetch, clone, reset, clean, rebase, merge, cherry-pick, config, credential. Network git never runs in the container.
+
+**Push workflow:**
+1. Make your changes to workspace files
+2. `container_git add -A` + `container_git commit -m "description"`
+3. Call `git_push` Worker MCP tool with repo, branch, sessionId, and commitMessage
+4. Worker validates the diff, requests HITL confirmation via Telegram
+5. Worker pushes via GitHub API using its deploy key (never in container)
+
+**Quick git commands:**
+- Check what changed → `container_git diff`
+- Create undo point → `container_git add -A` then `container_git commit -m "checkpoint"`
+- See commit history → `container_git log --oneline`
+- See file attribution → `container_git blame <file>`
 
 ## Registered MCP Tools (Worker)
 
@@ -123,7 +153,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 |------|-------------|
 | `send_telegram_message` | Send message to Chief via Telegram |
 
-### Write Tools (require confirmation) — 4 tools
+### Write Tools (require confirmation) — 5 tools
 
 | Tool | Description |
 |------|-------------|
@@ -131,10 +161,11 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 | `create_calendar_event` | Create a Google Calendar event (supports `calendarId` for shared calendars) |
 | `create_jira_issue` | Create a new Jira issue |
 | `delegate_code_task` | Delegate a coding task to a code container |
+| `git_push` | Push local commits to a GitHub repo via the Worker's GitHub API integration. Requires HITL confirmation. |
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 26 MCP tools** (14 read + 7 browser + 1 notification + 4 write = 26 registered).
+**Total: 27 MCP tools** (14 read + 7 browser + 1 notification + 5 write = 27 registered).
 
 ## HITL Confirmation Flow
 

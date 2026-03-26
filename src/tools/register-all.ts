@@ -13,6 +13,7 @@ import {
 } from "./browser";
 import { checkConfirmationTool } from "./check-confirmation";
 import { delegateCodeTaskTool } from "./delegate-code-task";
+import { gitPushTool } from "./git";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import {
@@ -81,6 +82,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Code Container (1 tool)
 	asToolDef(delegateCodeTaskTool, "code-container"),
+
+	// Git (1 tool)
+	asToolDef(gitPushTool, "git"),
 
 	// Browser (7 tools — CF Browser Rendering)
 	asToolDef(browserNavigateTool, "browser"),

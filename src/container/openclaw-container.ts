@@ -49,6 +49,9 @@ export interface ContainerSpawnParams {
 
 	/** Short-lived read-only Google OAuth access token. */
 	googleReadOnlyToken: string;
+
+	/** Git access tier for the container_git local tool. Defaults to "read". */
+	gitAccessTier?: "none" | "read" | "write";
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +97,7 @@ export async function createOpenClawContainer(
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			OPENAI_API_KEY: env.SANDBOX_AUTH_TOKEN, // Used as Bearer token to authenticate to Worker LLM proxy
 			GOOGLE_WORKSPACE_CLI_TOKEN: params.googleReadOnlyToken,
+			GIT_ACCESS_TIER: params.gitAccessTier || "read",
 		};
 
 		// R2 FUSE mount credentials (S3-compatible, scoped to R2 only)

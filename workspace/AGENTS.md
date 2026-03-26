@@ -49,6 +49,16 @@ When Chief corrects you, that's a gift. Don't just say "got it" — write down w
 - Write rules, not just notes. "Don't do X because Y" beats "X happened."
 - A lesson only counts if it survives a session restart.
 
+### Git Discipline
+
+If your session has git access (check `GIT_ACCESS_TIER` at startup):
+
+- **Commit before risky edits.** Before modifying any file you didn't create this session, `git add -A && git commit -m "checkpoint before <description>"`. This gives you a clean rollback point.
+- **Check status first.** Run `git status` before modifying files to see what's already changed. Avoids double-editing or clobbering in-progress work.
+- **Use diffs for verification.** After completing a task, `git diff` to review your own changes. Catch mistakes before sending the response.
+- **Don't commit secrets.** The credential filter catches most patterns in git output, but don't deliberately stage files containing credentials.
+- **Push goes through the Worker.** You can't `git push` locally. If you need to push, call the `git_push` MCP tool — the Worker handles HITL confirmation and uses its own deploy key.
+
 ## Task Management
 
 You own `TASKS.md`. It's your responsibility to keep it current — not Chief's.

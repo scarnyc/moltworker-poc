@@ -39,6 +39,7 @@ export type SpawnFn = typeof spawnCodeContainer;
 export interface CodeDelegationRequest {
 	task: string;
 	repo: string;
+	branch?: string;
 }
 
 export interface DiffSummary {
@@ -220,8 +221,22 @@ export async function handleCodeDelegation(
 			};
 		}
 
+		// Read patch text for executeGitPush (single read — no TOCTOU window)
+		const patchObj = await r2Workspace.get(`${sessionId}/.task/patch.diff`);
+		if (!patchObj) {
+			throw new Error(`Patch file not found for session ${sessionId}`);
+		}
+		const patchText = await patchObj.text();
+
 		// Execute git push from Worker with CODE_DEPLOY_KEY (never in container)
-		await executeGitPush(env, sessionId, request.repo, r2Workspace);
+		await executeGitPush(
+			env,
+			sessionId,
+			request.repo,
+			request.branch ?? "main",
+			patchText,
+			r2Workspace,
+		);
 
 		await audit.log({
 			request_id: requestId,
@@ -275,24 +290,28 @@ function buildPushMessage(repo: string, diff: DiffSummary): string {
 	].join("\n");
 }
 
-async function executeGitPush(
+export async function executeGitPush(
 	env: Env,
 	sessionId: string,
 	repo: string,
+	branch: string,
+	patchText: string,
 	r2Workspace: R2Bucket,
 ): Promise<void> {
 	// Worker-side git push using CODE_DEPLOY_KEY.
 	// CODE_DEPLOY_KEY never enters the container (Invariant #8).
-	const patchObj = await r2Workspace.get(`${sessionId}/.task/patch.diff`);
-	if (!patchObj) {
-		throw new Error(`Patch file not found for session ${sessionId}`);
-	}
+	// patchText is pre-validated by the caller (credential scan, size cap) — no duplicate R2 read.
 
 	// TODO: Implement full GitHub Git Data API flow (create blob, tree, commit, update ref)
+	// When implemented, add validateEgressUrl() call for Invariant #8 before any GitHub API fetch.
 	// For now, throw to prevent silent no-op.
 	// References: https://docs.github.com/en/rest/git
 	void env;
+	void sessionId;
 	void repo;
+	void branch;
+	void patchText;
+	void r2Workspace;
 	throw new Error(
 		"Git push via GitHub API not yet implemented — requires Git Data API integration",
 	);
