@@ -53,7 +53,7 @@ export interface HotCacheDeps {
 }
 
 const defaultDeps: HotCacheDeps = {
-	fetchLlm: fetch,
+	fetchLlm: (url, init) => fetch(url, init),
 };
 
 // ---------------------------------------------------------------------------
