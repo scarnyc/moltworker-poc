@@ -163,10 +163,11 @@ export async function handleDelegationCallback(
 		// No parseMode — agent responses may contain Markdown-conflicting chars
 		// Telegram sendMessage limit: 4096 chars. Truncate with continuation note if over.
 		const TELEGRAM_MAX_CHARS = 4096;
-		const telegramText =
-			safeResponse.length > TELEGRAM_MAX_CHARS
-				? `${safeResponse.slice(0, TELEGRAM_MAX_CHARS - 40)}\n\n[Response truncated — ${safeResponse.length} chars total]`
-				: safeResponse;
+		let telegramText = safeResponse;
+		if (safeResponse.length > TELEGRAM_MAX_CHARS) {
+			const suffix = `\n\n[Truncated — ${safeResponse.length} chars]`;
+			telegramText = safeResponse.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
+		}
 		await deps.sendMessage({ text: telegramText }, c.env);
 
 		// Store assistant turn in SessionDO (best-effort, non-fatal)
