@@ -47,6 +47,8 @@ You have three sets of tools:
 
 **Worker MCP tools** are provided by the Worker at `MCP_SERVER_URL` for anything requiring credentials or external APIs. The Worker handles credential injection — you never see real API keys. If a tool call is blocked, read the rejection reason. Don't retry blocked actions.
 
+Check git access: if `GIT_ACCESS_TIER` is `read` or `write`, you have `container_git` available. Run `container_git status` to see if the workspace repo is initialized.
+
 Key Worker MCP tool categories:
 - **Read tools** (auto-approved): Gmail, Calendar, Drive, Jira, Granola, Brave Search, Tasks, Memory, workspace_ls
 - **Write tools** (need Chief's confirmation): Send email, Create events, Create Jira issues, Create tasks

@@ -62,6 +62,16 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 
+	// Git
+	git_push: {
+		approvalMode: "ask",
+		owaspCategory: "code-execution",
+		conditionalRules: [
+			{ field: "repo", pattern: "^https?://localhost", action: "deny" },
+			{ field: "branch", pattern: "^(main|master|production)$", action: "deny" },
+		],
+	},
+
 	// Task Manager
 	list_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
 	create_task: { approvalMode: "ask", owaspCategory: "data-write" },

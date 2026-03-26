@@ -14,6 +14,7 @@ import {
 import { checkConfirmationTool } from "./check-confirmation";
 import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
+import { gitPushTool } from "./git";
 import { deleteTaskTool } from "./delete-task";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
@@ -85,6 +86,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Code Container (1 tool)
 	asToolDef(delegateCodeTaskTool, "code-container"),
+
+	// Git (1 tool)
+	asToolDef(gitPushTool, "git"),
 
 	// Task Manager (4 tools)
 	asToolDef(listTasksTool, "tasks"),

@@ -162,7 +162,8 @@
 				"env": {
 					"WORKER_URL": "${WORKER_URL}",
 					"SANDBOX_AUTH_TOKEN": "${SANDBOX_AUTH_TOKEN}",
-					"SESSION_ID": "${SESSION_ID}"
+					"SESSION_ID": "${SESSION_ID}",
+					"GIT_ACCESS_TIER": "${GIT_ACCESS_TIER}"
 				}
 			}
 		}

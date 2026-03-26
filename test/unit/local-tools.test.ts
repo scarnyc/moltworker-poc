@@ -121,6 +121,215 @@ function filterCredentials(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// Git access configuration — KEEP IN SYNC with container/local-tools.js
+// ---------------------------------------------------------------------------
+
+// Sub-command → minimum required tier. Commands not listed here are rejected.
+const GIT_SUBCOMMAND_TIER: Record<string, string> = {
+	// Read tier
+	log: "read",
+	status: "read",
+	diff: "read",
+	show: "read",
+	blame: "read",
+	branch: "read",
+	remote: "read",
+	"rev-parse": "read",
+	shortlog: "read",
+	"ls-files": "read",
+	"ls-tree": "read",
+	describe: "read",
+	// Write tier
+	init: "write",
+	add: "write",
+	commit: "write",
+	stash: "write",
+	tag: "write",
+	checkout: "write",
+	restore: "write",
+};
+
+// Network + destructive + config sub-commands — ALWAYS blocked regardless of tier.
+const GIT_BLOCKED_COMMANDS = new Set([
+	"push",
+	"pull",
+	"fetch",
+	"clone",
+	"reset",
+	"clean",
+	"rebase",
+	"merge",
+	"cherry-pick",
+	"config",
+	"credential",
+]);
+
+// Dangerous flags that enable arbitrary execution or config injection
+const GIT_BLOCKED_FLAGS = new Set(["--exec", "--upload-pack", "--receive-pack", "-c"]);
+
+// Narrower than container_shell — git only operates on workspace + /tmp
+const GIT_ALLOWED_ROOTS = ["/root/.openclaw/workspace/", "/tmp/"];
+
+// Sub-sub-commands of "remote" that modify state (blocked in read tier)
+const GIT_REMOTE_MODIFIERS = new Set(["add", "remove", "rename", "set-url", "set-head", "prune"]);
+
+// Flags on "branch" that mutate (blocked in read tier)
+const GIT_BRANCH_MUTATION_FLAGS = new Set(["-d", "-D", "-m", "-M", "-c", "-C"]);
+
+// Tier ordering for comparison
+const TIER_LEVEL: Record<string, number> = { none: 0, read: 1, write: 2 };
+
+/**
+ * Validate git sub-command and args. Returns null if valid, or an error message.
+ * KEEP IN SYNC with container/local-tools.js validateGitInput()
+ *
+ * Takes `tier` as a parameter instead of reading from process.env (Workers env has no process).
+ * Uses resolveAbsolutePath() instead of path.resolve().
+ */
+function validateGitInput(
+	tier: string,
+	subcommand: string,
+	args: string[],
+	workdir: string | null,
+): string | null {
+	// (a) Tier check — "none" means git is disabled entirely
+	if (tier === "none") {
+		return "Git access is disabled for this container session";
+	}
+
+	// (b) Always-blocked sub-commands (network, destructive, config)
+	if (GIT_BLOCKED_COMMANDS.has(subcommand)) {
+		return `Git sub-command '${subcommand}' is blocked`;
+	}
+
+	// (c) Sub-command must be in the tier map
+	const requiredTier = GIT_SUBCOMMAND_TIER[subcommand];
+	if (!requiredTier) {
+		return `Git sub-command '${subcommand}' is not in the allowed list`;
+	}
+
+	// (d) Current tier must be >= required tier
+	if ((TIER_LEVEL[tier] || 0) < (TIER_LEVEL[requiredTier] || 0)) {
+		return `Git sub-command '${subcommand}' requires '${requiredTier}' tier (current: '${tier}')`;
+	}
+
+	// (e) Args count
+	if (args.length > MAX_ARGS) {
+		return `Too many arguments: ${args.length} exceeds maximum of ${MAX_ARGS}`;
+	}
+
+	// (f) Per-arg validation
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+
+		// Blocked flags (--exec, -c, --upload-pack, --receive-pack)
+		if (GIT_BLOCKED_FLAGS.has(arg)) {
+			return `Argument '${arg}' is a blocked git flag`;
+		}
+
+		// Shell metacharacters
+		if (SHELL_META_RE.test(arg) || SUBSHELL_RE.test(arg)) {
+			return `Argument ${i} contains forbidden shell metacharacters`;
+		}
+
+		// Path traversal
+		if (arg === ".." || arg.split("/").some((seg) => seg === "..")) {
+			return `Argument ${i} contains path traversal (..)`;
+		}
+
+		// Null bytes
+		if (arg.includes("\0")) {
+			return `Argument ${i} contains null byte`;
+		}
+
+		// Absolute path validation (git-specific allowed roots)
+		if (arg.startsWith("/")) {
+			const resolved = resolveAbsolutePath(arg);
+			const resolvedWithSlash = resolved.endsWith("/") ? resolved : `${resolved}/`;
+			const isAllowed = GIT_ALLOWED_ROOTS.some((root) => resolvedWithSlash.startsWith(root));
+			if (!isAllowed) {
+				return `Path '${arg}' is outside allowed git directories`;
+			}
+		}
+	}
+
+	// (g) Workdir validation
+	if (workdir) {
+		const resolvedWorkdir = resolveAbsolutePath(workdir);
+		const workdirWithSlash = resolvedWorkdir.endsWith("/") ? resolvedWorkdir : `${resolvedWorkdir}/`;
+		const isAllowed = GIT_ALLOWED_ROOTS.some((root) => workdirWithSlash.startsWith(root));
+		if (!isAllowed) {
+			return `Working directory '${workdir}' is outside allowed git directories`;
+		}
+	}
+
+	// (h) Special sub-command restrictions
+
+	// checkout requires "--" separator to force file interpretation (prevents branch switching)
+	if (subcommand === "checkout" && !args.includes("--")) {
+		return "git checkout requires '--' separator to indicate file paths (branch switching is blocked)";
+	}
+
+	// branch in read tier: block mutation flags
+	if (subcommand === "branch" && tier === "read") {
+		for (const arg of args) {
+			if (GIT_BRANCH_MUTATION_FLAGS.has(arg)) {
+				return `git branch flag '${arg}' is blocked in read tier`;
+			}
+		}
+	}
+
+	// remote in read tier: block modifying sub-sub-commands
+	if (subcommand === "remote" && tier === "read" && args.length > 0) {
+		if (GIT_REMOTE_MODIFIERS.has(args[0])) {
+			return `git remote '${args[0]}' is blocked in read tier`;
+		}
+	}
+
+	return null;
+}
+
+/**
+ * Returns the tools list based on git access tier — mirrors handleToolsList() in local-tools.js.
+ */
+function handleGitToolsList(tier: string) {
+	const tools = [CONTAINER_SHELL_TOOL];
+	if (tier !== "none") {
+		tools.push(CONTAINER_GIT_TOOL);
+	}
+	return tools;
+}
+
+const CONTAINER_GIT_TOOL = {
+	name: "container_git",
+	description:
+		"Execute git commands within allowed directories. Access tier controls which " +
+		"sub-commands are available (read: log/status/diff/blame; write: add/commit/stash). " +
+		"Push is never available locally — push goes through the Worker with HITL approval.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			subcommand: {
+				type: "string",
+				description: "Git sub-command (e.g., 'log', 'status', 'diff', 'add', 'commit')",
+			},
+			args: {
+				type: "array",
+				items: { type: "string" },
+				description: "Arguments to the git sub-command. Paths must be under allowed directories.",
+				maxItems: 20,
+			},
+			workdir: {
+				type: "string",
+				description:
+					"Working directory for the git command. Must be under an allowed root. Defaults to /root/.openclaw/workspace/",
+			},
+		},
+		required: ["subcommand"],
+	},
+};
+
+// ---------------------------------------------------------------------------
 // MCP protocol helpers — pure functions from local-tools.js
 // ---------------------------------------------------------------------------
 
@@ -772,5 +981,274 @@ describe("Local MCP Tools — tools/call protocol", () => {
 			params: { name: "container_shell", arguments: { command: "pwd" } },
 		});
 		expect(result.result.isError).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// container_git tests
+// ---------------------------------------------------------------------------
+
+describe("Local MCP Tools — container_git tier gating", () => {
+	it("blocks all git when tier is 'none'", () => {
+		const err = validateGitInput("none", "status", [], null);
+		expect(err).toBe("Git access is disabled for this container session");
+	});
+
+	it("allows read commands when tier is 'read'", () => {
+		expect(validateGitInput("read", "log", [], null)).toBeNull();
+		expect(validateGitInput("read", "status", [], null)).toBeNull();
+		expect(validateGitInput("read", "diff", [], null)).toBeNull();
+		expect(validateGitInput("read", "show", [], null)).toBeNull();
+		expect(validateGitInput("read", "blame", [], null)).toBeNull();
+		expect(validateGitInput("read", "branch", [], null)).toBeNull();
+		expect(validateGitInput("read", "remote", [], null)).toBeNull();
+		expect(validateGitInput("read", "rev-parse", [], null)).toBeNull();
+		expect(validateGitInput("read", "shortlog", [], null)).toBeNull();
+		expect(validateGitInput("read", "ls-files", [], null)).toBeNull();
+		expect(validateGitInput("read", "ls-tree", [], null)).toBeNull();
+		expect(validateGitInput("read", "describe", [], null)).toBeNull();
+	});
+
+	it("blocks write commands when tier is 'read'", () => {
+		const err = validateGitInput("read", "commit", ["-m", "test"], null);
+		expect(err).toBe("Git sub-command 'commit' requires 'write' tier (current: 'read')");
+	});
+
+	it("allows read and write commands when tier is 'write'", () => {
+		// Read commands still work
+		expect(validateGitInput("write", "log", [], null)).toBeNull();
+		expect(validateGitInput("write", "status", [], null)).toBeNull();
+		// Write commands now allowed
+		expect(validateGitInput("write", "init", [], null)).toBeNull();
+		expect(validateGitInput("write", "add", ["."], null)).toBeNull();
+		expect(validateGitInput("write", "commit", ["-m", "test"], null)).toBeNull();
+		expect(validateGitInput("write", "stash", [], null)).toBeNull();
+		expect(validateGitInput("write", "tag", ["v1.0"], null)).toBeNull();
+		expect(validateGitInput("write", "restore", ["--", "file.txt"], null)).toBeNull();
+	});
+});
+
+describe("Local MCP Tools — container_git blocked commands", () => {
+	it("blocks 'push' regardless of tier", () => {
+		expect(validateGitInput("write", "push", [], null)).toBe("Git sub-command 'push' is blocked");
+	});
+
+	it("blocks 'pull' regardless of tier", () => {
+		expect(validateGitInput("write", "pull", [], null)).toBe("Git sub-command 'pull' is blocked");
+	});
+
+	it("blocks 'fetch' regardless of tier", () => {
+		expect(validateGitInput("write", "fetch", [], null)).toBe("Git sub-command 'fetch' is blocked");
+	});
+
+	it("blocks 'clone' regardless of tier", () => {
+		expect(validateGitInput("write", "clone", [], null)).toBe("Git sub-command 'clone' is blocked");
+	});
+
+	it("blocks 'config' regardless of tier", () => {
+		expect(validateGitInput("write", "config", [], null)).toBe(
+			"Git sub-command 'config' is blocked",
+		);
+	});
+
+	it("blocks 'credential' regardless of tier", () => {
+		expect(validateGitInput("write", "credential", [], null)).toBe(
+			"Git sub-command 'credential' is blocked",
+		);
+	});
+
+	it("blocks 'reset' regardless of tier", () => {
+		expect(validateGitInput("write", "reset", [], null)).toBe(
+			"Git sub-command 'reset' is blocked",
+		);
+	});
+
+	it("blocks 'clean' regardless of tier", () => {
+		expect(validateGitInput("write", "clean", [], null)).toBe(
+			"Git sub-command 'clean' is blocked",
+		);
+	});
+
+	it("blocks 'rebase' regardless of tier", () => {
+		expect(validateGitInput("write", "rebase", [], null)).toBe(
+			"Git sub-command 'rebase' is blocked",
+		);
+	});
+
+	it("blocks 'merge' regardless of tier", () => {
+		expect(validateGitInput("write", "merge", [], null)).toBe(
+			"Git sub-command 'merge' is blocked",
+		);
+	});
+
+	it("blocks 'cherry-pick' regardless of tier", () => {
+		expect(validateGitInput("write", "cherry-pick", [], null)).toBe(
+			"Git sub-command 'cherry-pick' is blocked",
+		);
+	});
+
+	it("rejects unknown sub-commands", () => {
+		const err = validateGitInput("write", "bisect", [], null);
+		expect(err).toBe("Git sub-command 'bisect' is not in the allowed list");
+	});
+});
+
+describe("Local MCP Tools — container_git blocked flags", () => {
+	it("blocks --exec flag", () => {
+		const err = validateGitInput("read", "log", ["--exec", "whoami"], null);
+		expect(err).toBe("Argument '--exec' is a blocked git flag");
+	});
+
+	it("blocks -c flag", () => {
+		const err = validateGitInput("read", "log", ["-c", "core.pager=cat"], null);
+		expect(err).toBe("Argument '-c' is a blocked git flag");
+	});
+
+	it("blocks --upload-pack flag", () => {
+		const err = validateGitInput("read", "log", ["--upload-pack", "evil"], null);
+		expect(err).toBe("Argument '--upload-pack' is a blocked git flag");
+	});
+
+	it("blocks --receive-pack flag", () => {
+		const err = validateGitInput("read", "log", ["--receive-pack", "evil"], null);
+		expect(err).toBe("Argument '--receive-pack' is a blocked git flag");
+	});
+});
+
+describe("Local MCP Tools — container_git argument validation", () => {
+	it("blocks shell metacharacters in args", () => {
+		const err = validateGitInput("read", "log", ["; rm -rf /"], null);
+		expect(err).toContain("forbidden shell metacharacters");
+	});
+
+	it("blocks path traversal in args", () => {
+		const err = validateGitInput("read", "log", ["../../../etc/passwd"], null);
+		expect(err).toContain("path traversal");
+	});
+
+	it("blocks null bytes in args", () => {
+		const err = validateGitInput("read", "log", ["file\0.txt"], null);
+		expect(err).toContain("null byte");
+	});
+
+	it("blocks paths outside allowed git roots", () => {
+		const err = validateGitInput("read", "diff", ["/etc/passwd"], null);
+		expect(err).toBe("Path '/etc/passwd' is outside allowed git directories");
+	});
+
+	it("allows paths under /root/.openclaw/workspace/", () => {
+		expect(
+			validateGitInput("read", "diff", ["/root/.openclaw/workspace/file.ts"], null),
+		).toBeNull();
+	});
+
+	it("allows paths under /tmp/", () => {
+		expect(validateGitInput("read", "diff", ["/tmp/patch.diff"], null)).toBeNull();
+	});
+
+	it("blocks paths under /root/.sessions/ (not in git roots)", () => {
+		const err = validateGitInput("read", "diff", ["/root/.sessions/current/file.txt"], null);
+		expect(err).toBe("Path '/root/.sessions/current/file.txt' is outside allowed git directories");
+	});
+
+	it("rejects too many arguments", () => {
+		const args = Array.from({ length: 21 }, (_, i) => `file${i}.txt`);
+		const err = validateGitInput("read", "log", args, null);
+		expect(err).toContain("Too many arguments");
+		expect(err).toContain("21");
+	});
+});
+
+describe("Local MCP Tools — container_git checkout restrictions", () => {
+	it("requires -- separator for checkout in write tier", () => {
+		const err = validateGitInput("write", "checkout", ["main"], null);
+		expect(err).toBe(
+			"git checkout requires '--' separator to indicate file paths (branch switching is blocked)",
+		);
+	});
+
+	it("allows checkout with -- separator", () => {
+		expect(validateGitInput("write", "checkout", ["--", "file.txt"], null)).toBeNull();
+	});
+});
+
+describe("Local MCP Tools — container_git branch restrictions", () => {
+	it("blocks -d flag in read tier", () => {
+		const err = validateGitInput("read", "branch", ["-d", "feature"], null);
+		expect(err).toBe("git branch flag '-d' is blocked in read tier");
+	});
+
+	it("blocks -D flag in read tier", () => {
+		const err = validateGitInput("read", "branch", ["-D", "feature"], null);
+		expect(err).toBe("git branch flag '-D' is blocked in read tier");
+	});
+
+	it("blocks -m flag in read tier", () => {
+		const err = validateGitInput("read", "branch", ["-m", "old", "new"], null);
+		expect(err).toBe("git branch flag '-m' is blocked in read tier");
+	});
+
+	it("allows branch listing in read tier (no mutation flags)", () => {
+		expect(validateGitInput("read", "branch", [], null)).toBeNull();
+		expect(validateGitInput("read", "branch", ["-a"], null)).toBeNull();
+		expect(validateGitInput("read", "branch", ["-v"], null)).toBeNull();
+	});
+});
+
+describe("Local MCP Tools — container_git remote restrictions", () => {
+	it("blocks 'remote add' in read tier", () => {
+		const err = validateGitInput("read", "remote", ["add", "origin", "url"], null);
+		expect(err).toBe("git remote 'add' is blocked in read tier");
+	});
+
+	it("blocks 'remote set-url' in read tier", () => {
+		const err = validateGitInput("read", "remote", ["set-url", "origin", "url"], null);
+		expect(err).toBe("git remote 'set-url' is blocked in read tier");
+	});
+
+	it("allows 'remote -v' in read tier", () => {
+		expect(validateGitInput("read", "remote", ["-v"], null)).toBeNull();
+	});
+});
+
+describe("Local MCP Tools — container_git workdir validation", () => {
+	it("allows workdir under /root/.openclaw/workspace/", () => {
+		expect(
+			validateGitInput("read", "status", [], "/root/.openclaw/workspace/"),
+		).toBeNull();
+	});
+
+	it("allows workdir under /tmp/", () => {
+		expect(validateGitInput("read", "status", [], "/tmp/")).toBeNull();
+	});
+
+	it("blocks workdir under /root/.sessions/", () => {
+		const err = validateGitInput("read", "status", [], "/root/.sessions/current");
+		expect(err).toContain("outside allowed git directories");
+	});
+
+	it("blocks workdir under /etc/", () => {
+		const err = validateGitInput("read", "status", [], "/etc");
+		expect(err).toContain("outside allowed git directories");
+	});
+});
+
+describe("Local MCP Tools — container_git protocol", () => {
+	it("tools/list includes container_git when tier is 'read'", () => {
+		const tools = handleGitToolsList("read");
+		expect(tools).toHaveLength(2);
+		expect(tools[1].name).toBe("container_git");
+	});
+
+	it("tools/list includes container_git when tier is 'write'", () => {
+		const tools = handleGitToolsList("write");
+		expect(tools).toHaveLength(2);
+		expect(tools[1].name).toBe("container_git");
+	});
+
+	it("tools/list excludes container_git when tier is 'none'", () => {
+		const tools = handleGitToolsList("none");
+		expect(tools).toHaveLength(1);
+		expect(tools[0].name).toBe("container_shell");
 	});
 });
