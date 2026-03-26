@@ -229,8 +229,8 @@ describe("loadSkillContext", () => {
 
 		const ctx = await loadSkillContext("open-skill", kv, r2);
 
-		// All registered tools should be available
-		expect(ctx.availableTools).toHaveLength(10);
+		// All registered tools should be available (9 set in beforeEach)
+		expect(ctx.availableTools).toHaveLength(9);
 	});
 
 	it("throws when skill not found", async () => {
