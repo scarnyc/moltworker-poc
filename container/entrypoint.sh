@@ -124,7 +124,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Git workspace init — version-control the workspace so OpenClaw can diff/revert
+# Git workspace init — version-control the workspace so OpenClaw can diff/revert.
+# IMPORTANT: workspace is a FUSE mount backed by R2 — git add/status must stat
+# every file via HTTP. Use timeout to prevent blocking the entrypoint if the
+# workspace has many files (e.g., hundreds of Obsidian notes).
 # ---------------------------------------------------------------------------
 if [ "${GIT_ACCESS_TIER:-none}" != "none" ] && command -v git &>/dev/null; then
     WORKSPACE="/root/.openclaw/workspace"
@@ -133,8 +136,10 @@ if [ "${GIT_ACCESS_TIER:-none}" != "none" ] && command -v git &>/dev/null; then
         git -C "$WORKSPACE" init -b main 2>/dev/null || echo "  WARN: git init failed"
         git -C "$WORKSPACE" config user.name "OpenClaw" 2>/dev/null || echo "  WARN: git config user.name failed"
         git -C "$WORKSPACE" config user.email "openclaw@container.local" 2>/dev/null || echo "  WARN: git config user.email failed"
-        git -C "$WORKSPACE" add -A 2>/dev/null || echo "  WARN: git add failed"
-        git -C "$WORKSPACE" commit -m "Initial workspace snapshot" --allow-empty 2>/dev/null || echo "  WARN: git commit failed"
+        # Timeout git add — FUSE-backed workspace may have hundreds of files, each
+        # requiring an R2 HTTP round-trip. 15s ceiling prevents blocking the entrypoint.
+        timeout 15 git -C "$WORKSPACE" add -A 2>/dev/null || echo "  WARN: git add failed or timed out"
+        timeout 10 git -C "$WORKSPACE" commit -m "Initial workspace snapshot" --allow-empty 2>/dev/null || echo "  WARN: git commit failed or timed out"
         echo "  OK workspace git repo initialized"
     elif [ -d "$WORKSPACE/.git" ]; then
         echo "  OK git repo already exists"
