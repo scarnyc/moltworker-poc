@@ -103,7 +103,7 @@ pnpm deploy
 
 ## MCP Tools
 
-10 tools exposed via the Worker's MCP server at `POST /api/mcp`. Tools marked HITL require Telegram confirmation before execution.
+26 tools exposed via the Worker's MCP server at `POST /api/mcp` (10 shown below; see `workspace/TOOLS.md` for the full list including browser, memory, and workspace tools). Tools marked HITL require Telegram confirmation before execution.
 
 | Tool | Service | HITL | Description |
 |------|---------|------|-------------|

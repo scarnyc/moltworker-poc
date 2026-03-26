@@ -80,7 +80,7 @@ Provided by the Worker's MCP server at `MCP_SERVER_URL`. Every call crosses the 
 
 The following tools are called via the Worker's MCP server — the trust boundary. The Worker handles credential injection, response filtering, rate limiting, and audit logging.
 
-### Read Tools (auto-approved) — 13 tools
+### Read Tools (auto-approved) — 14 tools
 
 | Tool | Description |
 |------|-------------|
@@ -134,7 +134,7 @@ Navigate web pages, fill forms, click buttons, take screenshots. Powered by Clou
 
 Unknown tools are denied by default (fail-closed).
 
-**Total: 25 MCP tools** (13 read + 7 browser + 1 notification + 4 write = 25 registered).
+**Total: 26 MCP tools** (14 read + 7 browser + 1 notification + 4 write = 26 registered).
 
 ## HITL Confirmation Flow
 
