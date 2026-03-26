@@ -17,6 +17,7 @@
 					{
 						"id": "claude-opus-4-6",
 						"name": "Claude Opus 4.6",
+						"api": "openai-completions",
 						"reasoning": true,
 						"contextWindow": 200000,
 						"maxTokens": 16384
@@ -24,6 +25,7 @@
 					{
 						"id": "gemini-3.1-flash-lite",
 						"name": "Gemini 3.1 Flash Lite",
+						"api": "openai-completions",
 						"reasoning": true,
 						"contextWindow": 200000,
 						"maxTokens": 8192
