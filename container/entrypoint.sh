@@ -179,13 +179,27 @@ if [ -n "$MISSING" ]; then
     sleep infinity
 fi
 
-# Check if prompt file exists
+# Check if prompt file exists — FUSE mount may have stale directory cache,
+# so retry for up to 30s. The Worker writes prompt.md via R2 API before
+# spawning the container, but FUSE readdir caching can delay visibility.
 echo "Checking for prompt file..."
-if [ -d "$SESSION_DIR" ]; then
-    echo "  Session dir exists. Contents: $(ls -la "$SESSION_DIR" 2>/dev/null)"
-else
-    echo "  Session dir does not exist: ${SESSION_DIR}"
-    echo "  Checking parent: $(ls -la "$(dirname "$SESSION_DIR")" 2>/dev/null || echo 'parent not found')"
+PROMPT_WAIT=0
+PROMPT_MAX_WAIT=30
+while [ ! -f "$PROMPT_FILE" ] && [ "$PROMPT_WAIT" -lt "$PROMPT_MAX_WAIT" ]; do
+    if [ "$PROMPT_WAIT" -eq 0 ]; then
+        if [ -d "$SESSION_DIR" ]; then
+            echo "  Session dir exists. Contents: $(ls -la "$SESSION_DIR" 2>/dev/null)"
+        else
+            echo "  Session dir does not exist yet: ${SESSION_DIR}"
+        fi
+    fi
+    echo "  Waiting for prompt file... (${PROMPT_WAIT}s/${PROMPT_MAX_WAIT}s)"
+    sleep 2
+    PROMPT_WAIT=$((PROMPT_WAIT + 2))
+done
+
+if [ -f "$PROMPT_FILE" ]; then
+    echo "  Found prompt after ${PROMPT_WAIT}s"
 fi
 
 # Mode 1: Prompt file exists — run non-interactive briefing
