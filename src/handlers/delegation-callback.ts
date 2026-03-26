@@ -468,17 +468,19 @@ async function generateFallbackDiary(
  */
 async function buildTimeoutSummary(
 	env: Env,
-	sessionId: string,
+	_sessionId: string,
 	_metadata: z.infer<typeof MetadataSchema>,
 	_auditLogger: AuditLogger,
 ): Promise<string> {
 	try {
+		// Time-window correlation — sessionId is NOT stored in audit details for
+		// mcp_tool_call or llm_proxy_request entries. Same pattern as generateFallbackDiary.
 		const recentEntries = await env.DB.prepare(
 			`SELECT action, details, timestamp FROM audit_log
-			 WHERE details LIKE ? AND action IN ('mcp_tool_call', 'llm_proxy_request', 'llm_proxy_stream_success')
+			 WHERE timestamp > datetime('now', '-15 minutes')
+			 AND action IN ('mcp_tool_call', 'llm_proxy_request', 'llm_proxy_stream_success')
 			 ORDER BY id DESC LIMIT 20`,
 		)
-			.bind(`%${sessionId}%`)
 			.all<{ action: string; details: string; timestamp: string }>();
 
 		const rows = recentEntries.results ?? [];
