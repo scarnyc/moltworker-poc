@@ -101,13 +101,7 @@ Synthesize all collected data. Perform cross-source analysis:
 - Detect patterns across sources (e.g., same topic in email + meeting + JIRA)
 - Highlight items that need Chief's attention today
 
-Create or update tasks as needed:
-```json
-{"tool": "create_task", "args": {"title": "Follow up on X", "priority": "high", "due_date": "TODAY_ISO"}}
-```
-```json
-{"tool": "update_task", "args": {"id": "TASK_ID", "status": "blocked", "notes": "Waiting on Y"}}
-```
+Update TASKS.md via native Write tool for any new action items or status changes.
 
 ### Step 9: Output
 

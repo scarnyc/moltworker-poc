@@ -182,7 +182,6 @@ describe("loadSkillContext", () => {
 		TOOL_REGISTRY.set("list_granola_meetings", makeTool("list_granola_meetings"));
 		TOOL_REGISTRY.set("get_granola_meeting", makeTool("get_granola_meeting"));
 		TOOL_REGISTRY.set("search_jira", makeTool("search_jira"));
-		TOOL_REGISTRY.set("list_tasks", makeTool("list_tasks"));
 		TOOL_REGISTRY.set("unrelated_tool", makeTool("unrelated_tool"));
 	});
 
@@ -200,7 +199,7 @@ describe("loadSkillContext", () => {
 
 		expect(ctx.metadata.name).toBe("daily-briefing");
 		expect(ctx.prompt).toBe("# Daily Briefing\nGood morning.");
-		// daily-briefing declares 9 tools — only those registered in mock should appear
+		// daily-briefing declares 8 tools — only those registered in mock should appear
 		expect(ctx.availableTools.map((t) => t.name).sort()).toEqual([
 			"brave_search",
 			"get_granola_meeting",
@@ -208,7 +207,6 @@ describe("loadSkillContext", () => {
 			"google_calendar_list",
 			"google_gmail_list",
 			"list_granola_meetings",
-			"list_tasks",
 			"search_jira",
 			"send_telegram_message",
 		]);

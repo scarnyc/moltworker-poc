@@ -12,9 +12,7 @@ import {
 	browserSnapshotTool,
 } from "./browser";
 import { checkConfirmationTool } from "./check-confirmation";
-import { createTaskTool } from "./create-task";
 import { delegateCodeTaskTool } from "./delegate-code-task";
-import { deleteTaskTool } from "./delete-task";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import {
@@ -23,11 +21,9 @@ import {
 	queryGranolaMeetingsTool,
 } from "./granola";
 import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
-import { listTasksTool } from "./list-tasks";
 import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
 import { sendTelegramMessageTool } from "./telegram";
-import { updateTaskTool } from "./update-task";
 import { workspaceLsTool } from "./workspace-ls";
 
 /**
@@ -85,12 +81,6 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Code Container (1 tool)
 	asToolDef(delegateCodeTaskTool, "code-container"),
-
-	// Task Manager (4 tools)
-	asToolDef(listTasksTool, "tasks"),
-	asToolDef(createTaskTool, "tasks"),
-	asToolDef(updateTaskTool, "tasks"),
-	asToolDef(deleteTaskTool, "tasks"),
 
 	// Browser (7 tools — CF Browser Rendering)
 	asToolDef(browserNavigateTool, "browser"),
