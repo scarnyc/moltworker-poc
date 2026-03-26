@@ -103,14 +103,14 @@ describe("Policy Freeze", () => {
 		// Top-level toolPolicy is frozen
 		expect(Object.isFrozen(policy?.toolPolicy)).toBe(true);
 
-		// Nested entry is frozen (e.g., delete_task)
-		const deleteEntry = policy?.toolPolicy.delete_task;
-		expect(deleteEntry).toBeDefined();
-		expect(Object.isFrozen(deleteEntry)).toBe(true);
+		// Nested entry is frozen (e.g., send_email)
+		const sendEntry = policy?.toolPolicy.send_email;
+		expect(sendEntry).toBeDefined();
+		expect(Object.isFrozen(sendEntry)).toBe(true);
 
 		// Attempting to mutate a nested entry throws
 		expect(() => {
-			(deleteEntry as Record<string, unknown>).approvalMode = "allow";
+			(sendEntry as Record<string, unknown>).approvalMode = "allow";
 		}).toThrow();
 
 		// Conditional rules array is frozen (e.g., delegate_code_task)

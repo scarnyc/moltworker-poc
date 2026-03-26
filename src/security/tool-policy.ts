@@ -62,12 +62,6 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 
-	// Task Manager
-	list_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
-	create_task: { approvalMode: "ask", owaspCategory: "data-write" },
-	update_task: { approvalMode: "ask", owaspCategory: "data-write" },
-	delete_task: { approvalMode: "deny", owaspCategory: "data-write-destructive" },
-
 	// Browser — all 'allow' with SSRF conditional rules on URL-accepting tools.
 	// browser_evaluate + browser_screenshot: auto-approved because results go through
 	// the full MCP pipeline (Invariant #13 injection scanner + credential filter +

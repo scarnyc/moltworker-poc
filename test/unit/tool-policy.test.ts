@@ -20,7 +20,6 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_calendar_events", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "google_drive_list", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "query_granola_meetings", {})).toBe("allow");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "list_tasks", {})).toBe("allow");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "mem_search", { query: "test" })).toBe(
 				"allow",
 			);
@@ -40,12 +39,6 @@ describe("Tool Policy Engine", () => {
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_jira_issue", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_email", {})).toBe("ask");
 			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_calendar_event", {})).toBe("ask");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "create_task", {})).toBe("ask");
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "update_task", {})).toBe("ask");
-		});
-
-		it("should return 'deny' for destructive tools", () => {
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delete_task", { id: "1" })).toBe("deny");
 		});
 
 		it("should return 'deny' for unknown tools (fail-closed)", () => {
@@ -192,7 +185,7 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 30 registered tools", () => {
+		it("should have entries for all 26 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -209,10 +202,6 @@ describe("Tool Policy Engine", () => {
 				"create_calendar_event",
 				"send_telegram_message",
 				"delegate_code_task",
-				"list_tasks",
-				"create_task",
-				"update_task",
-				"delete_task",
 				"browser_navigate",
 				"browser_snapshot",
 				"browser_click",
@@ -234,7 +223,6 @@ describe("Tool Policy Engine", () => {
 			const validCategories = [
 				"data-read",
 				"data-write",
-				"data-write-destructive",
 				"web-search",
 				"web-browse",
 				"notification",

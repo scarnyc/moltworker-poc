@@ -103,7 +103,7 @@ pnpm deploy
 
 ## MCP Tools
 
-14 tools exposed via the Worker's MCP server at `POST /api/mcp`. Tools marked HITL require Telegram confirmation before execution.
+26 tools exposed via the Worker's MCP server at `POST /api/mcp` (10 shown below; see `workspace/TOOLS.md` for the full list including browser, memory, and workspace tools). Tools marked HITL require Telegram confirmation before execution.
 
 | Tool | Service | HITL | Description |
 |------|---------|------|-------------|
@@ -117,10 +117,6 @@ pnpm deploy
 | `create_calendar_event` | Google | Yes | Create a Google Calendar event |
 | `send_telegram_message` | Telegram | No | Send a message to the user via Telegram |
 | `delegate_code_task` | Code Container | Yes | Delegate a coding task to Claude Code CLI (dual approval) |
-| `list_tasks` | Tasks (D1) | No | List tasks, optionally filtered by section |
-| `create_task` | Tasks (D1) | Yes | Create a new task |
-| `update_task` | Tasks (D1) | Yes | Update an existing task |
-| `delete_task` | Tasks (D1) | Yes | Delete a task by ID |
 
 ## Configuration
 

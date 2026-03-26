@@ -40,11 +40,7 @@ Repeat for each calendar returned. Skip utility calendars (Holidays, Birthdays, 
 
 ### Step 3: Tasks
 
-Get active tasks:
-```json
-{"tool": "list_tasks", "args": {}}
-```
-Highlight today's priorities and any blocked items.
+Read TASKS.md via native Read tool for active tasks and priorities. Highlight today's priorities and any blocked items.
 
 ### Step 4: News
 
