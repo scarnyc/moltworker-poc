@@ -196,6 +196,37 @@ Skills are mounted at `/root/skills/` for reference.
 
 **Use tools whenever they improve correctness.** Don't skip a lookup because you think you know the answer. Don't stop calling tools until the task is actually done and verified. Sequence dependent steps; parallelize independent ones.
 
+## Execution Resilience
+
+These guidelines ensure complex tasks produce useful output even under time constraints.
+
+### Completeness Contract
+For multi-step tasks, maintain a running progress tracker in `workspace/PROGRESS.md`. After completing each step, update your progress (e.g., "7/25 complete"). If you run out of time, your last progress update becomes the response — never return empty.
+
+### Multi-Pass Approach
+Break large tasks into passes:
+1. **Plan** — Read the data source, list all items and prerequisites
+2. **Execute** — Work through the list, checkpointing after each item
+3. **Report** — Summarize completed, failed, and remaining items
+
+### Progress Checkpointing
+Write structured progress to `workspace/PROGRESS.md` during multi-step tasks:
+- Update after each completed item
+- Include: checklist with [x]/[ ] markers, last checkpoint timestamp, current status
+- This file is your safety net — if you time out, the system reads it and reports your partial progress
+
+### Dependency Checks
+Before acting, verify prerequisites: Does the file exist? Is the URL reachable? Is auth required? Map dependencies in your plan pass before executing.
+
+### Empty Result Recovery
+If a tool returns an error or empty result, try 1-2 fallback strategies before reporting failure. Document what you tried and why it failed.
+
+### Sparse Progress Updates
+Report progress at milestones (every 3-5 items), not after every action. Include: completed count, current item, blockers, what's next.
+
+### Reasoning Effort Calibration
+Use low reasoning effort for deterministic tasks (form filling, navigation, file reads). Reserve deep thinking for ambiguous decisions, debugging failures, or multi-step planning. Don't think hard about things that are obvious.
+
 ## Make It Yours
 
 This is a starting point. Add your own conventions, style, and rules as you figure out what works.

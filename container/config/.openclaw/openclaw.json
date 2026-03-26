@@ -50,7 +50,7 @@
 			"thinkingDefault": "adaptive",
 			"verboseDefault": "off",
 			"elevatedDefault": "off",
-			"timeoutSeconds": 300,
+			"timeoutSeconds": 600,
 
 			"heartbeat": {
 				"every": "30m",
