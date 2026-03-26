@@ -273,6 +273,10 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 						details: JSON.stringify({
 							model,
 							provider: provider.name,
+							reasoningEffort:
+								(body.reasoning as Record<string, unknown> | undefined)?.effort ??
+								(body.thinking as Record<string, unknown> | undefined)?.type ??
+								"unset",
 						}),
 					});
 				} catch {
@@ -301,6 +305,10 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					details: JSON.stringify({
 						model,
 						provider: provider.name,
+						reasoningEffort:
+							(body.reasoning as Record<string, unknown> | undefined)?.effort ??
+							(body.thinking as Record<string, unknown> | undefined)?.type ??
+							"unset",
 					}),
 				});
 			} catch {

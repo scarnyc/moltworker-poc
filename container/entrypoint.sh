@@ -235,15 +235,28 @@ if [ -f "$PROMPT_FILE" ]; then
             RESPONSE_CONTENT=$(cat "$LOCAL_RESPONSE")
         fi
 
+        # Detect timeout marker or empty response.
+        # Use exact prefix match with length guard (< 50 chars) to avoid false positives
+        # on legitimate multi-line responses that happen to contain the phrase.
         IS_TIMEOUT_MARKER=false
-        if [ -z "$RESPONSE_CONTENT" ] || echo "$RESPONSE_CONTENT" | grep -q "^No reply from agent"; then
+        if [ -z "$RESPONSE_CONTENT" ]; then
+            IS_TIMEOUT_MARKER=true
+        elif [ "${#RESPONSE_CONTENT}" -lt 50 ] && echo "$RESPONSE_CONTENT" | head -1 | grep -q "^No reply from agent"; then
             IS_TIMEOUT_MARKER=true
         fi
 
         if [ "$IS_TIMEOUT_MARKER" = true ]; then
-            # Check for PROGRESS.md checkpoint
+            # Check for PROGRESS.md checkpoint — but skip if it still has the default template
             PROGRESS_FILE="/root/.openclaw/workspace/PROGRESS.md"
+            PROGRESS_HAS_CONTENT=false
             if [ -f "$PROGRESS_FILE" ] && [ -s "$PROGRESS_FILE" ]; then
+                # Only use PROGRESS.md if OC actually wrote progress (not the default template)
+                if ! grep -q "^No active task" "$PROGRESS_FILE"; then
+                    PROGRESS_HAS_CONTENT=true
+                fi
+            fi
+
+            if [ "$PROGRESS_HAS_CONTENT" = true ]; then
                 # Use PROGRESS.md as the response — gives user partial progress
                 {
                     echo "Task did not complete within the time limit. Here's what was accomplished:"
@@ -253,7 +266,7 @@ if [ -f "$PROMPT_FILE" ]; then
             elif [ -z "$RESPONSE_CONTENT" ]; then
                 echo "Agent processed the request but produced no visible output." > "$LOCAL_RESPONSE"
             fi
-            # If RESPONSE_CONTENT was "No reply from agent." and no PROGRESS.md,
+            # If RESPONSE_CONTENT was "No reply from agent." and no meaningful PROGRESS.md,
             # let it pass through to delegation-callback which has its own catch (Part 2)
         fi
     fi
