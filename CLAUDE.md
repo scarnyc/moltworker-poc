@@ -66,7 +66,7 @@ Remaining to complete later:
 - Brave Search API key — SET
 - Granola API key — SET (enterprise-only; verify Workspaces → API tab access)
 - Openclaw onboarding
-- CODE_DEPLOY_KEY GitHub PAT (needed for code container git push)
+- CODE_DEPLOY_KEY — SET (fine-grained PAT, scarnyc/moltworker-poc, Contents: Read+Write)
 - Zero Trust Access setup (to protect human-facing routes)
 - Smoke test: Send / briefing to your Telegram bot to test the full agent loop (will need Google OAuth to fully work)
 - Sending a message to the Telegram bot to test the webhook
@@ -87,7 +87,8 @@ Remaining to complete later:
 | 8 | #15 | 990 | Merged — v.1: model routing, shared memory, browser automation |
 | 9 | #16 | 1054 | Merged — v.2: HITL confirmation, adaptive reasoning, OpenClaw config |
 | 10 | #32 | 1199 | Merged — command channel isolation, Invariant #13, indirect prompt injection defense |
-| 11 | — | 1374+ | In progress — memory lifecycle, long-running task resilience (PR #40), git access (PR #41), context engineering (R2-R8) |
+| 11 | — | 1374+ | In progress — memory lifecycle, long-running task resilience (PR #40), context engineering (R2-R8) |
+| 12 | #45 | 1431 | Merged — git push via GitHub Git Data API, GIT_ACCESS_TIER default write |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -289,7 +290,7 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - All `fetch()` in tool files must call `validateEgressDestination(new URL(url))` first (Invariant #8, defense-in-depth)
 - Credential patterns in `container/local-tools.js` are inlined (no import possible — separate Node.js runtime). Marked `KEEP IN SYNC` with `src/security/credential-patterns.ts`. Update both when adding patterns.
 - `container_shell` and `container_git` are local MCP tools outside the Worker policy engine — governed by `container/local-tools.js` allowlists, not `src/security/tool-policy.ts`
-- `container_git` access controlled by `GIT_ACCESS_TIER` env var (none/read/write, default: read). Git validation logic in `local-tools.js` is KEEP IN SYNC with `test/unit/local-tools.test.ts`. Network git (push/pull/fetch/clone) always blocked at container; push goes through Worker MCP `git_push` tool. `checkout -b`/`-B` blocked (branch creation prevention).
+- `container_git` access controlled by `GIT_ACCESS_TIER` env var (none/read/write, default: write). Git validation logic in `local-tools.js` is KEEP IN SYNC with `test/unit/local-tools.test.ts`. Network git (push/pull/fetch/clone) always blocked at container; push goes through Worker MCP `git_push` tool. `checkout -b`/`-B` blocked (branch creation prevention).
 - All IDs used in URL path segments need `.regex(/^[a-zA-Z0-9_-]+$/)` in Zod schema (prevents path traversal)
 - Date/time inputs: use `.regex(ISO_DATETIME_REGEX)` or `.datetime()`, never bare `z.string()`
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
