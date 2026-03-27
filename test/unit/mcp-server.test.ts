@@ -963,4 +963,71 @@ describe("MCP Server Handler", () => {
 		expect(json.jsonrpc).toBe("2.0");
 		expect((json.error as { message: string }).message).toContain("Tool execution failed");
 	});
+
+	// --- Tool result summarization (R9) ---
+
+	it("gracefully degrades summarization when AI credentials are missing (summarizable tool with large result)", async () => {
+		// Re-register echo as summarizable for this test
+		TOOL_REGISTRY.delete("echo");
+		registerTool({
+			name: "echo",
+			description: "Echo the input message",
+			inputSchema: echoToolSchema,
+			handler: echoHandler,
+			requiresHitl: false,
+			service: "test",
+			summarizable: true,
+		});
+
+		const largeContent = "x".repeat(20_000); // >16K threshold
+		echoHandler.mockResolvedValueOnce({ content: largeContent });
+
+		const app = createTestApp();
+
+		// Env with KV mock but no AI_GATEWAY_BASE or GOOGLE_AI_KEY — triggers early guard return
+		const envWithKv = {
+			...testEnv,
+			KV: { get: vi.fn().mockResolvedValue(null), put: vi.fn().mockResolvedValue(undefined) },
+		} as unknown as Env;
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
+			undefined,
+			envWithKv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as { content: Array<{ type: string; text: string }> };
+		// Original content should be returned (graceful degradation — no summarization)
+		expect(result.content[0].text).toContain("x".repeat(100));
+		expect(result.content[0].text).toContain("[TOOL RESULT: echo");
+		// No summarization audit entry since content was not actually summarized
+		expect(mockAuditLogger.log).not.toHaveBeenCalledWith(
+			expect.objectContaining({ action: "tool_result_summarized" }),
+		);
+	});
+
+	it("skips summarization entirely for tools without summarizable flag", async () => {
+		const app = createTestApp();
+		const largeContent = "y".repeat(20_000); // >16K but echo is NOT summarizable
+		echoHandler.mockResolvedValueOnce({ content: largeContent });
+
+		const res = await app.request(
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "big" } }),
+			undefined,
+			testEnv,
+		);
+
+		expect(res.status).toBe(200);
+		const json = (await res.json()) as Record<string, unknown>;
+		const result = json.result as { content: Array<{ type: string; text: string }> };
+		// Original large content returned — no summarization attempted
+		expect(result.content[0].text).toContain("y".repeat(100));
+		expect(result.content[0].text).toContain("[TOOL RESULT: echo");
+		// No summarization audit entry
+		expect(mockAuditLogger.log).not.toHaveBeenCalledWith(
+			expect.objectContaining({ action: "tool_result_summarized" }),
+		);
+	});
 });

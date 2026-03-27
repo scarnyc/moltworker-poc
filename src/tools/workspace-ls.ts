@@ -76,5 +76,6 @@ export const workspaceLsTool = {
 	inputSchema: WorkspaceLsSchema,
 	requiresHitl: false as const,
 	credentialKey: undefined,
+	summarizable: true as const,
 	handler: workspaceLsHandler,
 };

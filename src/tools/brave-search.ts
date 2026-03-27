@@ -123,5 +123,6 @@ export const braveSearchTool = {
 	inputSchema: BraveSearchSchema,
 	requiresHitl: false as const,
 	credentialKey: "BRAVE_SEARCH_KEY",
+	summarizable: true as const,
 	handler: braveSearch,
 };

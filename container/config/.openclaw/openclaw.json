@@ -5,6 +5,7 @@
 			"moltworker": {
 				"baseUrl": "${OPENAI_BASE_URL}",
 				"apiKey": "${SANDBOX_AUTH_TOKEN}",
+				"headers": { "X-Session-ID": "${SESSION_ID}" },
 				"api": "openai-responses",
 				"models": [
 					{

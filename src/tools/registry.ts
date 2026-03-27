@@ -14,6 +14,7 @@ export interface ToolDefinition {
 	requiresHitl: boolean;
 	service: string;
 	credentialKey?: string; // Key in Env for credential injection
+	summarizable?: boolean; // Opt-in for Worker-side result summarization (R9)
 }
 
 // Start with empty registry — tools are registered in Task 5
