@@ -9,9 +9,13 @@ const GRANOLA_MCP_URL = "https://mcp.granola.ai/mcp";
 export class GranolaMcpClient {
 	private sessionId: string | null = null;
 	private initRetryCount = 0;
+	private refreshAttempted = false;
 	private readonly maxRetries = 1;
 
-	constructor(private readonly getToken: () => Promise<string>) {}
+	constructor(
+		private readonly getToken: () => Promise<string>,
+		private readonly onTokenRefresh?: () => Promise<string>,
+	) {}
 
 	/**
 	 * Call a tool on the Granola MCP server.
@@ -49,8 +53,17 @@ export class GranolaMcpClient {
 			return result;
 		}
 
-		// Auth failure — fail fast (token is a static secret, retry won't help)
+		// Auth failure — attempt token refresh if callback provided, otherwise fail fast
 		if (res.status === 401) {
+			if (this.onTokenRefresh && !this.refreshAttempted) {
+				this.refreshAttempted = true;
+				this.sessionId = null;
+				await this.onTokenRefresh();
+				const result = await this.callTool(name, args);
+				this.refreshAttempted = false;
+				return result;
+			}
+			this.refreshAttempted = false;
 			const body = await res.text().catch(() => "");
 			throw new Error(`Granola MCP auth failed (401): ${body.slice(0, 200)}`);
 		}
@@ -90,8 +103,16 @@ export class GranolaMcpClient {
 		});
 
 		if (!res.ok) {
+			if (res.status === 401 && this.onTokenRefresh && !this.refreshAttempted) {
+				this.refreshAttempted = true;
+				await this.onTokenRefresh();
+				await this.initialize();
+				this.refreshAttempted = false;
+				return;
+			}
 			const body = await res.text().catch(() => "");
 			if (res.status === 401) {
+				this.refreshAttempted = false;
 				throw new Error(`Granola MCP auth failed (401): ${body.slice(0, 200)}`);
 			}
 			throw new Error(`Granola MCP initialize failed: ${res.status} — ${body.slice(0, 200)}`);

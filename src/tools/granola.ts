@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GranolaMcpClient } from "../services/granola-mcp-client";
+import { refreshGranolaToken } from "../services/granola-oauth";
 import type { Env } from "../types";
 
 export const ListGranolaMeetingsSchema = z.object({
@@ -20,14 +21,49 @@ export const QueryGranolaMeetingsSchema = z.object({
 	query: z.string().min(2, "Query must be at least 2 characters"),
 });
 
-type GranolaEnv = Pick<Env, "GRANOLA_OAUTH_TOKEN">;
+type GranolaEnv = Pick<
+	Env,
+	"GRANOLA_OAUTH_TOKEN" | "GRANOLA_REFRESH_TOKEN" | "GRANOLA_CLIENT_ID" | "KV"
+>;
 
 export interface GranolaDeps {
 	createClient: (env: GranolaEnv) => GranolaMcpClient;
 }
 
+const KV_TOKEN_KEY = "granola:access_token";
+
 const defaultDeps: GranolaDeps = {
-	createClient: (env: GranolaEnv) => new GranolaMcpClient(async () => env.GRANOLA_OAUTH_TOKEN),
+	createClient: (env: GranolaEnv) => {
+		let cachedToken: string | null = null;
+
+		const getToken = async () => {
+			if (cachedToken) return cachedToken;
+			const kvToken = await env.KV.get(KV_TOKEN_KEY).catch(() => null);
+			if (kvToken) {
+				cachedToken = kvToken;
+				return kvToken;
+			}
+			return env.GRANOLA_OAUTH_TOKEN;
+		};
+
+		const canRefresh = env.GRANOLA_REFRESH_TOKEN && env.GRANOLA_CLIENT_ID;
+		const onTokenRefresh = canRefresh
+			? async () => {
+					const result = await refreshGranolaToken({
+						clientId: env.GRANOLA_CLIENT_ID,
+						refreshToken: env.GRANOLA_REFRESH_TOKEN,
+					});
+					const ttl = Math.max(result.expiresIn - 60, 60);
+					await env.KV.put(KV_TOKEN_KEY, result.accessToken, { expirationTtl: ttl }).catch(
+						() => {},
+					);
+					cachedToken = result.accessToken;
+					return result.accessToken;
+				}
+			: undefined;
+
+		return new GranolaMcpClient(getToken, onTokenRefresh);
+	},
 };
 
 export async function listGranolaMeetings(
