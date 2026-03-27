@@ -14,6 +14,7 @@ export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
 		"api.telegram.org",
 		"gateway.ai.cloudflare.com",
 		"api.browserbase.com",
+		"api.github.com",
 	],
 	deniedDomains: [
 		"ngrok-free.app",

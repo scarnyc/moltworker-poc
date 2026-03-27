@@ -80,6 +80,7 @@ export async function gitPush(
 		input.branch,
 		patchText,
 		env.R2_WORKSPACE,
+		input.commitMessage,
 	);
 
 	// 4. Return result summary
