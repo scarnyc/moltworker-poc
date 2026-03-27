@@ -82,6 +82,34 @@ describe("mem_search MCP tool", () => {
 			}
 		});
 
+		it("excludes archived entries from results", async () => {
+			// Insert an active entry
+			await indexEntry(env.DB, {
+				source: "openclaw",
+				title: "Active memory about cloudflare",
+				content: "This is an active memory entry about cloudflare workers.",
+				filePath: null,
+				sourceModified: null,
+			});
+			// Insert an entry, then archive it
+			await indexEntry(env.DB, {
+				source: "openclaw",
+				title: "Archived memory about cloudflare",
+				content: "This archived entry is about cloudflare workers too.",
+				filePath: null,
+				sourceModified: null,
+			});
+			await env.DB.prepare(
+				"UPDATE memory_entries SET archived_at = datetime('now') WHERE title LIKE '%Archived%'",
+			).run();
+
+			const result = await memSearch({ query: "cloudflare workers" }, { DB: env.DB });
+			const parsed = JSON.parse(result.content);
+			const titles = parsed.results.map((r: { title: string }) => r.title);
+			expect(titles).toContain("Active memory about cloudflare");
+			expect(titles).not.toContain("Archived memory about cloudflare");
+		});
+
 		it("respects limit parameter", async () => {
 			// Insert multiple entries
 			for (let i = 0; i < 5; i++) {

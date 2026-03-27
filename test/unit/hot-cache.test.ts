@@ -221,6 +221,29 @@ describe("Memory Hot Cache", () => {
 		expect(result.updated).toBe(true);
 	});
 
+	it("excludes archived entries from diary query", async () => {
+		// Active entry — should be processed
+		await seedDiaryEntry(env.DB, {
+			title: "Active entry",
+			category: "briefing",
+			contentHash: "hash-active-1",
+		});
+		// Archived entry — should be excluded
+		await seedDiaryEntry(env.DB, {
+			title: "Archived entry",
+			category: "briefing",
+			contentHash: "hash-archived-1",
+		});
+		await env.DB.prepare(
+			"UPDATE memory_entries SET archived_at = datetime('now') WHERE title = 'Archived entry'",
+		).run();
+
+		const result = await updateMemoryHotCache(env, createMockDeps());
+
+		expect(result.updated).toBe(true);
+		expect(result.entriesProcessed).toBe(1); // Only the active entry
+	});
+
 	it("processes multiple diary entries from different categories", async () => {
 		await seedDiaryEntry(env.DB, {
 			title: "Briefing entry",
