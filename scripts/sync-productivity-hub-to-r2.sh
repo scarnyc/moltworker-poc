@@ -41,7 +41,7 @@ if [[ -d "$HUB_DIR/memory" ]]; then
         else
             err "Failed to upload workspace/$rel"
         fi
-    done < <(find "$HUB_DIR/memory" -type f -not -name ".DS_Store" -print0)
+    done < <(find "$HUB_DIR/memory" -type f -not -name ".DS_Store" -not -path "*/archive/*" -print0)
     info "Synced $file_count memory files"
 else
     skip "No memory/ directory found at $HUB_DIR/memory"

@@ -35,7 +35,7 @@ import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { sendTelegramChatAction, sendTelegramMessage } from "../tools/telegram";
-import type { Env } from "../types";
+import type { Env, MemoryCategory } from "../types";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -146,8 +146,7 @@ export async function handleDelegationCallback(
 		const TIMEOUT_MARKERS = ["No reply from agent", "NO_REPLY"];
 		const trimmedResponse = rawResponse.trim();
 		const isTimeoutMarker =
-			trimmedResponse.length < 50 &&
-			TIMEOUT_MARKERS.some((m) => trimmedResponse.startsWith(m));
+			trimmedResponse.length < 50 && TIMEOUT_MARKERS.some((m) => trimmedResponse.startsWith(m));
 
 		if (isTimeoutMarker) {
 			let fallbackText = await buildTimeoutSummary(c.env);
@@ -156,8 +155,7 @@ export async function handleDelegationCallback(
 			const TELEGRAM_MAX_CHARS = 4096;
 			if (fallbackText.length > TELEGRAM_MAX_CHARS) {
 				const suffix = `\n\n[Truncated — ${fallbackText.length} chars]`;
-				fallbackText =
-					fallbackText.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
+				fallbackText = fallbackText.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
 			}
 
 			try {
@@ -447,7 +445,7 @@ async function generateFallbackDiary(
 		// Determine category based on source (cron = briefing, telegram = chat)
 		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
 		const metadataObj = await env.R2_SESSIONS.get(metadataKey);
-		let category = "project";
+		let category: MemoryCategory = "project";
 		if (metadataObj) {
 			try {
 				const meta = JSON.parse(await metadataObj.text()) as Record<string, unknown>;
@@ -500,8 +498,7 @@ async function buildTimeoutSummary(env: Env): Promise<string> {
 			 WHERE timestamp > datetime('now', '-15 minutes')
 			 AND action IN ('mcp_tool_call', 'llm_proxy_request', 'llm_proxy_stream_success', 'llm_proxy_success')
 			 ORDER BY id DESC LIMIT 20`,
-		)
-			.all<{ action: string; details: string; timestamp: string }>();
+		).all<{ action: string; details: string; timestamp: string }>();
 
 		const rows = recentEntries.results ?? [];
 

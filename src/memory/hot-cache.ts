@@ -183,7 +183,7 @@ export async function updateMemoryHotCache(
 async function queryRecentDiaries(db: D1Database): Promise<DiaryEntry[]> {
 	const result = await db
 		.prepare(
-			"SELECT id, source, category, title, content, indexed_at FROM memory_entries WHERE indexed_at > datetime('now', '-48 hours') ORDER BY indexed_at DESC",
+			"SELECT id, source, category, title, content, indexed_at FROM memory_entries WHERE indexed_at > datetime('now', '-48 hours') AND archived_at IS NULL ORDER BY indexed_at DESC",
 		)
 		.all<DiaryEntry>();
 

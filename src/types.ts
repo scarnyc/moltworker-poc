@@ -64,6 +64,9 @@ export type Env = {
 	CF_ACCESS_AUD?: string; // CF Access Application Audience (AUD) tag — validated when present
 };
 
+/** Shared memory entry categories — used by indexer, mem_observe, housekeeping, and delegation-callback. */
+export type MemoryCategory = "briefing" | "chat" | "project" | "principle";
+
 export interface JwtClaims {
 	readonly sub: string;
 	readonly email: string;
