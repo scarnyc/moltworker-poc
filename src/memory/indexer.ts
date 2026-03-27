@@ -14,6 +14,7 @@
 import { filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
+import type { MemoryCategory } from "../types";
 import type { AiBinding, VectorizeBinding } from "./embeddings";
 import { generateEmbeddings, upsertEmbeddings } from "./embeddings";
 import { DuplicateEntryError, MemoryQuotaError } from "./errors";
@@ -147,7 +148,7 @@ export async function indexEntry(
 		content: string;
 		filePath: string | null;
 		sourceModified: string | null;
-		category?: string;
+		category?: MemoryCategory;
 	},
 	ai?: AiBinding | null,
 	vectorize?: VectorizeBinding | null,

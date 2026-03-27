@@ -57,6 +57,14 @@ async function isArchived(db: D1Database, id: string): Promise<boolean> {
 	return r?.archived_at !== null && r?.archived_at !== undefined;
 }
 
+async function getFilePath(db: D1Database, id: string): Promise<string | null> {
+	const r = await db
+		.prepare("SELECT file_path FROM memory_entries WHERE id = ?")
+		.bind(id)
+		.first<{ file_path: string | null }>();
+	return r?.file_path ?? null;
+}
+
 describe("Memory Housekeeping", () => {
 	beforeEach(async () => {
 		await clearMemoryTables();
@@ -91,6 +99,33 @@ describe("Memory Housekeeping", () => {
 			expect(await entryExists(env.DB, keep)).toBe(true);
 		});
 
+		it("deletes exact 'Handled simple greeting' title", async () => {
+			const noise = await seedEntry(env.DB, {
+				title: "Handled simple greeting after loading workspace context",
+				contentHash: "h-exact-1",
+			});
+			const keep = await seedEntry(env.DB, {
+				title: "Handled complex request",
+				contentHash: "h-exact-2",
+			});
+
+			const deleted = await deleteNoiseEntries(env.DB);
+			expect(deleted).toBeGreaterThanOrEqual(1);
+			expect(await entryExists(env.DB, noise)).toBe(false);
+			expect(await entryExists(env.DB, keep)).toBe(true);
+		});
+
+		it("does not delete entries with 'greeted' in non-prefix position", async () => {
+			const safe = await seedEntry(env.DB, {
+				title: "Client was greeted at the office — discussed Q4 strategy",
+				contentHash: "h-safe-1",
+			});
+
+			await deleteNoiseEntries(env.DB);
+			// Other test files may leave noise entries in shared D1 — assert on specific entry only
+			expect(await entryExists(env.DB, safe)).toBe(true);
+		});
+
 		it("returns 0 when no noise entries exist", async () => {
 			await seedEntry(env.DB, { title: "Good entry", contentHash: "h6" });
 			const deleted = await deleteNoiseEntries(env.DB);
@@ -101,7 +136,11 @@ describe("Memory Housekeeping", () => {
 	describe("archiveStaleEntries", () => {
 		it("archives chat entries older than 14 days", async () => {
 			const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString();
-			const stale = await seedEntry(env.DB, { category: "chat", indexedAt: old, contentHash: "c1" });
+			const stale = await seedEntry(env.DB, {
+				category: "chat",
+				indexedAt: old,
+				contentHash: "c1",
+			});
 			const recent = await seedEntry(env.DB, { category: "chat", contentHash: "c2" });
 
 			const archived = await archiveStaleEntries(env.DB);
@@ -148,6 +187,18 @@ describe("Memory Housekeeping", () => {
 			expect(await isArchived(env.DB, principle)).toBe(false);
 		});
 
+		it("does not archive entries with unrecognized categories", async () => {
+			const old = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+			const custom = await seedEntry(env.DB, {
+				category: "observation",
+				indexedAt: old,
+				contentHash: "o1",
+			});
+
+			await archiveStaleEntries(env.DB);
+			expect(await isArchived(env.DB, custom)).toBe(false);
+		});
+
 		it("does not re-archive already archived entries", async () => {
 			const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString();
 			const alreadyArchived = await seedEntry(env.DB, {
@@ -157,17 +208,13 @@ describe("Memory Housekeeping", () => {
 				contentHash: "c3",
 			});
 
-			// Capture the original archived_at value
-			const before = await env.DB
-				.prepare("SELECT archived_at FROM memory_entries WHERE id = ?")
+			const before = await env.DB.prepare("SELECT archived_at FROM memory_entries WHERE id = ?")
 				.bind(alreadyArchived)
 				.first<{ archived_at: string }>();
 
 			await archiveStaleEntries(env.DB);
 
-			// archived_at should not change (still the original value)
-			const after = await env.DB
-				.prepare("SELECT archived_at FROM memory_entries WHERE id = ?")
+			const after = await env.DB.prepare("SELECT archived_at FROM memory_entries WHERE id = ?")
 				.bind(alreadyArchived)
 				.first<{ archived_at: string }>();
 			expect(after?.archived_at).toBe(before?.archived_at);
@@ -175,10 +222,10 @@ describe("Memory Housekeeping", () => {
 	});
 
 	describe("cleanStaleWorkspaceFiles", () => {
-		it("deletes R2 objects for archived entries with workspace paths", async () => {
+		it("deletes R2 objects and nulls file_path for archived entries", async () => {
 			const key = "workspace/memory/projects/stale-interview.md";
 			await env.R2_WORKSPACE.put(key, "stale content");
-			await seedEntry(env.DB, {
+			const entryId = await seedEntry(env.DB, {
 				filePath: key,
 				archivedAt: "2026-03-01T00:00:00Z",
 				contentHash: "r1",
@@ -189,6 +236,9 @@ describe("Memory Housekeeping", () => {
 
 			const obj = await env.R2_WORKSPACE.get(key);
 			expect(obj).toBeNull();
+
+			// file_path should be nulled out so it won't be re-processed
+			expect(await getFilePath(env.DB, entryId)).toBeNull();
 		});
 
 		it("ignores archived entries without workspace/memory/ paths", async () => {
@@ -207,10 +257,44 @@ describe("Memory Housekeeping", () => {
 			const cleaned = await cleanStaleWorkspaceFiles(env.DB, env.R2_WORKSPACE);
 			expect(cleaned).toBe(0);
 		});
+
+		it("continues cleaning when one R2 delete fails", async () => {
+			const key1 = "workspace/memory/projects/fail.md";
+			const key2 = "workspace/memory/projects/succeed.md";
+			await env.R2_WORKSPACE.put(key2, "content");
+
+			const id1 = await seedEntry(env.DB, {
+				filePath: key1,
+				archivedAt: "2026-03-01T00:00:00Z",
+				contentHash: "r-fail-1",
+			});
+			const id2 = await seedEntry(env.DB, {
+				filePath: key2,
+				archivedAt: "2026-03-01T00:00:00Z",
+				contentHash: "r-fail-2",
+			});
+
+			// Create a wrapper that fails on the first key
+			const failingR2 = {
+				...env.R2_WORKSPACE,
+				delete: async (keyArg: string) => {
+					if (keyArg === key1) throw new Error("R2 unreachable");
+					return env.R2_WORKSPACE.delete(keyArg);
+				},
+			} as unknown as R2Bucket;
+
+			const cleaned = await cleanStaleWorkspaceFiles(env.DB, failingR2);
+			expect(cleaned).toBe(1);
+
+			// Failed entry retains file_path for retry
+			expect(await getFilePath(env.DB, id1)).toBe(key1);
+			// Successful entry has file_path nulled
+			expect(await getFilePath(env.DB, id2)).toBeNull();
+		});
 	});
 
 	describe("handleMemoryHousekeeping (integration)", () => {
-		it("runs all three phases", async () => {
+		it("runs all three phases and creates audit entry", async () => {
 			const noiseId = await seedEntry(env.DB, {
 				title: "User Greeted bot",
 				contentHash: "i1",
@@ -233,15 +317,43 @@ describe("Memory Housekeeping", () => {
 
 			expect(result.deleted).toBeGreaterThanOrEqual(1);
 			expect(result.archived).toBeGreaterThanOrEqual(1);
-			expect(result.error).toBeUndefined();
-			// Verify specific entries
+			expect(result.errors).toBeUndefined();
 			expect(await entryExists(env.DB, noiseId)).toBe(false);
 			expect(await isArchived(env.DB, staleId)).toBe(true);
 			expect(await entryExists(env.DB, activeId)).toBe(true);
 			expect(await isArchived(env.DB, activeId)).toBe(false);
+
+			// Verify audit entry was created (Invariant #2)
+			const audit = await env.DB.prepare(
+				"SELECT action, details FROM audit_log WHERE action = 'memory_housekeeping_complete' ORDER BY timestamp DESC LIMIT 1",
+			).first<{ action: string; details: string }>();
+			expect(audit).not.toBeNull();
+			expect(audit?.action).toBe("memory_housekeeping_complete");
+			const details = JSON.parse(audit?.details ?? "{}");
+			expect(details.deleted).toBeGreaterThanOrEqual(1);
+			expect(details.archived).toBeGreaterThanOrEqual(1);
 		});
 
-		it("returns error on failure without throwing", async () => {
+		it("runs R2 cleanup phase in integration", async () => {
+			const key = "workspace/memory/projects/stale-file.md";
+			await env.R2_WORKSPACE.put(key, "stale content");
+			await seedEntry(env.DB, {
+				filePath: key,
+				archivedAt: "2026-03-01T00:00:00Z",
+				contentHash: "i-r2-1",
+			});
+
+			const result = await handleMemoryHousekeeping({
+				DB: env.DB,
+				R2_WORKSPACE: env.R2_WORKSPACE,
+			});
+
+			expect(result.r2Cleaned).toBeGreaterThanOrEqual(1);
+			const obj = await env.R2_WORKSPACE.get(key);
+			expect(obj).toBeNull();
+		});
+
+		it("preserves partial progress when a phase fails", async () => {
 			const brokenDb = {
 				prepare: () => {
 					throw new Error("DB down");
@@ -252,7 +364,24 @@ describe("Memory Housekeeping", () => {
 				DB: brokenDb,
 				R2_WORKSPACE: env.R2_WORKSPACE,
 			});
-			expect(result.error).toContain("DB down");
+			expect(result.errors).toBeDefined();
+			expect(result.errors?.length).toBeGreaterThanOrEqual(1);
+			expect(result.deleted).toBe(0);
+		});
+
+		it("returns errors array on failure without throwing", async () => {
+			const brokenDb = {
+				prepare: () => {
+					throw new Error("DB down");
+				},
+			} as unknown as D1Database;
+
+			const result = await handleMemoryHousekeeping({
+				DB: brokenDb,
+				R2_WORKSPACE: env.R2_WORKSPACE,
+			});
+			expect(result.errors).toBeDefined();
+			expect(result.errors?.some((e) => e.includes("DB down"))).toBe(true);
 			expect(result.deleted).toBe(0);
 		});
 	});

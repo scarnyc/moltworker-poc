@@ -159,16 +159,14 @@ export async function handleMemoryConsolidation(
 		});
 
 		// 7. Run housekeeping (noise cleanup + stale archival) — best-effort
-		try {
-			const hk = await handleMemoryHousekeeping({ DB: env.DB, R2_WORKSPACE: env.R2_WORKSPACE });
-			if (hk.deleted > 0 || hk.archived > 0 || hk.r2Cleaned > 0) {
-				console.log(
-					`[memory-consolidation] Housekeeping: deleted=${hk.deleted} archived=${hk.archived} r2Cleaned=${hk.r2Cleaned}`,
-				);
-			}
-		} catch (hkErr) {
-			console.error(
-				`[memory-consolidation] Housekeeping failed (non-fatal): ${hkErr instanceof Error ? hkErr.message : String(hkErr)}`,
+		// handleMemoryHousekeeping never throws (catches internally), so no outer try/catch needed.
+		const hk = await handleMemoryHousekeeping({ DB: env.DB, R2_WORKSPACE: env.R2_WORKSPACE });
+		if (hk.errors && hk.errors.length > 0) {
+			console.error(`[memory-consolidation] Housekeeping errors: ${hk.errors.join("; ")}`);
+		}
+		if (hk.deleted > 0 || hk.archived > 0 || hk.r2Cleaned > 0) {
+			console.log(
+				`[memory-consolidation] Housekeeping: deleted=${hk.deleted} archived=${hk.archived} r2Cleaned=${hk.r2Cleaned}`,
 			);
 		}
 
