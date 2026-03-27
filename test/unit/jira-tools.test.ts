@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createJiraIssue, getJiraIssue, searchJira } from "../../src/tools/jira";
+import {
+	createJiraIssue,
+	extractJiraIssue,
+	extractJiraSearchResults,
+	getJiraIssue,
+	searchJira,
+} from "../../src/tools/jira";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -19,7 +25,8 @@ describe("Jira Tools", () => {
 		it("calls Jira search API with correct auth", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: true,
-				text: async () => JSON.stringify({ issues: [{ key: "PROJ-1", fields: { summary: "Test" } }] }),
+				text: async () =>
+					JSON.stringify({ issues: [{ key: "PROJ-1", fields: { summary: "Test" } }] }),
 			});
 
 			const result = await searchJira({ jql: "project = PROJ" }, mockEnv);
@@ -122,8 +129,7 @@ describe("Jira Tools", () => {
 				ok: false,
 				status: 400,
 				statusText: "Bad Request",
-				text: async () =>
-					JSON.stringify({ errorMessages: [], errors: ["not", "an", "object"] }),
+				text: async () => JSON.stringify({ errorMessages: [], errors: ["not", "an", "object"] }),
 			});
 
 			await expect(searchJira({ jql: "project = PROJ" }, mockEnv)).rejects.toThrow(
@@ -158,7 +164,11 @@ describe("Jira Tools", () => {
 				ok: false,
 				status: 404,
 				statusText: "Not Found",
-				text: async () => JSON.stringify({ errorMessages: ["Issue does not exist or you do not have permission to see it."], errors: {} }),
+				text: async () =>
+					JSON.stringify({
+						errorMessages: ["Issue does not exist or you do not have permission to see it."],
+						errors: {},
+					}),
 			});
 
 			await expect(getJiraIssue({ key: "PROJ-999" }, mockEnv)).rejects.toThrow(
@@ -284,12 +294,261 @@ describe("Jira Tools", () => {
 				ok: false,
 				status: 400,
 				statusText: "Bad Request",
-				text: async () => JSON.stringify({ errorMessages: [], errors: { summary: "Field is required" } }),
+				text: async () =>
+					JSON.stringify({ errorMessages: [], errors: { summary: "Field is required" } }),
 			});
 
 			await expect(
 				createJiraIssue.handler({ project: "PROJ", summary: "Test" }, mockEnv),
 			).rejects.toThrow("summary: Field is required");
+		});
+	});
+
+	describe("extractJiraSearchResults", () => {
+		it("returns only essential fields from issues", () => {
+			const fullResponse = {
+				expand: "schema,names",
+				startAt: 0,
+				maxResults: 20,
+				total: 2,
+				issues: [
+					{
+						id: "10001",
+						self: "https://company.atlassian.net/rest/api/3/issue/10001",
+						key: "PROJ-1",
+						fields: {
+							summary: "Fix login bug",
+							status: { name: "In Progress", id: "3", statusCategory: { name: "In Progress" } },
+							assignee: { displayName: "Alice", accountId: "abc123", emailAddress: "alice@co.com" },
+							priority: { name: "High", id: "2", iconUrl: "https://..." },
+							description: "Short description",
+							created: "2026-03-20T10:00:00.000Z",
+							updated: "2026-03-25T15:30:00.000Z",
+							issuetype: { name: "Bug", id: "1" },
+							reporter: { displayName: "Bob", accountId: "def456" },
+							customfield_10001: "sprint-1",
+							resolution: null,
+							votes: { votes: 3 },
+						},
+						changelog: { histories: [] },
+					},
+					{
+						id: "10002",
+						self: "https://company.atlassian.net/rest/api/3/issue/10002",
+						key: "PROJ-2",
+						fields: {
+							summary: "Add auth",
+							status: { name: "To Do" },
+							assignee: null,
+							priority: { name: "Medium" },
+							description: null,
+							created: "2026-03-21T08:00:00.000Z",
+							updated: "2026-03-21T08:00:00.000Z",
+						},
+					},
+				],
+			};
+
+			const result = extractJiraSearchResults(fullResponse);
+
+			expect(result.total).toBe(2);
+			expect(result.issues).toHaveLength(2);
+
+			// First issue — essential fields only
+			expect(result.issues[0]).toEqual({
+				key: "PROJ-1",
+				summary: "Fix login bug",
+				status: "In Progress",
+				assignee: "Alice",
+				priority: "High",
+				description: "Short description",
+				created: "2026-03-20T10:00:00.000Z",
+				updated: "2026-03-25T15:30:00.000Z",
+			});
+
+			// Should NOT have extra fields
+			expect(result.issues[0]).not.toHaveProperty("id");
+			expect(result.issues[0]).not.toHaveProperty("self");
+			expect(result.issues[0]).not.toHaveProperty("changelog");
+			expect(result).not.toHaveProperty("expand");
+
+			// Second issue — null assignee
+			expect(result.issues[1].assignee).toBeUndefined();
+			expect(result.issues[1].description).toBeUndefined();
+		});
+
+		it("truncates description to 200 chars", () => {
+			const longDesc = "X".repeat(400);
+			const data = {
+				total: 1,
+				issues: [
+					{
+						key: "PROJ-1",
+						fields: {
+							summary: "Issue",
+							status: { name: "Open" },
+							description: longDesc,
+							created: "2026-03-20T10:00:00.000Z",
+							updated: "2026-03-20T10:00:00.000Z",
+						},
+					},
+				],
+			};
+
+			const result = extractJiraSearchResults(data);
+
+			expect(result.issues[0].description).toHaveLength(200);
+		});
+
+		it("handles missing issues array gracefully", () => {
+			const result = extractJiraSearchResults({});
+
+			expect(result.issues).toEqual([]);
+			expect(result.total).toBe(0);
+		});
+	});
+
+	describe("extractJiraIssue", () => {
+		it("returns only essential fields", () => {
+			const fullIssue = {
+				id: "10001",
+				self: "https://company.atlassian.net/rest/api/3/issue/10001",
+				key: "PROJ-1",
+				fields: {
+					summary: "Fix login bug",
+					status: { name: "In Progress" },
+					assignee: { displayName: "Alice", accountId: "abc123" },
+					priority: { name: "High" },
+					description: "Detailed description of the bug with steps to reproduce",
+					created: "2026-03-20T10:00:00.000Z",
+					updated: "2026-03-25T15:30:00.000Z",
+					issuetype: { name: "Bug" },
+					reporter: { displayName: "Bob" },
+					labels: ["backend", "auth"],
+					customfield_10001: "sprint data",
+				},
+				changelog: { histories: [] },
+			};
+
+			const result = extractJiraIssue(fullIssue);
+
+			expect(result).toEqual({
+				key: "PROJ-1",
+				summary: "Fix login bug",
+				status: "In Progress",
+				assignee: "Alice",
+				priority: "High",
+				description: "Detailed description of the bug with steps to reproduce",
+				created: "2026-03-20T10:00:00.000Z",
+				updated: "2026-03-25T15:30:00.000Z",
+			});
+
+			expect(result).not.toHaveProperty("id");
+			expect(result).not.toHaveProperty("self");
+			expect(result).not.toHaveProperty("changelog");
+		});
+
+		it("truncates description to 500 chars for single issue", () => {
+			const longDesc = "Y".repeat(800);
+			const data = {
+				key: "PROJ-1",
+				fields: {
+					summary: "Test",
+					status: { name: "Open" },
+					description: longDesc,
+					created: "2026-03-20T10:00:00.000Z",
+					updated: "2026-03-20T10:00:00.000Z",
+				},
+			};
+
+			const result = extractJiraIssue(data);
+
+			expect(result.description).toHaveLength(500);
+		});
+
+		it("handles missing fields gracefully", () => {
+			const data = { key: "PROJ-1" };
+
+			const result = extractJiraIssue(data);
+
+			expect(result.key).toBe("PROJ-1");
+			expect(result.summary).toBeUndefined();
+			expect(result.status).toBeUndefined();
+		});
+	});
+
+	describe("searchJira result extraction", () => {
+		it("searchJira handler returns only essential fields from issues", async () => {
+			const fullResponse = {
+				expand: "schema",
+				total: 1,
+				issues: [
+					{
+						id: "10001",
+						self: "https://...",
+						key: "PROJ-1",
+						fields: {
+							summary: "Test",
+							status: { name: "Open" },
+							assignee: { displayName: "Alice", accountId: "abc" },
+							priority: { name: "High" },
+							description: "Desc",
+							created: "2026-03-20T10:00:00.000Z",
+							updated: "2026-03-20T10:00:00.000Z",
+							customfield_10001: "noise",
+						},
+						changelog: { histories: [] },
+					},
+				],
+			};
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => JSON.stringify(fullResponse),
+			});
+
+			const result = await searchJira({ jql: "project = PROJ" }, mockEnv);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed.issues[0]).not.toHaveProperty("id");
+			expect(parsed.issues[0]).not.toHaveProperty("self");
+			expect(parsed.issues[0]).not.toHaveProperty("changelog");
+			expect(parsed).not.toHaveProperty("expand");
+			expect(parsed.issues[0].key).toBe("PROJ-1");
+			expect(parsed.total).toBe(1);
+		});
+	});
+
+	describe("getJiraIssue result extraction", () => {
+		it("getJiraIssue handler returns only essential fields", async () => {
+			const fullIssue = {
+				id: "10001",
+				self: "https://...",
+				key: "PROJ-1",
+				fields: {
+					summary: "Test issue",
+					status: { name: "Open" },
+					assignee: { displayName: "Bob" },
+					priority: { name: "Medium" },
+					description: "Issue details",
+					created: "2026-03-20T10:00:00.000Z",
+					updated: "2026-03-20T10:00:00.000Z",
+				},
+				changelog: { histories: [] },
+			};
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => JSON.stringify(fullIssue),
+			});
+
+			const result = await getJiraIssue({ key: "PROJ-1" }, mockEnv);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed).not.toHaveProperty("id");
+			expect(parsed).not.toHaveProperty("self");
+			expect(parsed).not.toHaveProperty("changelog");
+			expect(parsed.key).toBe("PROJ-1");
+			expect(parsed.summary).toBe("Test issue");
+			expect(parsed.status).toBe("Open");
 		});
 	});
 });

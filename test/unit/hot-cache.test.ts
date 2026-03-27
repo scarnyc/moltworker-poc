@@ -1,11 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-	MEMORY_MD_KEY,
-	type HotCacheDeps,
-	type HotCacheResult,
-	updateMemoryHotCache,
-} from "../../src/memory/hot-cache";
+import { type HotCacheDeps, MEMORY_MD_KEY, updateMemoryHotCache } from "../../src/memory/hot-cache";
 
 // Helper to seed diary entries
 async function seedDiaryEntry(
@@ -44,7 +39,9 @@ async function clearMemoryTables(): Promise<void> {
 }
 
 // Mock LLM that returns a fixed MEMORY.md
-function createMockDeps(llmResponse = "# Memory\n\n## Principles\n\nNone yet.\n\n## Recent Sessions\n\nTest session."): HotCacheDeps {
+function createMockDeps(
+	llmResponse = "# Memory\n\n## Principles\n\nNone yet.\n\n## Recent Sessions\n\nTest session.",
+): HotCacheDeps {
 	return {
 		fetchLlm: async () =>
 			new Response(
@@ -87,7 +84,8 @@ describe("Memory Hot Cache", () => {
 			category: "briefing",
 		});
 
-		const mockResponse = "# Memory\n\n## Principles\n\nNone.\n\n## Recent Sessions\n\n- Briefing: Morning briefing";
+		const mockResponse =
+			"# Memory\n\n## Principles\n\nNone.\n\n## Recent Sessions\n\n- Briefing: Morning briefing";
 		const result = await updateMemoryHotCache(env, createMockDeps(mockResponse));
 
 		expect(result.updated).toBe(true);
@@ -97,7 +95,7 @@ describe("Memory Hot Cache", () => {
 		// Verify R2 was written
 		const r2Obj = await env.R2_WORKSPACE.get(MEMORY_MD_KEY);
 		expect(r2Obj).toBeTruthy();
-		const content = await r2Obj!.text();
+		const content = await r2Obj?.text();
 		expect(content).toContain("Morning briefing");
 	});
 
@@ -107,14 +105,15 @@ describe("Memory Hot Cache", () => {
 
 		await seedDiaryEntry(env.DB, { title: "Some entry" });
 
-		const result = await updateMemoryHotCache(env, createFailingDeps());
+		// stalenessMs: 0 bypasses the staleness check (MEMORY.md was just written above)
+		const result = await updateMemoryHotCache(env, { ...createFailingDeps(), stalenessMs: 0 });
 
 		expect(result.updated).toBe(false);
 		expect(result.error).toBeTruthy();
 
 		// Existing MEMORY.md untouched
 		const r2Obj = await env.R2_WORKSPACE.get(MEMORY_MD_KEY);
-		const content = await r2Obj!.text();
+		const content = await r2Obj?.text();
 		expect(content).toContain("Existing Memory");
 	});
 
@@ -147,7 +146,7 @@ describe("Memory Hot Cache", () => {
 
 		expect(result.updated).toBe(true);
 		const r2Obj = await env.R2_WORKSPACE.get(MEMORY_MD_KEY);
-		const content = await r2Obj!.text();
+		const content = await r2Obj?.text();
 		expect(content).not.toContain("```");
 		expect(content).toContain("# Memory");
 	});
@@ -166,6 +165,31 @@ describe("Memory Hot Cache", () => {
 		// Old entry should be excluded — no entries to process
 		expect(result.updated).toBe(false);
 		expect(result.entriesProcessed).toBe(0);
+	});
+
+	it("skips update when MEMORY.md was updated within staleness window", async () => {
+		// Write a fresh MEMORY.md — its `uploaded` timestamp will be ~now
+		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, "# Fresh Memory\n\nJust written.");
+
+		// Seed a diary entry so there IS work to do (but staleness check should skip it)
+		await seedDiaryEntry(env.DB, {
+			title: "Should be skipped",
+			category: "briefing",
+		});
+
+		const deps = createMockDeps();
+		const result = await updateMemoryHotCache(env, deps);
+
+		expect(result.updated).toBe(false);
+		expect(result.entriesProcessed).toBe(0);
+		expect(result.linesWritten).toBe(0);
+
+		// Verify LLM was NOT called (staleness short-circuit)
+		// deps.fetchLlm is an async function, not a vi.fn — verify via R2 content unchanged
+		const r2Obj = await env.R2_WORKSPACE.get(MEMORY_MD_KEY);
+		expect(r2Obj).toBeTruthy();
+		const content = await r2Obj?.text();
+		expect(content).toBe("# Fresh Memory\n\nJust written.");
 	});
 
 	it("processes multiple diary entries from different categories", async () => {

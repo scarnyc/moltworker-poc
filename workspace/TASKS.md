@@ -5,7 +5,7 @@
 - [ ] Gradually pass task list to OC as it becomes more capable
 - [ ] Follow up with John on CopilotKit interview for FDE
 - [ ] Follow up with external recruiter on the role at Ambit
-- [ ] Prepare for interview with Luyang at VZ
+- [x] Prepare for interview with Luyang at VZ
 - [ ] Prepare for interview with Adobe
 - [ ] Prepare for interview with Flip 
 - [ ] Follow up with Joe on Autodesk role

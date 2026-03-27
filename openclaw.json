@@ -62,17 +62,43 @@
 
 			"compaction": {
 				"mode": "safeguard",
-				"postCompactionSections": ["Session Startup", "Red Lines"],
+				"reserveTokensFloor": 24000,
+				"identifierPolicy": "strict",
+				"postCompactionSections": [
+					"Session Startup",
+					"Red Lines",
+					"Available Tools",
+					"Task Context",
+					"Identity"
+				],
+				"model": "moltworker/gemini-3.1-flash-lite",
 				"memoryFlush": {
 					"enabled": true,
-					"prompt": "Write any lasting notes to workspace before compaction."
+					"softThresholdTokens": 6000,
+					"systemPrompt": "Session nearing compaction. Write any critical context to workspace memory files now.",
+					"prompt": "Write any lasting notes to workspace before compaction. Use mem_observe for important observations. Reply NO_REPLY if nothing to store."
 				}
 			},
 
 			"contextPruning": {
 				"mode": "cache-ttl",
 				"ttl": "1h",
-				"keepLastAssistants": 3
+				"keepLastAssistants": 5,
+				"minPrunableToolChars": 5000,
+				"softTrimRatio": 0.3,
+				"hardClearRatio": 0.5,
+				"softTrim": {
+					"maxChars": 4000,
+					"headChars": 1500,
+					"tailChars": 1500
+				},
+				"hardClear": {
+					"enabled": true,
+					"placeholder": "[Tool result pruned — re-run tool if needed]"
+				},
+				"tools": {
+					"deny": ["mem_search", "mem_observe"]
+				}
 			},
 			"sandbox": { "mode": "off" },
 			"humanDelay": { "mode": "off" }
