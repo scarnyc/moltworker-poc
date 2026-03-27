@@ -10,6 +10,7 @@ import { scanForInjection, scanToolResult } from "../security/prompt-injection";
 import { SessionRateLimiter } from "../security/rate-limiter";
 import { evaluateToolPolicy } from "../security/tool-policy";
 import { AuditLogger } from "../services/audit-logger";
+import { maybeSummarize, type SummarizerDeps } from "../services/tool-summarizer";
 import { getTool, mcpToolsList } from "../tools/registry";
 import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
@@ -786,8 +787,47 @@ async function handleToolCall(
 	// Apply PII scrubbing (Invariant #10)
 	const piiScrubbed = scrubPii(filtered);
 
+	// Tool result summarization (R9 — context pressure mitigation)
+	// Operates on already-filtered content (credential filter + PII scrub applied).
+	const toolDef = getTool(toolName);
+	let afterSummarize = piiScrubbed;
+	if (toolDef?.summarizable) {
+		try {
+			const summarizerDeps: SummarizerDeps = {
+				kvGet: (key) => c.env.KV.get(key),
+				kvPut: (key, value, opts) => c.env.KV.put(key, value, opts),
+				fetchLlm: (url, init) => fetch(url, init),
+				aiGatewayBase: c.env.AI_GATEWAY_BASE ?? "",
+				googleAiKey: c.env.GOOGLE_AI_KEY ?? "",
+				cfAigToken: c.env.CF_AIG_TOKEN ?? "",
+			};
+			afterSummarize = await maybeSummarize(toolName, piiScrubbed, summarizerDeps);
+			if (afterSummarize !== piiScrubbed) {
+				try {
+					await auditLogger.logBestEffort({
+						request_id: requestId,
+						action: "tool_result_summarized",
+						actor: "system",
+						details: JSON.stringify({
+							tool: toolName,
+							originalChars: piiScrubbed.length,
+							summarizedChars: afterSummarize.length,
+						}),
+					});
+				} catch {
+					// Best-effort audit
+				}
+			}
+		} catch (sumErr) {
+			console.error(
+				`[${requestId}] summarization failed for tool="${toolName}": ${sumErr instanceof Error ? sumErr.message : sumErr}`,
+			);
+			afterSummarize = piiScrubbed; // Graceful degradation
+		}
+	}
+
 	// Apply output size cap (512KB)
-	let finalOutput = piiScrubbed;
+	let finalOutput = afterSummarize;
 	if (new TextEncoder().encode(finalOutput).byteLength > MAX_TOOL_RESULT_BYTES) {
 		finalOutput = truncateToByteLimit(finalOutput, MAX_TOOL_RESULT_BYTES);
 		try {
@@ -797,7 +837,7 @@ async function handleToolCall(
 				actor: "system",
 				details: JSON.stringify({
 					tool: toolName,
-					originalSize: new TextEncoder().encode(piiScrubbed).byteLength,
+					originalSize: new TextEncoder().encode(afterSummarize).byteLength,
 					maxSize: MAX_TOOL_RESULT_BYTES,
 				}),
 			});

@@ -255,6 +255,7 @@ export const getJiraIssueTool = {
 	description: "Get a single Jira issue by key",
 	inputSchema: GetJiraIssueSchema,
 	requiresHitl: false as const,
+	summarizable: true,
 	credentialKey: "ATLASSIAN_API_TOKEN",
 	handler: getJiraIssue,
 };

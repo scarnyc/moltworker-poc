@@ -144,6 +144,7 @@ export const gmailListTool = {
 	description: "List recent Gmail messages with metadata (read-only)",
 	inputSchema: GmailListSchema,
 	requiresHitl: false as const,
+	summarizable: true,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
 	handler: gmailListHandler,
 };
@@ -218,6 +219,7 @@ export const calendarEventsTool = {
 		"List calendar events for a time range (defaults to today, read-only). Pass calendarId to read shared calendars.",
 	inputSchema: CalendarEventsSchema,
 	requiresHitl: false as const,
+	summarizable: true,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
 	handler: calendarEventsHandler,
 };
@@ -314,6 +316,7 @@ export const driveListTool = {
 	description: "List recent Google Drive files (read-only)",
 	inputSchema: DriveListSchema,
 	requiresHitl: false as const,
+	summarizable: true,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
 	handler: driveListHandler,
 };
