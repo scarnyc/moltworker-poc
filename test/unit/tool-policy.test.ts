@@ -185,7 +185,7 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 27 registered tools", () => {
+		it("should have entries for all 28 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -194,6 +194,7 @@ describe("Tool Policy Engine", () => {
 				"get_granola_meeting",
 				"query_granola_meetings",
 				"brave_search",
+				"batch_web_action",
 				"google_gmail_list",
 				"google_calendar_events",
 				"google_calendar_list",
