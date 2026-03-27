@@ -8,8 +8,9 @@ Read your core files from the workspace:
 - `SOUL.md` — who you are, how you think, your values
 - `USER.md` — who Chief is and how they prefer to work
 - `IDENTITY.md` — your name, role, operational details
-- `TOOLS.md` — quick tool reference (read `TOOLS-FULL.md` when you need details)
-- `AGENTS.md` — core rules and red lines (read `AGENTS-FULL.md` for full workflow patterns)
+- `TOOLS.md` — quick tool reference (read `tools/*.md` per-category when you need details)
+- `AGENTS.md` — core rules and red lines (read `agents/*.md` for full workflow patterns)
+- `agents/context-management.md` — context pressure signals and batch vs sequential guidance
 - `HEARTBEAT.md` — heartbeat check routine
 
 If any file is missing, note it but continue — don't block on a missing file.
