@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { type SummarizerDeps, maybeSummarize } from "../../src/services/tool-summarizer";
+import {
+	KV_CACHE_MIN_LENGTH,
+	type SummarizerDeps,
+	TOOL_SUFFIXES,
+	maybeSummarize,
+} from "../../src/services/tool-summarizer";
 import { SUMMARIZE_MAX_OUTPUT_CHARS, SUMMARIZE_THRESHOLD_CHARS } from "../../src/session/types";
+import { registerAllTools } from "../../src/tools/register-all";
+import { TOOL_REGISTRY } from "../../src/tools/registry";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -239,5 +246,132 @@ describe("Tool Summarizer — maybeSummarize", () => {
 		const result = await maybeSummarize("brave_search", long, makeDeps({ kvPut }));
 
 		expect(result).toBe("summarized result");
+	});
+
+	// Unknown tool name: gets base system prompt only (no suffix)
+	it("uses only base system prompt for unknown tool name", async () => {
+		const long = chars(SUMMARIZE_THRESHOLD_CHARS + 1);
+		const fetchLlm = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "summary" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+
+		await maybeSummarize("unknown_tool_xyz", long, makeDeps({ fetchLlm }));
+
+		const [, init] = fetchLlm.mock.calls[0] as [string, RequestInit];
+		const body = JSON.parse(init.body as string);
+		const systemText: string = body.systemInstruction.parts[0].text;
+		// Should be exactly the base prompt with no suffix appended
+		expect(systemText).toBe(
+			"You are a tool-result summarizer for an AI agent. Compress the following tool output, preserving only information the agent needs to reason and act. Be concise.",
+		);
+		expect(systemText).not.toContain("\n\n");
+	});
+
+	// KV cache validation: empty string treated as cache miss
+	it("treats empty string cached in KV as cache miss", async () => {
+		const long = chars(SUMMARIZE_THRESHOLD_CHARS + 1);
+		const kvGet = vi.fn().mockResolvedValue("");
+		const fetchLlm = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "from-gemini" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+
+		const result = await maybeSummarize("brave_search", long, makeDeps({ kvGet, fetchLlm }));
+
+		expect(result).toBe("from-gemini");
+		expect(fetchLlm).toHaveBeenCalledTimes(1);
+	});
+
+	// KV cache validation: short string (< KV_CACHE_MIN_LENGTH) treated as cache miss
+	it("treats short cached string as cache miss", async () => {
+		const long = chars(SUMMARIZE_THRESHOLD_CHARS + 1);
+		const shortCached = chars(KV_CACHE_MIN_LENGTH - 1, "a");
+		const kvGet = vi.fn().mockResolvedValue(shortCached);
+		const fetchLlm = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "from-gemini" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+
+		const result = await maybeSummarize("brave_search", long, makeDeps({ kvGet, fetchLlm }));
+
+		expect(result).toBe("from-gemini");
+		expect(fetchLlm).toHaveBeenCalledTimes(1);
+	});
+
+	// Credential leak: outer catch sanitizes API key from error messages
+	it("sanitizes API key from error messages in outer catch", async () => {
+		const long = chars(SUMMARIZE_THRESHOLD_CHARS + 1);
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		// fetchLlm throws with a URL containing the key
+		const fetchLlm = vi.fn().mockRejectedValue(
+			new Error("fetch failed: https://gateway.example.com/v1beta/models/gemini:generateContent?key=super-secret-key-12345"),
+		);
+
+		const result = await maybeSummarize("brave_search", long, makeDeps({ fetchLlm }));
+
+		// Graceful degradation: returns original
+		expect(result).toBe(long);
+
+		// The logged warning must NOT contain the actual key
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+		const loggedMessage = warnSpy.mock.calls[0]?.[0] as string;
+		expect(loggedMessage).not.toContain("super-secret-key-12345");
+		expect(loggedMessage).toContain("?key=REDACTED");
+
+		warnSpy.mockRestore();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Drift test: TOOL_SUFFIXES keys must map to registered tools
+// ---------------------------------------------------------------------------
+
+describe("Tool Summarizer — TOOL_SUFFIXES drift detection", () => {
+	it("every TOOL_SUFFIXES key corresponds to a registered tool with summarizable: true", () => {
+		// Populate the registry
+		registerAllTools();
+
+		const suffixKeys = Object.keys(TOOL_SUFFIXES);
+		expect(suffixKeys.length).toBeGreaterThan(0);
+
+		const missingTools: string[] = [];
+		const notSummarizable: string[] = [];
+
+		for (const key of suffixKeys) {
+			const tool = TOOL_REGISTRY.get(key);
+			if (!tool) {
+				missingTools.push(key);
+			} else if (!tool.summarizable) {
+				notSummarizable.push(key);
+			}
+		}
+
+		if (missingTools.length > 0) {
+			throw new Error(
+				`TOOL_SUFFIXES contains keys not found in TOOL_REGISTRY: ${missingTools.join(", ")}. ` +
+					"Either rename the key to match the registered tool name or remove it.",
+			);
+		}
+
+		if (notSummarizable.length > 0) {
+			throw new Error(
+				`TOOL_SUFFIXES contains keys for tools without summarizable: true: ${notSummarizable.join(", ")}. ` +
+					"Set summarizable: true on these tools in their definition files.",
+			);
+		}
 	});
 });

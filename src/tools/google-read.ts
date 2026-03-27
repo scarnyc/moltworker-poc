@@ -145,6 +145,7 @@ export const gmailListTool = {
 	inputSchema: GmailListSchema,
 	requiresHitl: false as const,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	summarizable: true as const,
 	handler: gmailListHandler,
 };
 

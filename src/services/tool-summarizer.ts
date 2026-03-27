@@ -23,12 +23,20 @@ export interface SummarizerDeps {
 	cfAigToken: string;
 }
 
+/** Shape of Gemini generateContent response (subset we use) */
+export interface GeminiGenerateContentResponse {
+	candidates?: Array<{
+		content?: { parts?: Array<{ text?: string }> };
+	}>;
+}
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
 const MODEL = "gemini-2.0-flash-lite";
 const KV_TTL_SECONDS = 3600; // 1 hour
+const KV_CACHE_MIN_LENGTH = 10; // Minimum chars for a valid cached summary
 
 const BASE_SYSTEM_PROMPT =
 	"You are a tool-result summarizer for an AI agent. Compress the following tool output, preserving only information the agent needs to reason and act. Be concise.";
@@ -48,11 +56,9 @@ const TOOL_SUFFIXES: Record<string, string> = {
 		"Keep: return value structure, key data fields. Drop HTML fragments unless they contain form elements or error messages.",
 	google_gmail_list:
 		"Keep: subject, from, date, snippet (first line). Drop thread metadata, label IDs.",
-	google_gmail_read:
-		"Keep: subject, from, date, body text (first 500 chars), attachments list. Drop headers, MIME structure.",
-	jira_get_issue:
+	get_jira_issue:
 		"Keep: summary, status, assignee, priority, last 2 comments. Drop change history, workflow transitions.",
-	workspace_read: "Keep: first 200 lines or structured data. Drop repetitive content.",
+	workspace_ls: "Keep: first 200 lines or structured data. Drop repetitive content.",
 };
 
 // ---------------------------------------------------------------------------
@@ -90,7 +96,7 @@ export async function maybeSummarize(
 			// KV read failure is non-fatal — proceed as cache miss
 		}
 
-		if (cached !== null) {
+		if (cached !== null && cached.length >= KV_CACHE_MIN_LENGTH) {
 			return cached;
 		}
 
@@ -131,11 +137,7 @@ export async function maybeSummarize(
 			return content;
 		}
 
-		const data = (await response.json()) as {
-			candidates?: Array<{
-				content?: { parts?: Array<{ text?: string }> };
-			}>;
-		};
+		const data = (await response.json()) as GeminiGenerateContentResponse;
 
 		const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
 		if (!text) {
@@ -158,8 +160,12 @@ export async function maybeSummarize(
 
 		return summary;
 	} catch (err) {
+		// Sanitize: error messages from fetch failures may contain the full URL
+		// including the Gemini API key query parameter — never log raw messages.
+		const rawMsg = err instanceof Error ? err.message : String(err);
+		const sanitized = rawMsg.replace(/[?&]key=[^\s&]*/gi, "?key=REDACTED");
 		console.warn(
-			`[tool-summarizer] Unexpected error for ${toolName} — returning original: ${err instanceof Error ? err.message : String(err)}`,
+			`[tool-summarizer] Unexpected error for ${toolName} — returning original: ${sanitized}`,
 		);
 		return content;
 	}
@@ -178,4 +184,4 @@ async function sha256(input: string): Promise<string> {
 // Exported for testing
 // ---------------------------------------------------------------------------
 
-export { TOOL_SUFFIXES, BASE_SYSTEM_PROMPT, MODEL, KV_TTL_SECONDS };
+export { TOOL_SUFFIXES, BASE_SYSTEM_PROMPT, MODEL, KV_TTL_SECONDS, KV_CACHE_MIN_LENGTH };
