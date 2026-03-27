@@ -1,75 +1,30 @@
 # Active
 
-## v.2  (Deploy)
-- [x] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
-- [x] Create guide to make it more intuitive and user friendly
-- [x] Clean up & rotate API keys - set for Anthropic + Gemini
-- [x] Vectorize index not initialized (semantic memory is dead code)
-- [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
-- [x] Enhance container ack: "🏛️ On it, Chief."
-- [x] Investigate the LLM proxy / Responses API issue in a new session
-- [x] Improve logging: what we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
-- [x] Allow: ["group:fs"] / fs.workspaceOnly 
-- [x] Remove the "On it Chief" container msg - just talk to openclaw
-- [x] Fix directory workspace listing tool
-- [x] Typing or thinking indicator 
-- [x] Briefing returns in markdown - strip out all formatting
-- [x] Granola is erroring out
-- [x] Fix JIRA issue - Jira search tool is failing with a server-side 500
-- [x] Shared calendar issue
-- [x] Ensure the scheduled briefing cron job works
-- [x] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
-- [x] Check if the shared memory store is actually working.
-- [x] Moltworkers CF architecture is fire and forget, OC doesn’t respond to all messages: "Sorry, something went wrong processing your request. Please try again." - how do we enable true multi-turn conversations with session persistence in OC? "I’m missing the bit right before this on my side. What do you want me to go ahead with?"
-- [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
-- [x] Provide OC with git access
-- [x] Update truncation in OC workspace prompt files: `claude --resume "browser-tool-policy-consistency"``/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Telegram 400 Error.md`"-User:sign me up for all the newsletters in newsletters.json - sign up my email address  
--OC:Sorry, something went wrong processing your request. Please try again." The issue is likely response text exceeding Telegram's 4096 character limit. The callback sends safeResponse directly without length checking. Confirmed — no length check before sending to Telegram. Line 164 sends safeResponse directly regardless of length. Telegram's sendMessage API rejects messages over 4096 characters with 400 Bad Request
-- [x] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC’s built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database
-- [x] Verify obsidian notes script is being loaded
-- [x] Granola auth keeps failing
-- [x] Enable compaction and context pruning in OC | `claude --resume "context-engineering-openclaw"`
-- [x] Perform a memory purge and workspace reset
-- [x] Update TASKS.md with the most recent priorities
-
 ## v.3
 - [x] Should openclaw have commit + push access for its container workspace?
-- [ ] Steal tips from claude code (planning tool, planning and explore agents, programmatic tool calling, tool search and fine-grained tool streaming): https://platform.claude.com/docs/en/agents-and-tools/tool-use/manage-tool-context
-- [ ] Context management techniques - are tools_full.md agents_full.md really the write approach or should we create separate tool files?
+- [x] Steal tips from claude code (programmatic tool calling → batch_web_action, tool search → deferred to v.6, context editing → enhanced pruning). Spec: `docs/superpowers/specs/2026-03-27-context-engineering-v3-design.md`
+- [x] Context management techniques — TOOLS-FULL.md / AGENTS-FULL.md replaced by per-category workspace/tools/*.md and workspace/agents/*.md files
+- [x] R9 Worker-Side Tool Result Summarization Wave 13 Phase 1. Gemini Flash Lite summarizes results >16K chars, KV cache, opt-in per tool.
+- [x] R11 Context Pressure Signaling — Wave 13 Phase 1. Token tracking from LLM proxy, KV storage, system message injection at 70%/85%.
+- [ ] Check logs: Mar 27, 2:08:39 PM gemini-2.0-flash failure 
+- [ ] Persistent OC Process (Gateway Mode): DO sticky addressing, session multiplexing.
+- [ ] Create this BACKLOG.md file and convert each task into a ticket on the MOL JIRA board
 - [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Download top openclaw skills from clawdhub
 - [ ] Research and apply intelligent reasoning optimization across all model providers
-- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via  | Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
-- [ ] High Impact, High Effort (Future Waves — Architecture Only): 
-R9. Worker-Side Tool Result Summarization:
-- For results >4K tokens, Worker calls Gemini Flash Lite to summarize before returning to OC
-- Opt-in per tool via summarizable: boolean on ToolDefinition
-- Cache summaries in KV (same query within 1 hour)
-- New file: src/services/tool-summarizer.ts
-R10. Skill-Scoped Context Profiles:
-- Extend SkillMetadata with contextProfile listing which workspace files to load
-- Scheduled briefings load everything; simple Telegram queries load minimal
-- Message intent classification for ad-hoc sessions
-R11. Context Pressure Signaling:
-- Worker tracks cumulative token usage per session (from LLM proxy response usage fields)
-- When approaching 70% of context window, inject system message prompting memory flush
-- Store in KV: session:{sessionId}:context_usage
-R12. Persistent OC Process (Gateway Mode):
-- Use existing entrypoint Mode 2 stub (OPENCLAW_MODE=gateway)
-- Container stays alive, Worker sends messages via HTTP to running OC
-- Eliminates cold-start, enables natural multi-turn compaction
-- Requires DO-based sticky addressing, session multiplexing, health checks
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks  | Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
 
 ## v.4 (Deploy)
-
-- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc
+- [ ] Turn the Task Management List into an interactive proprietary Kanban board using /playground
+- [ ] Skill-Scoped Context Profiles: Extend SkillMetadata with contextProfile.
+- [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc.
 - [ ] Consider project-based workspace structure
 - [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
 - [ ] Audit current set of security settings & and make sure that they're working as expected
 - [ ] Audit API security per Byte Byte Go: https://mail.google.com/mail/u/0/?tab=rm&ogbl#inbox/FMfcgzQgKvMgkmJlBVCNWkKVdgJtjhXr
-- [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.) - make sure auth works and we have zero trust enabled
+- [ ] Audit CF set-up to get recommendations for security (zero trust, Security insights, AI gateway settings, WAF, load balancing, guardrails, DLP, secret store, etc.) - make sure auth works and we have zero trust enabled
 - [ ] Create an adversarial pen test agent with CF workers - have it scan for vulnerabilities and delegate, open up issues in GH and delegate coding tasks to Claude Code to fix vulnerabilities and issues
 - [ ] Create guide to make it more intuitive and user friendly
 - [ ] Create state machine diagram and explain how the platform works            
@@ -93,6 +48,7 @@ R12. Persistent OC Process (Gateway Mode):
 - [ ] Add OCR image processing (via Gemini or Deepseek OCR hosted locally)
 - [ ] Make sure OC can recieve attachements via telegram
 - [ ] Look into Claude codes new auto dream and auto memory features for OC
+- [ ] `tool_discover` MCP tool — deferred tool loading (Claude Code's tool search pattern). Return core 8-9 tools from `tools/list`, remaining discoverable on demand. Revisit when tool count grows beyond 30. Ref: `docs/superpowers/specs/2026-03-27-context-engineering-v3-design.md` Phase 2
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.7
@@ -133,3 +89,35 @@ R12. Persistent OC Process (Gateway Mode):
 - [x] Plano model routing (https://github.com/katanemo/plano) with prompt caching — GPT latest + fallbacks to Claude Opus, Gemini Flash Lite 3.1; reference [Claude chat 1](https://claude.ai/share/d7e9dbba-dec4-4f28-a3b7-b9920b76bd10), [Claude chat 2](https://claude.ai/share/c67fb5e7-eb4b-4356-be0e-d7ce66dd359c), [OpenAI model docs](https://developers.openai.com/api/docs/guides/latest-model) 
 - [x] LT Memory via sqlite-vec https://githcom/asg017/sqlite-vec & 3-tier memory system (Peter Yang)
 - [x] Install Playwright CLI, Browserbase and Actionbook for Web Browsing
+
+## v.2  (Deploy)
+- [x] Onboard OC sys prompt and set preferences + config + reasoning + hooks etc.
+- [x] Create guide to make it more intuitive and user friendly
+- [x] Clean up & rotate API keys - set for Anthropic + Gemini
+- [x] Vectorize index not initialized (semantic memory is dead code)
+- [x] Switch Worker proxy to OpenAI's /v1/responses API + re-enable adaptive thinking
+- [x] Enhance container ack: "🏛️ On it, Chief."
+- [x] Investigate the LLM proxy / Responses API issue in a new session
+- [x] Improve logging: what we DON'T have: the actual OpenClaw error output. The stderr.log was written to the FUSE mount but also didn't sync before container destruction. We can't see whether it's a config validation crash or something else
+- [x] Allow: ["group:fs"] / fs.workspaceOnly 
+- [x] Remove the "On it Chief" container msg - just talk to openclaw
+- [x] Fix directory workspace listing tool
+- [x] Typing or thinking indicator 
+- [x] Briefing returns in markdown - strip out all formatting
+- [x] Granola is erroring out
+- [x] Fix JIRA issue - Jira search tool is failing with a server-side 500
+- [x] Shared calendar issue
+- [x] Ensure the scheduled briefing cron job works
+- [x] Reduce command channel attack vectors (ie. email is not a command channel - telegram is a command channel)
+- [x] Check if the shared memory store is actually working.
+- [x] Moltworkers CF architecture is fire and forget, OC doesn’t respond to all messages: "Sorry, something went wrong processing your request. Please try again." - how do we enable true multi-turn conversations with session persistence in OC? "I’m missing the bit right before this on my side. What do you want me to go ahead with?"
+- [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
+- [x] Provide OC with git access
+- [x] Update truncation in OC workspace prompt files: `claude --resume "browser-tool-policy-consistency"``/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Telegram 400 Error.md`"-User:sign me up for all the newsletters in newsletters.json - sign up my email address  
+-OC:Sorry, something went wrong processing your request. Please try again." The issue is likely response text exceeding Telegram's 4096 character limit. The callback sends safeResponse directly without length checking. Confirmed — no length check before sending to Telegram. Line 164 sends safeResponse directly regardless of length. Telegram's sendMessage API rejects messages over 4096 characters with 400 Bad Request
+- [x] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC’s built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database
+- [x] Verify obsidian notes script is being loaded
+- [x] Granola auth keeps failing
+- [x] Enable compaction and context pruning in OC | `claude --resume "context-engineering-openclaw"`
+- [x] Perform a memory purge and workspace reset
+- [x] Update TASKS.md with the most recent priorities
