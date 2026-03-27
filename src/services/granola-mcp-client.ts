@@ -57,11 +57,14 @@ export class GranolaMcpClient {
 		if (res.status === 401) {
 			if (this.onTokenRefresh && !this.refreshAttempted) {
 				this.refreshAttempted = true;
-				this.sessionId = null;
-				await this.onTokenRefresh();
-				const result = await this.callTool(name, args);
-				this.refreshAttempted = false;
-				return result;
+				try {
+					this.sessionId = null;
+					await this.onTokenRefresh();
+					const result = await this.callTool(name, args);
+					return result;
+				} finally {
+					this.refreshAttempted = false;
+				}
 			}
 			this.refreshAttempted = false;
 			const body = await res.text().catch(() => "");
@@ -105,14 +108,16 @@ export class GranolaMcpClient {
 		if (!res.ok) {
 			if (res.status === 401 && this.onTokenRefresh && !this.refreshAttempted) {
 				this.refreshAttempted = true;
-				await this.onTokenRefresh();
-				await this.initialize();
-				this.refreshAttempted = false;
-				return;
+				try {
+					await this.onTokenRefresh();
+					await this.initialize();
+					return;
+				} finally {
+					this.refreshAttempted = false;
+				}
 			}
 			const body = await res.text().catch(() => "");
 			if (res.status === 401) {
-				this.refreshAttempted = false;
 				throw new Error(`Granola MCP auth failed (401): ${body.slice(0, 200)}`);
 			}
 			throw new Error(`Granola MCP initialize failed: ${res.status} — ${body.slice(0, 200)}`);
