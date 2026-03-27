@@ -15,45 +15,69 @@ interface JiraExtractedIssue {
 	updated?: string;
 }
 
+/** Extract plain text from a Jira ADF (Atlassian Document Format) object. */
+function extractAdfText(adf: Record<string, unknown>): string {
+	const parts: string[] = [];
+	const content = Array.isArray(adf.content) ? adf.content : [];
+	for (const node of content) {
+		if (typeof node !== "object" || node === null) continue;
+		const n = node as Record<string, unknown>;
+		if (typeof n.text === "string") {
+			parts.push(n.text);
+		} else if (Array.isArray(n.content)) {
+			parts.push(extractAdfText(n as Record<string, unknown>));
+		}
+	}
+	return parts.join(" ").trim();
+}
+
 /** Extract essential fields from a single Jira issue, truncating description. */
 export function extractJiraIssue(
 	issue: Record<string, unknown>,
 	descLimit = 500,
 ): JiraExtractedIssue {
+	if (typeof issue.key !== "string" || issue.key.length === 0) {
+		throw new Error(`Jira issue missing required 'key' field`);
+	}
 	const fields = (issue.fields ?? {}) as Record<string, unknown>;
 	const result: JiraExtractedIssue = {
-		key: issue.key as string,
+		key: issue.key,
 	};
 
-	if (fields.summary !== undefined && fields.summary !== null) {
-		result.summary = fields.summary as string;
+	if (typeof fields.summary === "string") {
+		result.summary = fields.summary;
 	}
 
 	const status = fields.status as Record<string, unknown> | undefined | null;
-	if (status?.name !== undefined && status?.name !== null) {
-		result.status = status.name as string;
+	if (typeof status?.name === "string") {
+		result.status = status.name;
 	}
 
 	const assignee = fields.assignee as Record<string, unknown> | undefined | null;
-	if (assignee?.displayName !== undefined && assignee?.displayName !== null) {
-		result.assignee = assignee.displayName as string;
+	if (typeof assignee?.displayName === "string") {
+		result.assignee = assignee.displayName;
 	}
 
 	const priority = fields.priority as Record<string, unknown> | undefined | null;
-	if (priority?.name !== undefined && priority?.name !== null) {
-		result.priority = priority.name as string;
+	if (typeof priority?.name === "string") {
+		result.priority = priority.name;
 	}
 
 	if (typeof fields.description === "string" && fields.description.length > 0) {
 		result.description = fields.description.slice(0, descLimit);
+	} else if (typeof fields.description === "object" && fields.description !== null) {
+		const adfText = extractAdfText(fields.description as Record<string, unknown>);
+		if (adfText.length > 0) {
+			result.description = adfText.slice(0, descLimit);
+		}
 	}
 
-	if (fields.created !== undefined && fields.created !== null) {
-		result.created = fields.created as string;
+	if (typeof fields.created === "string") {
+		result.created = fields.created;
 	}
 
-	if (fields.updated !== undefined && fields.updated !== null) {
-		result.updated = fields.updated as string;
+	if (typeof fields.updated === "string") {
+		result.updated = fields.updated;
 	}
 
 	return result;
@@ -64,9 +88,17 @@ export function extractJiraSearchResults(data: Record<string, unknown>): {
 	issues: JiraExtractedIssue[];
 	total: number;
 } {
-	const issues = Array.isArray(data.issues) ? data.issues : [];
+	const rawIssues = Array.isArray(data.issues) ? data.issues : [];
+	const issues = rawIssues
+		.filter(
+			(issue: unknown): issue is Record<string, unknown> =>
+				typeof issue === "object" &&
+				issue !== null &&
+				typeof (issue as Record<string, unknown>).key === "string",
+		)
+		.map((issue) => extractJiraIssue(issue, 200));
 	return {
-		issues: issues.map((issue: Record<string, unknown>) => extractJiraIssue(issue, 200)),
+		issues,
 		total: typeof data.total === "number" ? data.total : issues.length,
 	};
 }

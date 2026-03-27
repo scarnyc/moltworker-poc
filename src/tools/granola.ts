@@ -8,7 +8,11 @@ const GRANOLA_CONTENT_LIMIT = 2000;
 /** Recursively truncate long string fields in Granola API responses to reduce token usage. */
 export function truncateGranolaContent(data: unknown): unknown {
 	if (data === null || data === undefined) return data;
-	if (typeof data === "string") return data;
+	if (typeof data === "string") {
+		return data.length > GRANOLA_CONTENT_LIMIT
+			? `${data.slice(0, GRANOLA_CONTENT_LIMIT)} [truncated]`
+			: data;
+	}
 	if (typeof data === "number" || typeof data === "boolean") return data;
 	if (Array.isArray(data)) return data.map(truncateGranolaContent);
 	if (typeof data === "object") {

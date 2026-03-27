@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatContextForInjection } from "../../src/session/context-injection";
+import { CONTEXT_MAX_CHARS, MAX_CONTEXT_TURNS } from "../../src/session/types";
 import type { SessionTurn } from "../../src/session/types";
 
 // ---------------------------------------------------------------------------
@@ -20,6 +21,13 @@ function makeTurn(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+describe("context injection constants", () => {
+	it("CONTEXT_MAX_CHARS and MAX_CONTEXT_TURNS have expected values", () => {
+		expect(CONTEXT_MAX_CHARS).toBe(32_000);
+		expect(MAX_CONTEXT_TURNS).toBe(20);
+	});
+});
 
 describe("formatContextForInjection", () => {
 	it("returns empty string for empty turns array", () => {
