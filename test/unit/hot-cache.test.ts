@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type HotCacheDeps, MEMORY_MD_KEY, updateMemoryHotCache } from "../../src/memory/hot-cache";
 
 // Helper to seed diary entries
@@ -177,16 +177,24 @@ describe("Memory Hot Cache", () => {
 			category: "briefing",
 		});
 
-		const deps = createMockDeps();
+		const fetchLlmSpy = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "Should not be called" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+		const deps: HotCacheDeps = { fetchLlm: fetchLlmSpy };
 		const result = await updateMemoryHotCache(env, deps);
 
 		expect(result.updated).toBe(false);
 		expect(result.entriesProcessed).toBe(0);
 		expect(result.linesWritten).toBe(0);
 		expect(result.reason).toBe("fresh");
+		expect(fetchLlmSpy).not.toHaveBeenCalled();
 
-		// Verify LLM was NOT called (staleness short-circuit)
-		// deps.fetchLlm is an async function, not a vi.fn — verify via R2 content unchanged
+		// R2 content unchanged
 		const r2Obj = await env.R2_WORKSPACE.get(MEMORY_MD_KEY);
 		expect(r2Obj).toBeTruthy();
 		const content = await r2Obj?.text();

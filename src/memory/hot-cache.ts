@@ -54,7 +54,7 @@ export interface HotCacheResult {
 
 export interface HotCacheDeps {
 	fetchLlm: (url: string, init: RequestInit) => Promise<Response>;
-	/** Override staleness window (ms) for testing. Defaults to STALENESS_MS (30 min). */
+	/** Override staleness window (ms) for testing. Must be >= 0. Values <= 0 disable the staleness check. Defaults to STALENESS_MS (30 min). */
 	stalenessMs?: number;
 }
 
