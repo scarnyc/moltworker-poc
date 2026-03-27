@@ -967,51 +967,31 @@ describe("MCP Server Handler", () => {
 	// --- Tool result summarization (R9) ---
 
 	it("gracefully degrades summarization when AI credentials are missing (summarizable tool with large result)", async () => {
-		// Register a summarizable tool
-		const summarizableSchema = z.object({ query: z.string() });
-		const largeContent = "x".repeat(20_000); // >16K threshold
-		const summarizableHandler = vi.fn().mockResolvedValue({ content: largeContent });
+		// Re-register echo as summarizable for this test
+		TOOL_REGISTRY.delete("echo");
 		registerTool({
-			name: "summarizable_echo",
-			description: "A summarizable test tool",
-			inputSchema: summarizableSchema,
-			handler: summarizableHandler,
+			name: "echo",
+			description: "Echo the input message",
+			inputSchema: echoToolSchema,
+			handler: echoHandler,
 			requiresHitl: false,
 			service: "test",
 			summarizable: true,
 		});
 
-		// Build a custom app with summarizable_echo in the policy BEFORE the route handler.
-		// (Hono processes middleware in registration order — policy must be set before the route.)
-		const app = new Hono<{ Bindings: Env }>();
-		app.use("*", async (c, next) => {
-			const testPolicy: PolicyConfig = {
-				networkPolicy: { allowedDomains: [], deniedDomains: [], deniedPatterns: [] },
-				confirmationPolicy: { alwaysConfirm: [], neverConfirm: [] },
-				credentialBindings: [],
-				blockedCategories: [],
-				toolPolicy: {
-					...DEFAULT_TOOL_POLICY,
-					echo: { approvalMode: "allow", owaspCategory: "uncategorized" },
-					summarizable_echo: { approvalMode: "allow", owaspCategory: "uncategorized" },
-				},
-				injectionSensitivity: "balanced",
-			};
-			c.set("policy" as never, testPolicy);
-			c.set("auditLogger" as never, mockAuditLogger);
-			await next();
-		});
-		app.post("/api/mcp", handleMcpRequest);
+		const largeContent = "x".repeat(20_000); // >16K threshold
+		echoHandler.mockResolvedValueOnce({ content: largeContent });
 
-		// testEnv has no KV, AI_GATEWAY_BASE, or GOOGLE_AI_KEY — summarizer should gracefully degrade
+		const app = createTestApp();
+
+		// Env with KV mock but no AI_GATEWAY_BASE or GOOGLE_AI_KEY — triggers early guard return
 		const envWithKv = {
 			...testEnv,
 			KV: { get: vi.fn().mockResolvedValue(null), put: vi.fn().mockResolvedValue(undefined) },
-			// No AI_GATEWAY_BASE or GOOGLE_AI_KEY — triggers early guard return
 		} as unknown as Env;
 
 		const res = await app.request(
-			mcpRequest("tools/call", { name: "summarizable_echo", arguments: { query: "test" } }),
+			mcpRequest("tools/call", { name: "echo", arguments: { message: "test" } }),
 			undefined,
 			envWithKv,
 		);
@@ -1021,7 +1001,7 @@ describe("MCP Server Handler", () => {
 		const result = json.result as { content: Array<{ type: string; text: string }> };
 		// Original content should be returned (graceful degradation — no summarization)
 		expect(result.content[0].text).toContain("x".repeat(100));
-		expect(result.content[0].text).toContain("[TOOL RESULT: summarizable_echo");
+		expect(result.content[0].text).toContain("[TOOL RESULT: echo");
 		// No summarization audit entry since content was not actually summarized
 		expect(mockAuditLogger.log).not.toHaveBeenCalledWith(
 			expect.objectContaining({ action: "tool_result_summarized" }),

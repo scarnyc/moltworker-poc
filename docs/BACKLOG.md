@@ -7,6 +7,7 @@
 - [x] R9 Worker-Side Tool Result Summarization Wave 13 Phase 1. Gemini Flash Lite summarizes results >16K chars, KV cache, opt-in per tool.
 - [x] R11 Context Pressure Signaling — Wave 13 Phase 1. Token tracking from LLM proxy, KV storage, system message injection at 70%/85%.
 - [ ] Check logs: Mar 27, 2:08:39 PM gemini-2.0-flash failure 
+- [ ] Rate limiting for batch_web_action sub-actions — currently 1 batch counts as 1 request against rate limiter but executes up to 20 sub-operations. Consider per-sub-action counting or separate batch rate budget.
 - [ ] Persistent OC Process (Gateway Mode): DO sticky addressing, session multiplexing.
 - [ ] Create this BACKLOG.md file and convert each task into a ticket on the MOL JIRA board
 - [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
@@ -27,7 +28,6 @@
 - [ ] Audit CF set-up to get recommendations for security (zero trust, Security insights, AI gateway settings, WAF, load balancing, guardrails, DLP, secret store, etc.) - make sure auth works and we have zero trust enabled
 - [ ] Create an adversarial pen test agent with CF workers - have it scan for vulnerabilities and delegate, open up issues in GH and delegate coding tasks to Claude Code to fix vulnerabilities and issues
 - [ ] Create guide to make it more intuitive and user friendly
-- [ ] Create state machine diagram and explain how the platform works            
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.5 (Deploy)

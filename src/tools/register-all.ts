@@ -1,6 +1,7 @@
 import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
+import { batchWebActionTool } from "./batch-web-action";
 import { braveSearchTool } from "./brave-search";
 import {
 	browserClickTool,
@@ -87,6 +88,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Git (1 tool)
 	asToolDef(gitPushTool, "git"),
+
+	// Batch Web Action (1 tool — orchestrates browser + search)
+	asToolDef(batchWebActionTool, "browser"),
 
 	// Browser (7 tools — CF Browser Rendering)
 	asToolDef(browserNavigateTool, "browser"),
