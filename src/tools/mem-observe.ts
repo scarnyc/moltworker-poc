@@ -17,12 +17,19 @@ import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { DuplicateEntryError, MemoryQuotaError } from "../memory/errors";
 import { indexEntry } from "../memory/indexer";
 import { AuditLogger } from "../services/audit-logger";
-import type { Env } from "../types";
+import type { Env, MemoryCategory } from "../types";
+
+const MEMORY_CATEGORIES: readonly [MemoryCategory, ...MemoryCategory[]] = [
+	"briefing",
+	"chat",
+	"project",
+	"principle",
+];
 
 export const MemObserveSchema = z.object({
 	title: z.string().min(1, "Title is required").max(200),
 	content: z.string().min(1, "Content is required").max(10000),
-	category: z.enum(["briefing", "chat", "project", "principle"]),
+	category: z.enum(MEMORY_CATEGORIES),
 });
 
 export async function memObserve(
@@ -55,7 +62,12 @@ export async function memObserve(
 			request_id: requestId,
 			action: "mem_observe",
 			actor: "openclaw",
-			details: JSON.stringify({ id, title: input.title, category: input.category, status: "observed" }),
+			details: JSON.stringify({
+				id,
+				title: input.title,
+				category: input.category,
+				status: "observed",
+			}),
 		});
 
 		return {

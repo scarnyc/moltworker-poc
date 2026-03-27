@@ -13,6 +13,7 @@
 import { filterCredentials } from "../security/credential-filter";
 import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
+import { handleMemoryHousekeeping } from "./memory-housekeeping";
 
 /** Model used for consolidation — cost-efficient for summarization */
 const CONSOLIDATION_MODEL = "gemini-2.0-flash-lite";
@@ -157,6 +158,18 @@ export async function handleMemoryConsolidation(
 			}),
 		});
 
+		// 7. Run housekeeping (noise cleanup + stale archival) — best-effort
+		// handleMemoryHousekeeping never throws (catches internally), so no outer try/catch needed.
+		const hk = await handleMemoryHousekeeping({ DB: env.DB, R2_WORKSPACE: env.R2_WORKSPACE });
+		if (hk.errors && hk.errors.length > 0) {
+			console.error(`[memory-consolidation] Housekeeping errors: ${hk.errors.join("; ")}`);
+		}
+		if (hk.deleted > 0 || hk.archived > 0 || hk.r2Cleaned > 0) {
+			console.log(
+				`[memory-consolidation] Housekeeping: deleted=${hk.deleted} archived=${hk.archived} r2Cleaned=${hk.r2Cleaned}`,
+			);
+		}
+
 		return {
 			processed: true,
 			entriesLast24h: last24h.length,
@@ -184,7 +197,7 @@ export async function handleMemoryConsolidation(
 async function queryEntries(db: D1Database, interval: string): Promise<DiaryEntry[]> {
 	const result = await db
 		.prepare(
-			`SELECT id, source, category, title, content, indexed_at FROM memory_entries WHERE indexed_at > datetime('now', ?) ORDER BY indexed_at DESC`,
+			`SELECT id, source, category, title, content, indexed_at FROM memory_entries WHERE indexed_at > datetime('now', ?) AND archived_at IS NULL ORDER BY indexed_at DESC`,
 		)
 		.bind(interval)
 		.all<DiaryEntry>();

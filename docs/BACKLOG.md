@@ -27,13 +27,10 @@
 -OC:Sorry, something went wrong processing your request. Please try again." The issue is likely response text exceeding Telegram's 4096 character limit. The callback sends safeResponse directly without length checking. Confirmed — no length check before sending to Telegram. Line 164 sends safeResponse directly regardless of length. Telegram's sendMessage API rejects messages over 4096 characters with 400 Bad Request
 - [x] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC’s built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database
 - [x] Verify obsidian notes script is being loaded
-- [ ] Verify HITL flow via telegram
-- [ ] Make sure OC doesn’t return markdown and check how its prompt injection works at runtime
-- [ ] Enable compaction and context pruning in OC | `claude --resume "context-engineering-openclaw"`
-- [ ] Consider project-based workspace structure
-- [ ] Make sure OC can recieve attachements via telegram
-- [ ] Perform a memory purge and workspace reset
-- [ ] Update TASKS.md with the most recent priorities
+- [x] Granola auth keeps failing
+- [x] Enable compaction and context pruning in OC | `claude --resume "context-engineering-openclaw"`
+- [x] Perform a memory purge and workspace reset
+- [x] Update TASKS.md with the most recent priorities
 
 ## v.3
 - [x] Should openclaw have commit + push access for its container workspace?
@@ -44,13 +41,34 @@
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Download top openclaw skills from clawdhub
 - [ ] Research and apply intelligent reasoning optimization across all model providers
-- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via  | Tier 3: Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
+- [ ] Claude Code delegation handler + integration and heartbeats for coding tasks via  | Enhanced Claude Code delegation (future — high effort). For actual code/dev work, evolve delegate_code_task or wire up. Claude Code as a tool. This is already partially built and gated behind HITL. Defer this to a later design.
+- [ ] High Impact, High Effort (Future Waves — Architecture Only): 
+R9. Worker-Side Tool Result Summarization:
+- For results >4K tokens, Worker calls Gemini Flash Lite to summarize before returning to OC
+- Opt-in per tool via summarizable: boolean on ToolDefinition
+- Cache summaries in KV (same query within 1 hour)
+- New file: src/services/tool-summarizer.ts
+R10. Skill-Scoped Context Profiles:
+- Extend SkillMetadata with contextProfile listing which workspace files to load
+- Scheduled briefings load everything; simple Telegram queries load minimal
+- Message intent classification for ad-hoc sessions
+R11. Context Pressure Signaling:
+- Worker tracks cumulative token usage per session (from LLM proxy response usage fields)
+- When approaching 70% of context window, inject system message prompting memory flush
+- Store in KV: session:{sessionId}:context_usage
+R12. Persistent OC Process (Gateway Mode):
+- Use existing entrypoint Mode 2 stub (OPENCLAW_MODE=gateway)
+- Container stays alive, Worker sends messages via HTTP to running OC
+- Eliminates cold-start, enables natural multi-turn compaction
+- Requires DO-based sticky addressing, session multiplexing, health checks
 
 ## v.4 (Deploy)
 
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc
+- [ ] Consider project-based workspace structure
 - [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
 - [ ] Audit current set of security settings & and make sure that they're working as expected
+- [ ] Audit API security per Byte Byte Go: https://mail.google.com/mail/u/0/?tab=rm&ogbl#inbox/FMfcgzQgKvMgkmJlBVCNWkKVdgJtjhXr
 - [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.) - make sure auth works and we have zero trust enabled
 - [ ] Create an adversarial pen test agent with CF workers - have it scan for vulnerabilities and delegate, open up issues in GH and delegate coding tasks to Claude Code to fix vulnerabilities and issues
 - [ ] Create guide to make it more intuitive and user friendly
@@ -67,11 +85,13 @@
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.6 (Deploy)
+- [ ] Browserbase, Stagehand and Actionbook for Web Browsing
 - [ ] Wire new job hunter agent, using job-hunter for inspiration; but make sure it's able to adapt and reflect (to avoid issues we experienced with CC's job-hunter) expand to messaging and referrals on LinkedIn, and using the Indeed MCP and greenhouse job search
 - [ ] Decide the fate of the Anthropic Max account vs. ChatGPT Codex
 - [ ] Add Google Model Armor
 - [ ] CF worker pen test agent
 - [ ] Add OCR image processing (via Gemini or Deepseek OCR hosted locally)
+- [ ] Make sure OC can recieve attachements via telegram
 - [ ] Look into Claude codes new auto dream and auto memory features for OC
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
@@ -81,9 +101,9 @@
 - [ ] Wire new social media agent starting with LinkedIn and Substack
 - [ ] Wire new AI newsletter and briefing agent
 - [ ] CopilotKit integration — dedicated chatbot use case + AI learning prototype; ag-ui evaluation for MCP app integration
+- [ ] Browser is headless / consider headed browser for most tasks
 - [ ] Wire new Financial agent for expense management, budgeting and retirement planning using retirement planner for inspiration
 - [ ] UCP integration — unified commerce protocol with x402 & Stripe MCP tools for shopping
-- [ ] Browserbase, Stagehand and Actionbook for Web Browsing
 - [ ] Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.8 (Deploy)
