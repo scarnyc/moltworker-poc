@@ -4,9 +4,11 @@ import { refreshGranolaToken } from "../services/granola-oauth";
 import type { Env } from "../types";
 
 const GRANOLA_CONTENT_LIMIT = 2000;
+const MAX_RECURSION_DEPTH = 20;
 
 /** Recursively truncate long string fields in Granola API responses to reduce token usage. */
-export function truncateGranolaContent(data: unknown): unknown {
+export function truncateGranolaContent(data: unknown, depth = 0): unknown {
+	if (depth > MAX_RECURSION_DEPTH) return data;
 	if (data === null || data === undefined) return data;
 	if (typeof data === "string") {
 		return data.length > GRANOLA_CONTENT_LIMIT
@@ -14,7 +16,7 @@ export function truncateGranolaContent(data: unknown): unknown {
 			: data;
 	}
 	if (typeof data === "number" || typeof data === "boolean") return data;
-	if (Array.isArray(data)) return data.map(truncateGranolaContent);
+	if (Array.isArray(data)) return data.map((item) => truncateGranolaContent(item, depth + 1));
 	if (typeof data === "object") {
 		const obj = data as Record<string, unknown>;
 		const result: Record<string, unknown> = {};
@@ -22,7 +24,7 @@ export function truncateGranolaContent(data: unknown): unknown {
 			if (typeof value === "string" && value.length > GRANOLA_CONTENT_LIMIT) {
 				result[key] = `${value.slice(0, GRANOLA_CONTENT_LIMIT)} [truncated]`;
 			} else if (typeof value === "object" && value !== null) {
-				result[key] = truncateGranolaContent(value);
+				result[key] = truncateGranolaContent(value, depth + 1);
 			} else {
 				result[key] = value;
 			}

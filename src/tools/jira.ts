@@ -4,7 +4,7 @@ import type { Env } from "../types";
 
 const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
 
-interface JiraExtractedIssue {
+export interface JiraExtractedIssue {
 	key: string;
 	summary?: string;
 	status?: string;
