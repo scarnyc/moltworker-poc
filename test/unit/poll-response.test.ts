@@ -129,10 +129,15 @@ describe("pollForResponse", () => {
 
 		const promise = pollForResponse(r2 as unknown as R2Bucket, "key", 60_000, 1_000);
 
+		// Attach the rejection handler BEFORE advancing timers to avoid unhandled rejection
+		const assertion = expect(promise).rejects.toThrow(
+			"R2 polling failed after 5 consecutive errors",
+		);
+
 		// Advance enough for 5 attempts (each takes ~1s interval)
 		await vi.advanceTimersByTimeAsync(5_500);
 
-		await expect(promise).rejects.toThrow("R2 polling failed after 5 consecutive errors");
+		await assertion;
 	});
 
 	it("uses default timeout and interval when not specified", async () => {

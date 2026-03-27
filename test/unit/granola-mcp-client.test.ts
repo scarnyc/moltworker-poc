@@ -330,12 +330,22 @@ describe("GranolaMcpClient", () => {
 			expect(mockRefresh).toHaveBeenCalledTimes(1);
 
 			// Second attempt should try refresh again (flag was reset by try/finally)
-			mockRefresh.mockResolvedValueOnce("new-token");
-			// Re-init
+			// Re-init (sessionId was nulled during the 401 handler)
 			mockFetch.mockResolvedValueOnce(
 				okJsonResponse(
 					{ jsonrpc: "2.0", id: "init3", result: { capabilities: {} } },
 					{ "Mcp-Session-Id": "session-t2" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// tools/call gets 401 again — this time refresh succeeds
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "expired again"));
+			mockRefresh.mockResolvedValueOnce("new-token");
+			// After successful refresh: re-init + retry
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init4", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-t3" },
 				),
 			);
 			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });

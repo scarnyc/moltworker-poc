@@ -429,7 +429,7 @@ export async function processAlarmSummary(
 
 		const userMessage = `Session ID: ${sessionId}\nTurns: ${turns.length}\n\n${turnsText}`;
 
-		const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1/models/gemini-2.0-flash-lite:generateContent?key=${env.GOOGLE_AI_KEY}`;
+		const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${env.GOOGLE_AI_KEY}`;
 		const response = await deps.fetchLlm(url, {
 			method: "POST",
 			headers: {
