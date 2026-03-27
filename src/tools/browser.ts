@@ -111,7 +111,6 @@ export const browserNavigateTool = {
 	description: "Navigate to URL and return page title + accessibility snapshot",
 	inputSchema: BrowserNavigateSchema,
 	requiresHitl: false as const,
-	summarizable: true,
 	handler: browserNavigate,
 };
 
@@ -146,7 +145,6 @@ export const browserSnapshotTool = {
 	description: "Navigate to URL and capture accessibility tree of the page",
 	inputSchema: BrowserSnapshotSchema,
 	requiresHitl: false as const,
-	summarizable: true,
 	handler: browserSnapshot,
 };
 
@@ -359,6 +357,5 @@ export const browserEvaluateTool = {
 	description: "Navigate to URL and evaluate a JavaScript expression, returning the result",
 	inputSchema: BrowserEvaluateSchema,
 	requiresHitl: false as const,
-	summarizable: true,
 	handler: browserEvaluate,
 };

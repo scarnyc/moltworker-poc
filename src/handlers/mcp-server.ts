@@ -814,8 +814,11 @@ async function handleToolCall(
 							summarizedChars: afterSummarize.length,
 						}),
 					});
-				} catch {
-					// Best-effort audit
+				} catch (auditErr) {
+					console.error(
+						`[${requestId}] SECURITY: failed to audit tool_result_summarized`,
+						auditErr instanceof Error ? auditErr.message : auditErr,
+					);
 				}
 			}
 		} catch (sumErr) {

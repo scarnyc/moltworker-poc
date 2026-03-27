@@ -1,7 +1,6 @@
 import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
-import { batchWebActionTool } from "./batch-web-action";
 import { braveSearchTool } from "./brave-search";
 import {
 	browserClickTool,
@@ -39,6 +38,7 @@ function asToolDef(
 		inputSchema: ToolDefinition["inputSchema"];
 		requiresHitl: boolean;
 		credentialKey?: string;
+		summarizable?: boolean;
 		handler: (...args: never[]) => Promise<ToolResult>;
 	},
 	service: string,
@@ -49,6 +49,7 @@ function asToolDef(
 		inputSchema: tool.inputSchema,
 		requiresHitl: tool.requiresHitl,
 		credentialKey: tool.credentialKey,
+		summarizable: tool.summarizable,
 		service,
 		handler: tool.handler as (args: unknown, env: unknown) => Promise<ToolResult>,
 	};
@@ -86,9 +87,6 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Git (1 tool)
 	asToolDef(gitPushTool, "git"),
-
-	// Batch Web Action (1 tool — orchestrates search + browser)
-	asToolDef(batchWebActionTool, "batch"),
 
 	// Browser (7 tools — CF Browser Rendering)
 	asToolDef(browserNavigateTool, "browser"),

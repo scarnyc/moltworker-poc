@@ -94,11 +94,16 @@ export async function maybeSummarize(
 			return cached;
 		}
 
+		// Early guard: skip summarization if credentials are not configured
+		if (!deps.aiGatewayBase || !deps.googleAiKey) {
+			return content;
+		}
+
 		// Build tool-specific system prompt
 		const suffix = TOOL_SUFFIXES[toolName] ?? "";
 		const systemText = suffix ? `${BASE_SYSTEM_PROMPT}\n\n${suffix}` : BASE_SYSTEM_PROMPT;
 
-		// Call Gemini Flash Lite via AI Gateway
+		// Call Gemini Flash Lite via AI Gateway (key is in URL per Gemini API convention)
 		const url = `${deps.aiGatewayBase}/google-ai-studio/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${deps.googleAiKey}`;
 
 		const geminiBody = {

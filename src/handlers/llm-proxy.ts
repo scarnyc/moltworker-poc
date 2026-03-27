@@ -376,10 +376,12 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 								trackTokenUsage(sessionId, {
 									prompt_tokens: usage.prompt_tokens ?? 0,
 									completion_tokens: usage.completion_tokens ?? 0,
-								}, pressureDeps).catch(() => {});
+								}, pressureDeps).catch((err) =>
+									console.warn(`[${requestId}] streaming token tracking failed:`, err instanceof Error ? err.message : err),
+								);
 							}
-						} catch {
-							// Best-effort parsing
+						} catch (parseErr) {
+							console.warn(`[${requestId}] streaming usage extraction failed:`, parseErr instanceof Error ? parseErr.message : parseErr);
 						}
 					}
 				},

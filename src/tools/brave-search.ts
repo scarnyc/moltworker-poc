@@ -122,7 +122,6 @@ export const braveSearchTool = {
 	description: "Search the web using Brave Search API",
 	inputSchema: BraveSearchSchema,
 	requiresHitl: false as const,
-	summarizable: true,
 	credentialKey: "BRAVE_SEARCH_KEY",
 	handler: braveSearch,
 };

@@ -30,9 +30,6 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Brave Search
 	brave_search: { approvalMode: "allow", owaspCategory: "web-search" },
 
-	// Batch Web Action
-	batch_web_action: { approvalMode: "ask", owaspCategory: "web-browse" },
-
 	// Google Read
 	google_gmail_list: { approvalMode: "allow", owaspCategory: "data-read" },
 	google_calendar_events: { approvalMode: "allow", owaspCategory: "data-read" },

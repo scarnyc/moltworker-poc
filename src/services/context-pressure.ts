@@ -74,35 +74,40 @@ export async function trackTokenUsage(
 	usage: { prompt_tokens: number; completion_tokens: number },
 	deps: PressureDeps,
 ): Promise<void> {
-	const key = kvKey(sessionId);
-	const raw = await deps.kvGet(key);
+	try {
+		const key = kvKey(sessionId);
+		const raw = await deps.kvGet(key);
 
-	let existing: ContextUsage | null = null;
-	if (raw) {
-		try {
-			existing = JSON.parse(raw) as ContextUsage;
-		} catch {
-			// Corrupted entry — start fresh
-			existing = null;
+		let existing: ContextUsage | null = null;
+		if (raw) {
+			try {
+				existing = JSON.parse(raw) as ContextUsage;
+			} catch {
+				console.warn(`[context-pressure] corrupted KV entry for session=${sessionId}, resetting`);
+				existing = null;
+			}
 		}
+
+		const maxPromptTokens = existing
+			? Math.max(existing.maxPromptTokens, usage.prompt_tokens)
+			: usage.prompt_tokens;
+
+		const totalCompletionTokens = (existing?.totalCompletionTokens ?? 0) + usage.completion_tokens;
+		const llmCallCount = (existing?.llmCallCount ?? 0) + 1;
+
+		const entry: ContextUsage = {
+			maxPromptTokens,
+			totalCompletionTokens,
+			llmCallCount,
+			pressureLevel: computePressureLevel(maxPromptTokens),
+			lastUpdatedAt: new Date().toISOString(),
+		};
+
+		await deps.kvPut(key, JSON.stringify(entry), { expirationTtl: KV_TTL_SECONDS });
+	} catch (err) {
+		// Non-fatal: token tracking is advisory, must not crash the LLM proxy
+		console.warn(`[context-pressure] trackTokenUsage failed for session=${sessionId}:`, err instanceof Error ? err.message : err);
 	}
-
-	const maxPromptTokens = existing
-		? Math.max(existing.maxPromptTokens, usage.prompt_tokens)
-		: usage.prompt_tokens;
-
-	const totalCompletionTokens = (existing?.totalCompletionTokens ?? 0) + usage.completion_tokens;
-	const llmCallCount = (existing?.llmCallCount ?? 0) + 1;
-
-	const entry: ContextUsage = {
-		maxPromptTokens,
-		totalCompletionTokens,
-		llmCallCount,
-		pressureLevel: computePressureLevel(maxPromptTokens),
-		lastUpdatedAt: new Date().toISOString(),
-	};
-
-	await deps.kvPut(key, JSON.stringify(entry), { expirationTtl: KV_TTL_SECONDS });
 }
 
 /**
