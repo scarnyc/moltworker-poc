@@ -467,7 +467,7 @@ describe("LLM Proxy", () => {
 
 			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
 			expect(forwardedUrl).toContain(
-				"/google-ai-studio/v1/models/gemini-2.0-flash-lite:generateContent",
+				"/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent",
 			);
 		});
 

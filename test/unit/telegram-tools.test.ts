@@ -93,10 +93,11 @@ describe("Telegram Tools", () => {
 			ok: false,
 			status: 400,
 			statusText: "Bad Request",
+			text: async () => "Bad Request",
 		});
 
 		await expect(sendTelegramMessage.handler({ text: "Hello" }, mockEnv)).rejects.toThrow(
-			"Telegram send failed: 400 Bad Request",
+			"Telegram send failed: 400",
 		);
 	});
 });

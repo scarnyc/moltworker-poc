@@ -137,7 +137,7 @@ describe("Google (Gemini) Transformer", () => {
 				"/v1/chat/completions",
 			);
 			expect(result.url).toContain(
-				"/google-ai-studio/v1/models/gemini-2.0-flash-lite:generateContent",
+				"/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent",
 			);
 			expect(result.url).toContain("key=AIzaTest-Google-Key-12345");
 		});

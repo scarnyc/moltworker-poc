@@ -225,7 +225,7 @@ async function composeConsolidation(
 		},
 	};
 
-	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1/models/${encodeURIComponent(CONSOLIDATION_MODEL)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
+	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(CONSOLIDATION_MODEL)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 	const response = await deps.fetchLlm(url, {
 		method: "POST",

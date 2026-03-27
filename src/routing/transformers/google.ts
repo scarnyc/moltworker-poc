@@ -194,7 +194,7 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 
 		// Google AI Studio: auth via query param, model in URL path
 		const model = body.model;
-		const url = `${gatewayBase}/google-ai-studio/v1/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
+		const url = `${gatewayBase}/google-ai-studio/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 		return {
 			url,

@@ -234,7 +234,7 @@ async function composeMEMORY(
 	};
 
 	const model = COMPOSITION_MODEL;
-	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
+	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 	const response = await deps.fetchLlm(url, {
 		method: "POST",
