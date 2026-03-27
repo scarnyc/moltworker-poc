@@ -58,7 +58,7 @@ describe("OpenClawContainer", () => {
 						OPENAI_API_KEY: "test-sandbox-token",
 						GOOGLE_WORKSPACE_CLI_TOKEN: "ya29.test-short-lived-token",
 						WORKER_URL: "https://moltworker.example.com",
-						GIT_ACCESS_TIER: "read",
+						GIT_ACCESS_TIER: "write",
 					},
 				}),
 			);
@@ -147,12 +147,12 @@ describe("OpenClawContainer", () => {
 			expect(startCall.envVars.GIT_ACCESS_TIER).toBe("write");
 		});
 
-		it("GIT_ACCESS_TIER defaults to 'read' when param is omitted", async () => {
+		it("GIT_ACCESS_TIER defaults to 'write' when param is omitted", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
-			expect(startCall.envVars.GIT_ACCESS_TIER).toBe("read");
+			expect(startCall.envVars.GIT_ACCESS_TIER).toBe("write");
 		});
 
 		it("includes R2 FUSE credentials when provided — 12 env vars total", async () => {
