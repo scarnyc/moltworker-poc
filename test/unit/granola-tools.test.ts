@@ -6,8 +6,23 @@ import {
 	queryGranolaMeetings,
 } from "../../src/tools/granola";
 
+function mockKV() {
+	const store = new Map<string, string>();
+	return {
+		get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+		put: vi.fn((key: string, value: string) => {
+			store.set(key, value);
+			return Promise.resolve();
+		}),
+		store,
+	};
+}
+
 const mockEnv = {
 	GRANOLA_OAUTH_TOKEN: "test-oauth-token",
+	GRANOLA_REFRESH_TOKEN: "test-refresh-token",
+	GRANOLA_CLIENT_ID: "test-client-id",
+	KV: mockKV() as unknown as KVNamespace,
 };
 
 /** DI mock — replaces GranolaMcpClient with a stub that records callTool calls. */

@@ -87,9 +87,7 @@ describe("GranolaMcpClient", () => {
 				),
 			);
 			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }),
-			);
+			mockFetch.mockResolvedValueOnce(okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }));
 
 			await client.callTool("test_tool", {});
 
@@ -103,9 +101,7 @@ describe("GranolaMcpClient", () => {
 				okJsonResponse({ jsonrpc: "2.0", id: "init", result: { capabilities: {} } }),
 			);
 			// No initialized notification since no session ID
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }),
-			);
+			mockFetch.mockResolvedValueOnce(okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }));
 
 			await client.callTool("test_tool", {});
 			expect(mockFetch).toHaveBeenCalledTimes(2);
@@ -139,9 +135,7 @@ describe("GranolaMcpClient", () => {
 
 		it("includes Authorization header with token", async () => {
 			setupInitializedClient();
-			mockFetch.mockResolvedValueOnce(
-				okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }),
-			);
+			mockFetch.mockResolvedValueOnce(okJsonResponse({ jsonrpc: "2.0", id: "call", result: {} }));
 
 			await client.callTool("test_tool", {});
 
@@ -225,7 +219,7 @@ describe("GranolaMcpClient", () => {
 	});
 
 	describe("auth failure", () => {
-		it("throws immediately on 401 with body excerpt", async () => {
+		it("throws immediately on 401 without onTokenRefresh", async () => {
 			mockFetch.mockResolvedValueOnce(
 				okJsonResponse(
 					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
@@ -236,8 +230,154 @@ describe("GranolaMcpClient", () => {
 			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "token_expired"));
 
 			await expect(client.callTool("test", {})).rejects.toThrow(/auth failed.*401/);
-			// Should NOT retry — token is a static secret, retry won't help
 			expect(mockFetch).toHaveBeenCalledTimes(3);
+		});
+	});
+
+	describe("token refresh on 401", () => {
+		it("refreshes token and retries on 401 when onTokenRefresh is provided", async () => {
+			const mockRefresh = vi.fn().mockResolvedValue("refreshed-token");
+			const refreshClient = new GranolaMcpClient(
+				vi
+					.fn()
+					.mockResolvedValueOnce("old-token")
+					.mockResolvedValueOnce("refreshed-token")
+					.mockResolvedValueOnce("refreshed-token"),
+				mockRefresh,
+			);
+
+			// First init succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-r1" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// First tools/call gets 401
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "expired"));
+			// Re-init after refresh
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init2", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-r2" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// Retry tools/call succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse({ jsonrpc: "2.0", id: "call", result: { ok: true } }),
+			);
+
+			const result = await refreshClient.callTool("test_tool", {});
+			expect(result).toEqual({ ok: true });
+			expect(mockRefresh).toHaveBeenCalledTimes(1);
+		});
+
+		it("throws if refresh also results in 401", async () => {
+			const mockRefresh = vi.fn().mockResolvedValue("still-bad-token");
+			const refreshClient = new GranolaMcpClient(
+				vi.fn().mockResolvedValue("bad-token"),
+				mockRefresh,
+			);
+
+			// First init succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-f1" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// First tools/call gets 401
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "expired"));
+			// Re-init after refresh
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init2", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-f2" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// Retry tools/call also gets 401 — should not retry again
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "still expired"));
+
+			await expect(refreshClient.callTool("test_tool", {})).rejects.toThrow(/auth failed.*401/);
+			expect(mockRefresh).toHaveBeenCalledTimes(1);
+		});
+
+		it("resets refreshAttempted when onTokenRefresh throws", async () => {
+			const mockRefresh = vi.fn().mockRejectedValue(new Error("refresh network error"));
+			const refreshClient = new GranolaMcpClient(
+				vi.fn().mockResolvedValue("old-token"),
+				mockRefresh,
+			);
+
+			// First init succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-t1" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// tools/call gets 401
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "expired"));
+
+			await expect(refreshClient.callTool("test_tool", {})).rejects.toThrow(
+				"refresh network error",
+			);
+			expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+			// Second attempt should try refresh again (flag was reset by try/finally)
+			mockRefresh.mockResolvedValueOnce("new-token");
+			// Re-init
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init3", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-t2" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// Retry succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse({ jsonrpc: "2.0", id: "call", result: { recovered: true } }),
+			);
+
+			const result = await refreshClient.callTool("test_tool", {});
+			expect(result).toEqual({ recovered: true });
+			expect(mockRefresh).toHaveBeenCalledTimes(2);
+		});
+
+		it("refreshes token on 401 during initialize", async () => {
+			const mockRefresh = vi.fn().mockResolvedValue("refreshed-token");
+			const refreshClient = new GranolaMcpClient(
+				vi
+					.fn()
+					.mockResolvedValueOnce("old-token")
+					.mockResolvedValueOnce("refreshed-token")
+					.mockResolvedValueOnce("refreshed-token"),
+				mockRefresh,
+			);
+
+			// First init gets 401
+			mockFetch.mockResolvedValueOnce(errorResponse(401, "Unauthorized", "expired"));
+			// Re-init after refresh succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse(
+					{ jsonrpc: "2.0", id: "init2", result: { capabilities: {} } },
+					{ "Mcp-Session-Id": "session-ri" },
+				),
+			);
+			mockFetch.mockResolvedValueOnce({ ok: true, status: 202 });
+			// tools/call succeeds
+			mockFetch.mockResolvedValueOnce(
+				okJsonResponse({ jsonrpc: "2.0", id: "call", result: { data: "ok" } }),
+			);
+
+			const result = await refreshClient.callTool("test_tool", {});
+			expect(result).toEqual({ data: "ok" });
+			expect(mockRefresh).toHaveBeenCalledTimes(1);
 		});
 	});
 
