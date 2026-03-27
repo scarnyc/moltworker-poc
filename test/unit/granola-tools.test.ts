@@ -4,6 +4,7 @@ import {
 	getGranolaMeeting,
 	listGranolaMeetings,
 	queryGranolaMeetings,
+	truncateGranolaContent,
 } from "../../src/tools/granola";
 
 function mockKV() {
@@ -141,5 +142,94 @@ describe("Granola Tools (MCP Proxy)", () => {
 			const result = await listGranolaMeetings({}, mockEnv, deps);
 			expect(result.content).not.toContain("test-oauth-token");
 		});
+	});
+
+	describe("content truncation", () => {
+		it("truncates transcript content to 2000 chars with marker", async () => {
+			const longTranscript = "W".repeat(5000);
+			mockCallTool.mockResolvedValueOnce({ transcript: longTranscript });
+
+			const result = await getGranolaMeeting({ id: "m1", include_transcript: true }, mockEnv, deps);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed.transcript).toHaveLength(2000 + " [truncated]".length);
+			expect(parsed.transcript).toContain("[truncated]");
+		});
+
+		it("does not truncate short content", async () => {
+			const shortTranscript = "Hello world";
+			mockCallTool.mockResolvedValueOnce({ transcript: shortTranscript });
+
+			const result = await getGranolaMeeting({ id: "m1", include_transcript: true }, mockEnv, deps);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed.transcript).toBe("Hello world");
+		});
+
+		it("truncates notes content to 2000 chars", async () => {
+			const longNotes = "N".repeat(5000);
+			mockCallTool.mockResolvedValueOnce({ id: "m1", title: "Meeting", notes: longNotes });
+
+			const result = await getGranolaMeeting({ id: "m1" }, mockEnv, deps);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed.notes).toHaveLength(2000 + " [truncated]".length);
+			expect(parsed.notes).toContain("[truncated]");
+		});
+
+		it("truncates query answer content to 2000 chars", async () => {
+			const longAnswer = "A".repeat(5000);
+			mockCallTool.mockResolvedValueOnce({ answer: longAnswer });
+
+			const result = await queryGranolaMeetings({ query: "sprint planning" }, mockEnv, deps);
+			const parsed = JSON.parse(result.content);
+
+			expect(parsed.answer).toHaveLength(2000 + " [truncated]".length);
+			expect(parsed.answer).toContain("[truncated]");
+		});
+	});
+});
+
+describe("truncateGranolaContent", () => {
+	it("truncates long string fields in an object", () => {
+		const data = {
+			transcript: "T".repeat(3000),
+			title: "Short title",
+			count: 42,
+		};
+
+		const result = truncateGranolaContent(data);
+
+		expect(result.transcript).toHaveLength(2000 + " [truncated]".length);
+		expect(result.transcript).toContain(" [truncated]");
+		expect(result.title).toBe("Short title");
+		expect(result.count).toBe(42);
+	});
+
+	it("handles non-object data by returning as-is", () => {
+		expect(truncateGranolaContent("just a string")).toBe("just a string");
+		expect(truncateGranolaContent(42)).toBe(42);
+		expect(truncateGranolaContent(null)).toBeNull();
+	});
+
+	it("handles nested arrays of meetings", () => {
+		const data = {
+			meetings: [
+				{ id: "m1", notes: "N".repeat(3000) },
+				{ id: "m2", notes: "Short" },
+			],
+		};
+
+		const result = truncateGranolaContent(data) as typeof data;
+
+		expect(result.meetings[0].notes).toHaveLength(2000 + " [truncated]".length);
+		expect(result.meetings[1].notes).toBe("Short");
+	});
+
+	it("preserves exactly 2000 char content without truncation marker", () => {
+		const data = { notes: "E".repeat(2000) };
+		const result = truncateGranolaContent(data) as typeof data;
+		expect(result.notes).toHaveLength(2000);
+		expect(result.notes).not.toContain("[truncated]");
 	});
 });

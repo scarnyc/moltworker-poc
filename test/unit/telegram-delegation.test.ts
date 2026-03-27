@@ -4,6 +4,7 @@ import {
 	type DelegationEnv,
 	handleTelegramDelegation,
 } from "../../src/handlers/telegram-delegation";
+import type { HotCacheResult } from "../../src/memory/hot-cache";
 
 // ---------------------------------------------------------------------------
 // Helpers — dependency injection (vi.mock doesn't work in vitest-pool-workers)
@@ -98,8 +99,10 @@ function createMockEnv(
 		DB: makeDb() as unknown as D1Database,
 		R2_SESSIONS: (r2Override ?? createMockR2()) as unknown as R2Bucket,
 		R2_SKILLS: {} as R2Bucket,
+		R2_WORKSPACE: createMockR2() as unknown as R2Bucket,
 		CONTAINERS: {} as DurableObjectNamespace,
-		SESSIONS_DO: (sessionsDOOverride ?? createMockSessionsDO()) as unknown as DurableObjectNamespace,
+		SESSIONS_DO: (sessionsDOOverride ??
+			createMockSessionsDO()) as unknown as DurableObjectNamespace,
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: "12345",
@@ -108,6 +111,9 @@ function createMockEnv(
 		GOOGLE_CLIENT_SECRET: "test-client-secret",
 		GOOGLE_REFRESH_TOKEN_READONLY: "test-readonly-refresh",
 		CF_ACCOUNT_ID: "test-account-id",
+		AI_GATEWAY_BASE: "https://gateway.ai.cloudflare.com/v1/test",
+		GOOGLE_AI_KEY: "test-google-ai-key",
+		CF_AIG_TOKEN: "test-cf-aig-token",
 	};
 }
 
@@ -118,6 +124,11 @@ function createMockDeps(overrides: Partial<DelegationDeps> = {}): DelegationDeps
 			accessToken: "ya29.mock-google-token",
 			expiresIn: 3600,
 		}),
+		updateHotCache: vi.fn().mockResolvedValue({
+			updated: true,
+			entriesProcessed: 2,
+			linesWritten: 50,
+		} satisfies HotCacheResult),
 		...overrides,
 	};
 }
@@ -399,9 +410,7 @@ describe("handleTelegramDelegation", () => {
 			expect.any(String),
 		);
 		// Verify DO was called with lookupTurnSession
-		const lookupCall = sessionsDO._rpcCalls.find(
-			(c) => c.method === "lookupTurnSession",
-		);
+		const lookupCall = sessionsDO._rpcCalls.find((c) => c.method === "lookupTurnSession");
 		expect(lookupCall).toBeDefined();
 	});
 
@@ -472,10 +481,7 @@ describe("handleTelegramDelegation", () => {
 		);
 
 		// Falls through to tg-chatId-timestamp
-		expect(r2.put).toHaveBeenCalledWith(
-			expect.stringMatching(/tg-99999-\d+/),
-			expect.any(String),
-		);
+		expect(r2.put).toHaveBeenCalledWith(expect.stringMatching(/tg-99999-\d+/), expect.any(String));
 	});
 
 	// -------------------------------------------------------------------------
@@ -583,6 +589,68 @@ describe("handleTelegramDelegation", () => {
 
 		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
 		expect(promptPut?.[1]).toBe("Should still work");
+		expect(deps.createContainer).toHaveBeenCalledOnce();
+	});
+
+	// -------------------------------------------------------------------------
+	// MEMORY.md hot cache
+	// -------------------------------------------------------------------------
+
+	it("calls updateMemoryHotCache when AI bindings are present", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Hot cache test",
+				messageId: 700,
+			},
+			deps,
+		);
+
+		expect(deps.updateHotCache).toHaveBeenCalledOnce();
+	});
+
+	it("skips hot cache when AI bindings are missing", async () => {
+		const env = createMockEnv();
+		// Remove AI bindings to trigger graceful skip
+		env.AI_GATEWAY_BASE = undefined;
+		env.GOOGLE_AI_KEY = undefined;
+		env.CF_AIG_TOKEN = undefined;
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "No AI bindings test",
+				messageId: 701,
+			},
+			deps,
+		);
+
+		expect(deps.updateHotCache).not.toHaveBeenCalled();
+	});
+
+	it("continues delegation when hot cache update fails", async () => {
+		const env = createMockEnv();
+		const deps = createMockDeps({
+			updateHotCache: vi.fn().mockRejectedValue(new Error("LLM call exploded")),
+		});
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Should still spawn container",
+				messageId: 702,
+			},
+			deps,
+		);
+
+		// Container should still be spawned despite hot cache failure
 		expect(deps.createContainer).toHaveBeenCalledOnce();
 	});
 
