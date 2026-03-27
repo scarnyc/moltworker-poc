@@ -30,7 +30,8 @@ export interface GranolaDeps {
 	createClient: (env: GranolaEnv) => GranolaMcpClient;
 }
 
-const KV_TOKEN_KEY = "granola:access_token";
+const KV_ACCESS_TOKEN_KEY = "granola:access_token";
+const KV_REFRESH_TOKEN_KEY = "granola:refresh_token";
 
 const defaultDeps: GranolaDeps = {
 	createClient: (env: GranolaEnv) => {
@@ -38,7 +39,7 @@ const defaultDeps: GranolaDeps = {
 
 		const getToken = async () => {
 			if (cachedToken) return cachedToken;
-			const kvToken = await env.KV.get(KV_TOKEN_KEY).catch(() => null);
+			const kvToken = await env.KV.get(KV_ACCESS_TOKEN_KEY).catch(() => null);
 			if (kvToken) {
 				cachedToken = kvToken;
 				return kvToken;
@@ -49,14 +50,24 @@ const defaultDeps: GranolaDeps = {
 		const canRefresh = env.GRANOLA_REFRESH_TOKEN && env.GRANOLA_CLIENT_ID;
 		const onTokenRefresh = canRefresh
 			? async () => {
+					// Invalidate stale cached token so getToken() fetches fresh on retry
+					cachedToken = null;
+					// Use rotated refresh token from KV if available, otherwise use secret
+					const kvRefresh = await env.KV.get(KV_REFRESH_TOKEN_KEY).catch(() => null);
 					const result = await refreshGranolaToken({
 						clientId: env.GRANOLA_CLIENT_ID,
-						refreshToken: env.GRANOLA_REFRESH_TOKEN,
+						refreshToken: kvRefresh ?? env.GRANOLA_REFRESH_TOKEN,
 					});
 					const ttl = Math.max(result.expiresIn - 60, 60);
-					await env.KV.put(KV_TOKEN_KEY, result.accessToken, { expirationTtl: ttl }).catch(
-						() => {},
+					await env.KV.put(KV_ACCESS_TOKEN_KEY, result.accessToken, { expirationTtl: ttl }).catch(
+						(err) => console.error("granola: KV put access_token failed:", err),
 					);
+					// Store rotated refresh token if the server issued a new one
+					if (result.newRefreshToken) {
+						await env.KV.put(KV_REFRESH_TOKEN_KEY, result.newRefreshToken).catch((err) =>
+							console.error("granola: KV put refresh_token failed:", err),
+						);
+					}
 					cachedToken = result.accessToken;
 					return result.accessToken;
 				}

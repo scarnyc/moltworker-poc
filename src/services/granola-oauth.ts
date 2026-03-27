@@ -2,27 +2,30 @@ import { validateEgressUrl } from "../security/network-policy";
 
 const GRANOLA_TOKEN_URL = "https://mcp-auth.granola.ai/oauth2/token";
 
-interface GranolaOAuthCredentials {
+export interface GranolaOAuthCredentials {
 	clientId: string;
 	refreshToken: string;
 }
 
-interface TokenResult {
+export interface GranolaTokenResult {
 	accessToken: string;
 	expiresIn: number;
+	/** New refresh token if the server rotated it; undefined if unchanged. */
+	newRefreshToken?: string;
 }
 
 interface GranolaTokenResponse {
 	access_token: string;
 	expires_in: number;
 	token_type: string;
+	refresh_token?: string;
 }
 
 /**
  * Refresh a Granola OAuth access token using the stored refresh token.
  * Granola uses PKCE (public client) — no client_secret needed.
  */
-export async function refreshGranolaToken(creds: GranolaOAuthCredentials): Promise<TokenResult> {
+export async function refreshGranolaToken(creds: GranolaOAuthCredentials): Promise<GranolaTokenResult> {
 	validateEgressUrl(GRANOLA_TOKEN_URL);
 
 	const body = new URLSearchParams({
@@ -54,5 +57,6 @@ export async function refreshGranolaToken(creds: GranolaOAuthCredentials): Promi
 	return {
 		accessToken: data.access_token,
 		expiresIn: data.expires_in,
+		...(data.refresh_token ? { newRefreshToken: data.refresh_token } : {}),
 	};
 }

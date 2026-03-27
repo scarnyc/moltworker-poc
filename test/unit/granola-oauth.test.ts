@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { refreshGranolaToken } from "../../src/services/granola-oauth";
+import * as networkPolicy from "../../src/security/network-policy";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
+const validateSpy = vi.spyOn(networkPolicy, "validateEgressUrl");
 
 describe("refreshGranolaToken", () => {
 	it("exchanges refresh token for new access token", async () => {
@@ -89,5 +91,43 @@ describe("refreshGranolaToken", () => {
 		expect(mockFetch.mock.calls[0][1].headers["Content-Type"]).toBe(
 			"application/x-www-form-urlencoded",
 		);
+	});
+
+	it("calls validateEgressUrl before fetch", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ access_token: "tok", expires_in: 3600, token_type: "Bearer" }),
+		});
+
+		await refreshGranolaToken({ clientId: "c", refreshToken: "r" });
+
+		expect(validateSpy).toHaveBeenCalledWith("https://mcp-auth.granola.ai/oauth2/token");
+	});
+
+	it("returns newRefreshToken when server rotates refresh token", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({
+				access_token: "new-at",
+				expires_in: 3600,
+				token_type: "Bearer",
+				refresh_token: "rotated-rt",
+			}),
+		});
+
+		const result = await refreshGranolaToken({ clientId: "c", refreshToken: "r" });
+
+		expect(result.newRefreshToken).toBe("rotated-rt");
+	});
+
+	it("omits newRefreshToken when server does not rotate", async () => {
+		mockFetch.mockResolvedValueOnce({
+			ok: true,
+			json: async () => ({ access_token: "at", expires_in: 3600, token_type: "Bearer" }),
+		});
+
+		const result = await refreshGranolaToken({ clientId: "c", refreshToken: "r" });
+
+		expect(result.newRefreshToken).toBeUndefined();
 	});
 });
