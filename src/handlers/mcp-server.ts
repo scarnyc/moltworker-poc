@@ -40,6 +40,7 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	browser_evaluate: 15_000,
 	mem_search: 15_000,
 	workspace_ls: 10_000,
+	batch_web_action: 120_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;

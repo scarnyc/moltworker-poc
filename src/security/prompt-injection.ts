@@ -106,6 +106,7 @@ const HIGH_RISK_TOOLS = new Set([
 	"google_calendar_events",
 	"google_calendar_list",
 	"google_drive_list",
+	"batch_web_action",
 ]);
 
 /**
