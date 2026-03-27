@@ -151,9 +151,22 @@ export async function handleTelegramDelegation(
 				>,
 			);
 		} catch (hotCacheErr) {
-			console.error(
-				`[telegram-delegation] MEMORY.md hot cache update failed (non-fatal): ${hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr)}`,
+			const errMsg = filterCredentials(
+				hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr),
 			);
+			console.error(
+				`[telegram-delegation] MEMORY.md hot cache update failed (non-fatal) [req=${requestId}, session=${sessionId}]: ${errMsg}`,
+			);
+			try {
+				await auditLogger.log({
+					request_id: requestId,
+					action: "telegram_delegation_hot_cache_failure",
+					actor: `telegram:${request.chatId}`,
+					details: JSON.stringify({ sessionId, error: errMsg }),
+				});
+			} catch {
+				/* best-effort audit */
+			}
 		}
 	}
 

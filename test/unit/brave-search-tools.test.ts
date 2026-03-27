@@ -275,6 +275,33 @@ describe("extractBraveResults", () => {
 		expect(result.infobox?.description).toHaveLength(500);
 	});
 
+	it("handles non-string title/url fields gracefully", () => {
+		const data = {
+			query: { original: "test" },
+			web: {
+				results: [
+					{ title: 42, url: null, description: "valid" },
+					{ title: undefined, url: true },
+				],
+			},
+		};
+		const result = extractBraveResults(data, 5);
+		expect(result.web[0].title).toBe("");
+		expect(result.web[0].url).toBe("");
+		expect(result.web[1].title).toBe("");
+		expect(result.web[1].url).toBe("");
+	});
+
+	it("returns typed query object with original and altered fields", () => {
+		const data = {
+			query: { original: "cf workers", altered: "cloudflare workers" },
+			web: { results: [] },
+		};
+		const result = extractBraveResults(data, 5);
+		expect(result.query?.original).toBe("cf workers");
+		expect(result.query?.altered).toBe("cloudflare workers");
+	});
+
 	it("handler uses extractBraveResults to reduce output size", async () => {
 		const largeApiResponse = {
 			query: { original: "test" },

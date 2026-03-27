@@ -49,6 +49,7 @@ export interface HotCacheResult {
 	readonly entriesProcessed: number;
 	readonly linesWritten: number;
 	readonly error?: string;
+	readonly reason?: "fresh" | "no-entries" | "empty-llm" | "error";
 }
 
 export interface HotCacheDeps {
@@ -97,17 +98,29 @@ export async function updateMemoryHotCache(
 ): Promise<HotCacheResult> {
 	try {
 		// 0. Staleness check — skip if MEMORY.md was written recently (avoids redundant LLM calls)
-		const headObj = await env.R2_WORKSPACE.head(MEMORY_MD_KEY);
-		const effectiveStaleness = deps.stalenessMs ?? STALENESS_MS;
+		let headObj: R2Object | null = null;
+		try {
+			headObj = await env.R2_WORKSPACE.head(MEMORY_MD_KEY);
+		} catch (headErr) {
+			console.warn(
+				`[hot-cache] R2 head check failed — proceeding with update: ${headErr instanceof Error ? headErr.message : String(headErr)}`,
+			);
+		}
+		const effectiveStaleness = Math.max(0, deps.stalenessMs ?? STALENESS_MS);
 		if (headObj?.uploaded && Date.now() - headObj.uploaded.getTime() < effectiveStaleness) {
-			return { updated: false, entriesProcessed: 0, linesWritten: 0 };
+			return { updated: false, entriesProcessed: 0, linesWritten: 0, reason: "fresh" as const };
 		}
 
 		// 1. Query D1 for recent diary entries (last 48h)
 		const entries = await queryRecentDiaries(env.DB);
 
 		if (entries.length < MIN_ENTRIES_FOR_UPDATE) {
-			return { updated: false, entriesProcessed: 0, linesWritten: 0 };
+			return {
+				updated: false,
+				entriesProcessed: 0,
+				linesWritten: 0,
+				reason: "no-entries" as const,
+			};
 		}
 
 		// 2. Read current MEMORY.md from R2
@@ -122,6 +135,7 @@ export async function updateMemoryHotCache(
 				entriesProcessed: entries.length,
 				linesWritten: 0,
 				error: "LLM returned empty content",
+				reason: "empty-llm" as const,
 			};
 		}
 
@@ -157,6 +171,7 @@ export async function updateMemoryHotCache(
 			entriesProcessed: 0,
 			linesWritten: 0,
 			error: safeMessage,
+			reason: "error" as const,
 		};
 	}
 }

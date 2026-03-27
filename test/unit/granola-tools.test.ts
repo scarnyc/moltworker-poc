@@ -217,4 +217,12 @@ describe("truncateGranolaContent", () => {
 		expect(result.notes).toHaveLength(2000);
 		expect(result.notes).not.toContain("[truncated]");
 	});
+
+	it("truncates top-level strings exceeding limit", () => {
+		const longString = "x".repeat(3000);
+		const result = truncateGranolaContent(longString);
+		expect(typeof result).toBe("string");
+		expect((result as string).length).toBe(2000 + " [truncated]".length);
+		expect(result as string).toContain(" [truncated]");
+	});
 });
