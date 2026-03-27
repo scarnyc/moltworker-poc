@@ -1,18 +1,22 @@
 import type { Context } from "hono";
 import { detectCacheUsage, getCacheStrategy } from "../routing/prompt-cache";
 import {
-	type ProviderName,
 	ModelNameSchema,
+	type ProviderName,
 	resolveProviderOrDefault,
 } from "../routing/provider-config";
 import { anthropicTransformer } from "../routing/transformers/anthropic";
 import { googleTransformer } from "../routing/transformers/google";
 import { openaiTransformer } from "../routing/transformers/openai";
 import type { RequestTransformer, ResponseNormalizer } from "../routing/transformers/types";
-import { AuditLogger } from "../services/audit-logger";
-import { trackTokenUsage, checkContextPressure, type PressureDeps } from "../services/context-pressure";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
+import { AuditLogger } from "../services/audit-logger";
+import {
+	type PressureDeps,
+	checkContextPressure,
+	trackTokenUsage,
+} from "../services/context-pressure";
 import type { Env } from "../types";
 
 /** LLM proxy timeout — longer than MCP tool default (30s) because reasoning models can take 60-90s */
@@ -72,6 +76,12 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		(c.get("auditLogger" as never) as AuditLogger | undefined) ?? new AuditLogger(c.env.DB);
 	const sessionId = c.req.header("X-Session-ID") ?? "";
 
+	// Construct PressureDeps once — reused for pressure check, non-streaming tracking, and streaming tracking
+	const pressureDeps: PressureDeps = {
+		kvGet: (key) => c.env.KV.get(key),
+		kvPut: (key, value, opts) => c.env.KV.put(key, value, opts),
+	};
+
 	// 1. Parse body — reject malformed JSON early
 	let body: Record<string, unknown>;
 	try {
@@ -130,17 +140,14 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 
 	// Context pressure signaling (R11)
 	if (sessionId) {
-		const pressureDeps: PressureDeps = {
-			kvGet: (key) => c.env.KV.get(key),
-			kvPut: (key, value, opts) => c.env.KV.put(key, value, opts),
-		};
 		const pressureMsg = await checkContextPressure(sessionId, pressureDeps);
 		if (pressureMsg) {
 			// Inject pressure signal into messages or input
 			if (body.messages && Array.isArray(body.messages)) {
 				body.messages = [{ role: "system" as const, content: pressureMsg }, ...body.messages];
 			} else if (body.input != null) {
-				const originalInput = typeof body.input === "string" ? body.input : JSON.stringify(body.input);
+				const originalInput =
+					typeof body.input === "string" ? body.input : JSON.stringify(body.input);
 				body.input = `${pressureMsg}\n\n${originalInput}`;
 			}
 		}
@@ -277,16 +284,14 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 
 				// Track token usage for context pressure (R11)
 				if (sessionId && normalized.usage) {
-					const pressureDeps: PressureDeps = {
-						kvGet: (key) => c.env.KV.get(key),
-						kvPut: (key, value, opts) => c.env.KV.put(key, value, opts),
-					};
-					trackTokenUsage(sessionId, {
-						prompt_tokens: normalized.usage.prompt_tokens ?? 0,
-						completion_tokens: normalized.usage.completion_tokens ?? 0,
-					}, pressureDeps).catch((err) =>
-						console.error(`[${requestId}] token tracking failed:`, err),
-					);
+					trackTokenUsage(
+						sessionId,
+						{
+							prompt_tokens: normalized.usage.prompt_tokens ?? 0,
+							completion_tokens: normalized.usage.completion_tokens ?? 0,
+						},
+						pressureDeps,
+					).catch((err) => console.error(`[${requestId}] token tracking failed:`, err));
 				}
 
 				// Scrub credentials and PII from response content (Invariants #1, #10)
@@ -353,10 +358,6 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		// Track token usage from streaming responses (R11)
 		if (sessionId && body.stream && response.body) {
 			let tailBuffer = "";
-			const pressureDeps: PressureDeps = {
-				kvGet: (key) => c.env.KV.get(key),
-				kvPut: (key, value, opts) => c.env.KV.put(key, value, opts),
-			};
 			const transform = new TransformStream<Uint8Array, Uint8Array>({
 				transform(chunk, controller) {
 					controller.enqueue(chunk);
@@ -367,26 +368,57 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					}
 				},
 				flush() {
-					const usageMatch = tailBuffer.match(/"usage"\s*:\s*\{[^}]+\}/);
-					if (usageMatch) {
-						try {
-							const usageJson = JSON.parse(`{${usageMatch[0]}}`);
-							const usage = usageJson.usage;
-							if (usage?.prompt_tokens != null) {
-								trackTokenUsage(sessionId, {
-									prompt_tokens: usage.prompt_tokens ?? 0,
-									completion_tokens: usage.completion_tokens ?? 0,
-								}, pressureDeps).catch((err) =>
-									console.warn(`[${requestId}] streaming token tracking failed:`, err instanceof Error ? err.message : err),
-								);
+					// Brace-counting parser — handles nested objects like
+					// {"usage": {"prompt_tokens": 10, "prompt_tokens_details": {"cached_tokens": 50}, ...}}
+					const usageStart = tailBuffer.indexOf('"usage"');
+					if (usageStart >= 0) {
+						const braceStart = tailBuffer.indexOf("{", usageStart);
+						if (braceStart >= 0) {
+							let depth = 0;
+							let braceEnd = -1;
+							for (let i = braceStart; i < tailBuffer.length; i++) {
+								if (tailBuffer[i] === "{") depth++;
+								else if (tailBuffer[i] === "}") {
+									depth--;
+									if (depth === 0) {
+										braceEnd = i;
+										break;
+									}
+								}
 							}
-						} catch (parseErr) {
-							console.warn(`[${requestId}] streaming usage extraction failed:`, parseErr instanceof Error ? parseErr.message : parseErr);
+							if (braceEnd > braceStart) {
+								const usageStr = tailBuffer.slice(braceStart, braceEnd + 1);
+								try {
+									const usage = JSON.parse(usageStr);
+									if (usage?.prompt_tokens != null) {
+										trackTokenUsage(
+											sessionId,
+											{
+												prompt_tokens: usage.prompt_tokens ?? 0,
+												completion_tokens: usage.completion_tokens ?? 0,
+											},
+											pressureDeps,
+										).catch((err) =>
+											console.warn(
+												`[${requestId}] streaming token tracking failed:`,
+												err instanceof Error ? err.message : err,
+											),
+										);
+									}
+								} catch (parseErr) {
+									console.warn(
+										`[${requestId}] streaming usage extraction failed:`,
+										parseErr instanceof Error ? parseErr.message : parseErr,
+									);
+								}
+							}
 						}
 					}
 				},
 			});
 
+			// Note: only Content-Type is forwarded (matches step-6 passthrough behavior).
+			// If step 6 adds more headers in the future, update this return path too.
 			return new Response(response.body.pipeThrough(transform), {
 				status: response.status,
 				headers: {
