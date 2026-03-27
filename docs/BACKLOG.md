@@ -23,19 +23,20 @@
 - [x] Moltworkers CF architecture is fire and forget, OC doesn’t respond to all messages: "Sorry, something went wrong processing your request. Please try again." - how do we enable true multi-turn conversations with session persistence in OC? "I’m missing the bit right before this on my side. What do you want me to go ahead with?"
 - [x] Browser-eval is read only and should not require HITL | Telegram HITL confirmation flow works on all requests — moved browser_evaluate + browser_screenshot to `allow` (all 7 browser tools now consistent; Invariant #13 injection scanner remains active)
 - [x] Provide OC with git access
-- [x] Update truncation in OC workspace prompt files: `claude --resume "browser-tool-policy-consistency"``/Users/wills_mac_mini/Will’s Vault/Moltworkers CF/Telegram 400 Error.md`"-User:sign me up for all the newsletters in newsletters.json - sign up my email address
--OC:Sorry, something went wrong processing your request. Please try again." The issue is likely response text exceeding Telegram’s 4096 character limit. The callback sends safeResponse directly without length checking. Confirmed — no length check before sending to Telegram. Line 164 sends safeResponse directly regardless of length. Telegram’s sendMessage API rejects messages over 4096 characters with 400 Bad Request
+- [x] Update truncation in OC workspace prompt files: `claude --resume "browser-tool-policy-consistency"``/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Telegram 400 Error.md`"-User:sign me up for all the newsletters in newsletters.json - sign up my email address  
+-OC:Sorry, something went wrong processing your request. Please try again." The issue is likely response text exceeding Telegram's 4096 character limit. The callback sends safeResponse directly without length checking. Confirmed — no length check before sending to Telegram. Line 164 sends safeResponse directly regardless of length. Telegram's sendMessage API rejects messages over 4096 characters with 400 Bad Request
 - [x] Clarify the purpose of tasks | Task tools — These are custom Worker MCP tools backed by D1 (not OC’s built-in task system). They were built as part of the moltworker Worker MCP server — src/tools/create-task.ts, etc. They store tasks in the D1 database
+- [x] Verify obsidian notes script is being loaded
 - [ ] Verify HITL flow via telegram
 - [ ] Make sure OC doesn’t return markdown and check how its prompt injection works at runtime
-- [ ] Verify obsidian notes script is being loaded
-- [ ] Enable compaction and context pruning in OC
+- [ ] Enable compaction and context pruning in OC | `claude --resume "context-engineering-openclaw"`
 - [ ] Consider project-based workspace structure
 - [ ] Make sure OC can recieve attachements via telegram
 - [ ] Perform a memory purge and workspace reset
 - [ ] Update TASKS.md with the most recent priorities
 
 ## v.3
+- [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
 - [ ] Prevent OC from unapproved self-extensions and downloading skills on its own
 - [ ] Adapt all anthropic skills currently being used in CC for OC
 - [ ] Download top openclaw skills from clawdhub
@@ -46,7 +47,6 @@
 
 - [ ] Cherry pick OpenShell and OpenFang's security patterns (default-deny networking, binary-scoped policies, L7 egress inspection): `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/OpenShell Patterns worth stealing.md` | steal best security patterns from rampart, OC'S security settings, ironclaw, clawsec, VirusTotal, carapace, Cisco OSS scanner, nanoclaw, etc
 - [ ] Research gateway providers w/ E2E encryption (whatsapp + slack)
-- [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
 - [ ] Audit current set of security settings & and make sure that they're working as expected
 - [ ] Audit CF set-up to get recommendations for security (zero trust, WAF, load balancing, guardrails, DLP, etc.) - make sure auth works and we have zero trust enabled
 - [ ] Create an adversarial pen test agent with CF workers - have it scan for vulnerabilities and delegate, open up issues in GH and delegate coding tasks to Claude Code to fix vulnerabilities and issues

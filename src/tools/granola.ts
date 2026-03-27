@@ -2,6 +2,31 @@ import { z } from "zod";
 import { GranolaMcpClient } from "../services/granola-mcp-client";
 import type { Env } from "../types";
 
+const GRANOLA_CONTENT_LIMIT = 2000;
+
+/** Recursively truncate long string fields in Granola API responses to reduce token usage. */
+export function truncateGranolaContent(data: unknown): unknown {
+	if (data === null || data === undefined) return data;
+	if (typeof data === "string") return data;
+	if (typeof data === "number" || typeof data === "boolean") return data;
+	if (Array.isArray(data)) return data.map(truncateGranolaContent);
+	if (typeof data === "object") {
+		const obj = data as Record<string, unknown>;
+		const result: Record<string, unknown> = {};
+		for (const [key, value] of Object.entries(obj)) {
+			if (typeof value === "string" && value.length > GRANOLA_CONTENT_LIMIT) {
+				result[key] = `${value.slice(0, GRANOLA_CONTENT_LIMIT)} [truncated]`;
+			} else if (typeof value === "object" && value !== null) {
+				result[key] = truncateGranolaContent(value);
+			} else {
+				result[key] = value;
+			}
+		}
+		return result;
+	}
+	return data;
+}
+
 export const ListGranolaMeetingsSchema = z.object({
 	time_range: z
 		.enum(["this_week", "last_week", "last_30_days", "custom"])
@@ -48,7 +73,7 @@ export async function listGranolaMeetings(
 	}
 
 	const result = await client.callTool("list_meetings", mcpArgs);
-	return { content: JSON.stringify(result) };
+	return { content: JSON.stringify(truncateGranolaContent(result)) };
 }
 
 export async function getGranolaMeeting(
@@ -63,13 +88,13 @@ export async function getGranolaMeeting(
 		const result = await client.callTool("get_meeting_transcript", {
 			meeting_id: input.id,
 		});
-		return { content: JSON.stringify(result) };
+		return { content: JSON.stringify(truncateGranolaContent(result)) };
 	}
 
 	const result = await client.callTool("get_meetings", {
 		meeting_ids: [input.id],
 	});
-	return { content: JSON.stringify(result) };
+	return { content: JSON.stringify(truncateGranolaContent(result)) };
 }
 
 export async function queryGranolaMeetings(
@@ -82,7 +107,7 @@ export async function queryGranolaMeetings(
 	const result = await client.callTool("query_granola_meetings", {
 		query: input.query,
 	});
-	return { content: JSON.stringify(result) };
+	return { content: JSON.stringify(truncateGranolaContent(result)) };
 }
 
 export const listGranolaMeetingsTool = {

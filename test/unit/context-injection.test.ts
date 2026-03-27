@@ -33,9 +33,7 @@ describe("formatContextForInjection", () => {
 	});
 
 	it("formats a single assistant turn with **V:** label", () => {
-		const turns: SessionTurn[] = [
-			makeTurn({ role: "assistant", content: "Hi, how can I help?" }),
-		];
+		const turns: SessionTurn[] = [makeTurn({ role: "assistant", content: "Hi, how can I help?" })];
 		const result = formatContextForInjection(turns);
 		expect(result).toBe("**V:** Hi, how can I help?");
 	});
@@ -62,7 +60,13 @@ describe("formatContextForInjection", () => {
 		// Build many turns that together exceed a small budget
 		const turns: SessionTurn[] = [];
 		for (let i = 1; i <= 8; i++) {
-			turns.push(makeTurn({ turn_number: i, role: "user", content: `Message number ${i} with some extra padding to fill chars` }));
+			turns.push(
+				makeTurn({
+					turn_number: i,
+					role: "user",
+					content: `Message number ${i} with some extra padding to fill chars`,
+				}),
+			);
 		}
 
 		// Use a tight budget: ~200 chars forces truncation
@@ -150,7 +154,7 @@ describe("formatContextForInjection", () => {
 	});
 
 	it("uses CONTEXT_MAX_CHARS as default maxChars when not supplied", () => {
-		// Enough short turns that they'd fit in 12000 chars — all should appear
+		// Enough short turns that they'd fit in CONTEXT_MAX_CHARS — all should appear
 		const turns: SessionTurn[] = [
 			makeTurn({ turn_number: 1, role: "user", content: "Short message one" }),
 			makeTurn({ turn_number: 2, role: "assistant", content: "Short reply two" }),

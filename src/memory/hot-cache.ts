@@ -28,6 +28,9 @@ const MEMORY_MD_KEY = "workspace/MEMORY.md";
 /** If no diary entries exist, skip the LLM call and use existing MEMORY.md */
 const MIN_ENTRIES_FOR_UPDATE = 1;
 
+/** Staleness window — skip update if MEMORY.md was written within this period */
+const STALENESS_MS = 30 * 60 * 1000; // 30 minutes
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -50,6 +53,8 @@ export interface HotCacheResult {
 
 export interface HotCacheDeps {
 	fetchLlm: (url: string, init: RequestInit) => Promise<Response>;
+	/** Override staleness window (ms) for testing. Defaults to STALENESS_MS (30 min). */
+	stalenessMs?: number;
 }
 
 const defaultDeps: HotCacheDeps = {
@@ -91,6 +96,13 @@ export async function updateMemoryHotCache(
 	deps: HotCacheDeps = defaultDeps,
 ): Promise<HotCacheResult> {
 	try {
+		// 0. Staleness check — skip if MEMORY.md was written recently (avoids redundant LLM calls)
+		const headObj = await env.R2_WORKSPACE.head(MEMORY_MD_KEY);
+		const effectiveStaleness = deps.stalenessMs ?? STALENESS_MS;
+		if (headObj?.uploaded && Date.now() - headObj.uploaded.getTime() < effectiveStaleness) {
+			return { updated: false, entriesProcessed: 0, linesWritten: 0 };
+		}
+
 		// 1. Query D1 for recent diary entries (last 48h)
 		const entries = await queryRecentDiaries(env.DB);
 
@@ -115,7 +127,10 @@ export async function updateMemoryHotCache(
 
 		// 4. Enforce line cap
 		const lines = updatedMemory.split("\n");
-		const capped = lines.length > MEMORY_MD_MAX_LINES ? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n") : updatedMemory;
+		const capped =
+			lines.length > MEMORY_MD_MAX_LINES
+				? lines.slice(0, MEMORY_MD_MAX_LINES).join("\n")
+				: updatedMemory;
 
 		// 5. Scrub credentials from LLM output before persistence (Invariant #5, defense-in-depth)
 		const scrubbedMemory = filterCredentials(capped);
@@ -166,7 +181,9 @@ async function queryRecentDiaries(db: D1Database): Promise<DiaryEntry[]> {
 async function readCurrentMemory(r2: R2Bucket): Promise<string> {
 	const obj = await r2.get(MEMORY_MD_KEY);
 	if (!obj) {
-		console.warn(`[hot-cache] No existing MEMORY.md found at ${MEMORY_MD_KEY} — will compose from scratch`);
+		console.warn(
+			`[hot-cache] No existing MEMORY.md found at ${MEMORY_MD_KEY} — will compose from scratch`,
+		);
 		return "";
 	}
 	return obj.text();
@@ -215,7 +232,9 @@ async function composeMEMORY(
 
 	if (!response.ok) {
 		const errorText = await response.text().catch(() => "");
-		throw new Error(`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`);
+		throw new Error(
+			`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
+		);
 	}
 
 	const data = (await response.json()) as {
@@ -230,7 +249,10 @@ async function composeMEMORY(
 	}
 
 	// Strip markdown code fences if the model wraps its output
-	const cleaned = text.replace(/^```(?:markdown)?\n?/, "").replace(/\n?```$/, "").trim();
+	const cleaned = text
+		.replace(/^```(?:markdown)?\n?/, "")
+		.replace(/\n?```$/, "")
+		.trim();
 
 	// Invariant #1/#5: LLM may hallucinate credential-like patterns — scrub before persistence
 	return scrubPii(filterCredentials(cleaned));

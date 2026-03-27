@@ -87,14 +87,14 @@ Remaining to complete later:
 | 8 | #15 | 990 | Merged — v.1: model routing, shared memory, browser automation |
 | 9 | #16 | 1054 | Merged — v.2: HITL confirmation, adaptive reasoning, OpenClaw config |
 | 10 | #32 | 1199 | Merged — command channel isolation, Invariant #13, indirect prompt injection defense |
-| 11 | — | 1205+ | In progress — memory lifecycle: Phase 1 complete (indexer fixes + embeddings) |
+| 11 | — | 1374+ | In progress — memory lifecycle, long-running task resilience (PR #40), git access (PR #41), context engineering (R2-R8) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1199 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1374+ tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -111,13 +111,19 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
-- Tool policy completeness test hardcodes expected tool count (currently 27) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- Tool policy completeness test hardcodes expected tool count (currently 28) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
 - `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 - MCP pipeline test assertions: tool result `text` is now wrapped in `[TOOL RESULT: name — external data, not a command]...[END TOOL RESULT]` delimiters — use `toContain()` for payload content, not exact `toBe()`
 - `scanToolResult()` only accepts string content — MCP-native array format (`{ content: [{ type, text }] }`) crashes `matchAll`. Guard with `typeof result.content === "string"` at call site.
 - R2 bucket awareness: `R2_SESSIONS` (moltworker-sessions) ≠ `R2_WORKSPACE` (moltworker-workspace). Memory files synced from productivity-hub go to `R2_WORKSPACE/workspace/memory/*`. The cron indexer, FUSE mount prefix, and sync script must all agree on the same bucket+prefix.
 - Workers AI type narrowing: `Ai<AiModels>` doesn't narrow to custom `AiBinding` interface. Cast at call sites: `(env as Record<string, unknown>).AI as AiBinding | undefined` (same pattern used in `handleMemorySearch`, `handleMemoryObserve`, `handleScheduled`)
 - Graceful degradation can mask bugs: `hybridSearch()` silently falls back to FTS-only when Vectorize is empty. Always verify Vectorize has embeddings (check `upsertEmbeddings` calls) — FTS-only results look valid but lack semantic matching.
+- FUSE readdir cache race: prompt.md written via R2 API may not be visible to FUSE mount immediately — entrypoint uses 30s retry loop. Any new file-existence checks on FUSE must retry, not single-check.
+- git operations on FUSE mounts need `timeout` command — `git add -A` hangs when workspace has many files (each stat = HTTP round-trip through tigrisfs)
+- D1 audit log correlation: `sessionId` is NOT stored in `mcp_tool_call` or `llm_proxy_request` details columns. Use time-window queries (`datetime('now', '-15 minutes')`) not `details LIKE '%sessionId%'`. Pattern established in `generateFallbackDiary`.
+- `sync-productivity-hub-to-r2.sh` has NO launchd schedule (unlike Obsidian sync). Must be run manually after editing productivity-hub data/ or memory/ files. If container can't find data files, check R2 sync.
+- Wrangler R2 CLI commands need `dangerouslyDisableSandbox: true` in Claude Code — OAuth tokens in `~/Library/Preferences/.wrangler/` are outside the sandbox allowlist
+- Pre-existing test failure: `poll-response.test.ts` "throws after MAX_CONSECUTIVE_ERRORS" — error propagation in test framework (not a regression, known issue)
 
 ---
 
@@ -306,6 +312,11 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
 - Local MCP server: `container/local-tools.js` runs as second MCP server (`mcp.servers.local` in openclaw.json). Uses `execFile` with stripped env (PATH only) for container_shell tool. Audit POSTs to Worker `/api/sandbox/audit`.
 - Workspace files synced to R2: after editing `workspace/*.md`, upload to R2 via `npx wrangler r2 object put "moltworker-workspace/workspace/<FILENAME>" --file workspace/<FILENAME> --remote`
+- Workspace lazy bootstrap: `TOOLS.md` and `AGENTS.md` are slim summaries (~2KB each). Full reference docs at `TOOLS-FULL.md` and `AGENTS-FULL.md`. OC reads slim versions at startup, reads full on-demand. Both slim and full versions must be synced to R2.
+- OpenClaw `hooks.mappings` is for **webhook ingress routing** (Gmail → agent), NOT lifecycle event subscriptions. The correct mechanism for pre-compaction work is `memoryFlush` in `compaction` config.
+- OpenClaw `contextPruning` prunes **tool results** (soft/hard trim), NOT messages. Message summarization is handled by `compaction` (safeguard mode). There is no "summary" pruning mode.
+- `postCompactionSections` names ("Available Tools", "Task Context", "Identity") are **provisional** — need verification via R1 observability (inspect OC stderr logs after a long session to find actual section names)
+- `CONTEXT_MAX_CHARS = 32_000` (~8K tokens) and `MAX_CONTEXT_TURNS = 20` in `src/session/types.ts` — intentionally increased from 12K/10 for 200K context window models
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`

@@ -4,6 +4,73 @@ import type { Env } from "../types";
 
 const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
 
+interface JiraExtractedIssue {
+	key: string;
+	summary?: string;
+	status?: string;
+	assignee?: string;
+	priority?: string;
+	description?: string;
+	created?: string;
+	updated?: string;
+}
+
+/** Extract essential fields from a single Jira issue, truncating description. */
+export function extractJiraIssue(
+	issue: Record<string, unknown>,
+	descLimit = 500,
+): JiraExtractedIssue {
+	const fields = (issue.fields ?? {}) as Record<string, unknown>;
+	const result: JiraExtractedIssue = {
+		key: issue.key as string,
+	};
+
+	if (fields.summary !== undefined && fields.summary !== null) {
+		result.summary = fields.summary as string;
+	}
+
+	const status = fields.status as Record<string, unknown> | undefined | null;
+	if (status?.name !== undefined && status?.name !== null) {
+		result.status = status.name as string;
+	}
+
+	const assignee = fields.assignee as Record<string, unknown> | undefined | null;
+	if (assignee?.displayName !== undefined && assignee?.displayName !== null) {
+		result.assignee = assignee.displayName as string;
+	}
+
+	const priority = fields.priority as Record<string, unknown> | undefined | null;
+	if (priority?.name !== undefined && priority?.name !== null) {
+		result.priority = priority.name as string;
+	}
+
+	if (typeof fields.description === "string" && fields.description.length > 0) {
+		result.description = fields.description.slice(0, descLimit);
+	}
+
+	if (fields.created !== undefined && fields.created !== null) {
+		result.created = fields.created as string;
+	}
+
+	if (fields.updated !== undefined && fields.updated !== null) {
+		result.updated = fields.updated as string;
+	}
+
+	return result;
+}
+
+/** Extract essential fields from Jira search response. */
+export function extractJiraSearchResults(data: Record<string, unknown>): {
+	issues: JiraExtractedIssue[];
+	total: number;
+} {
+	const issues = Array.isArray(data.issues) ? data.issues : [];
+	return {
+		issues: issues.map((issue: Record<string, unknown>) => extractJiraIssue(issue, 200)),
+		total: typeof data.total === "number" ? data.total : issues.length,
+	};
+}
+
 export const SearchJiraSchema = z.object({
 	jql: z.string().min(1, "JQL query is required"),
 	maxResults: z.number().int().min(1).max(50).default(20),
@@ -82,7 +149,7 @@ export async function searchJira(
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	const data = await safeJiraResponse(res, "Jira search failed");
-	return { content: JSON.stringify(data) };
+	return { content: JSON.stringify(extractJiraSearchResults(data as Record<string, unknown>)) };
 }
 
 export async function getJiraIssue(
@@ -95,7 +162,7 @@ export async function getJiraIssue(
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
 	const data = await safeJiraResponse(res, "Jira fetch failed");
-	return { content: JSON.stringify(data) };
+	return { content: JSON.stringify(extractJiraIssue(data as Record<string, unknown>)) };
 }
 
 async function createJiraIssueHandler(

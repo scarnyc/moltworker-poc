@@ -23,6 +23,8 @@
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
 import type { ContainerInstance } from "../container/openclaw-container";
+import type { HotCacheResult } from "../memory/hot-cache";
+import { updateMemoryHotCache } from "../memory/hot-cache";
 import { filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
@@ -65,6 +67,11 @@ export type DelegationEnv = Pick<
 	// R2 FUSE mount credentials (S3-compatible, for container filesystem)
 	R2_ACCESS_KEY_ID?: string;
 	R2_SECRET_ACCESS_KEY?: string;
+	// MEMORY.md hot cache — optional bindings (graceful skip when absent)
+	R2_WORKSPACE?: R2Bucket;
+	AI_GATEWAY_BASE?: string;
+	GOOGLE_AI_KEY?: string;
+	CF_AIG_TOKEN?: string;
 };
 
 /**
@@ -74,11 +81,15 @@ export type DelegationEnv = Pick<
 export interface DelegationDeps {
 	createContainer: typeof createOpenClawContainer;
 	refreshToken: typeof refreshReadOnlyToken;
+	updateHotCache: (
+		env: Pick<Env, "DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN">,
+	) => Promise<HotCacheResult>;
 }
 
 const defaultDeps: DelegationDeps = {
 	createContainer: createOpenClawContainer,
 	refreshToken: refreshReadOnlyToken,
+	updateHotCache: updateMemoryHotCache,
 };
 
 /**
@@ -129,10 +140,22 @@ export async function handleTelegramDelegation(
 		return;
 	}
 
-	// Note: MEMORY.md hot cache update is NOT called here because DelegationEnv
-	// lacks the required bindings (R2_WORKSPACE, AI_GATEWAY_BASE, GOOGLE_AI_KEY, CF_AIG_TOKEN).
-	// The scheduled handler updates MEMORY.md before each briefing. For ad-hoc Telegram
-	// sessions, OC reads the MEMORY.md that was last composed by the cron or consolidation job.
+	// Update MEMORY.md hot cache (best-effort) — ensures ad-hoc sessions get fresh memory.
+	// The staleness check inside updateMemoryHotCache skips redundant LLM calls (<30 min).
+	if (env.R2_WORKSPACE && env.AI_GATEWAY_BASE && env.GOOGLE_AI_KEY && env.CF_AIG_TOKEN) {
+		try {
+			await deps.updateHotCache(
+				env as Pick<
+					Env,
+					"DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN"
+				>,
+			);
+		} catch (hotCacheErr) {
+			console.error(
+				`[telegram-delegation] MEMORY.md hot cache update failed (non-fatal): ${hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr)}`,
+			);
+		}
+	}
 
 	let container: ContainerInstance | undefined;
 
