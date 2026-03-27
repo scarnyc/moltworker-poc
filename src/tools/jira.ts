@@ -256,6 +256,7 @@ export const getJiraIssueTool = {
 	inputSchema: GetJiraIssueSchema,
 	requiresHitl: false as const,
 	credentialKey: "ATLASSIAN_API_TOKEN",
+	summarizable: true as const,
 	handler: getJiraIssue,
 };
 

@@ -169,6 +169,26 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 		],
 	},
 
+	// Batch Web Action — SSRF rules on stringified actions array (defense-in-depth;
+	// underlying browser tools have their own SSRF validation too).
+	batch_web_action: {
+		approvalMode: "ask",
+		owaspCategory: "web-browse",
+		conditionalRules: [
+			{ field: "actions", pattern: "localhost", action: "deny" },
+			{ field: "actions", pattern: "127\\.", action: "deny" },
+			{ field: "actions", pattern: "10\\.", action: "deny" },
+			{ field: "actions", pattern: "192\\.168\\.", action: "deny" },
+			{
+				field: "actions",
+				pattern: "172\\.(1[6-9]|2[0-9]|3[01])\\.",
+				action: "deny",
+			},
+			{ field: "actions", pattern: "169\\.254\\.", action: "deny" },
+			{ field: "actions", pattern: "metadata\\.google\\.internal", action: "deny" },
+		],
+	},
+
 	// Memory
 	mem_search: { approvalMode: "allow", owaspCategory: "data-read" },
 	// mem_observe: "allow" despite data-write category — deliberate exception.
@@ -230,7 +250,9 @@ function evaluateConditionalRules(
 		const fieldValue = getNestedField(args, rule.field);
 		if (fieldValue === undefined) continue;
 
-		const strValue = String(fieldValue);
+		// Stringify non-primitive values (arrays, objects) so patterns can match
+		// nested content (e.g., batch_web_action.actions containing URLs).
+		const strValue = typeof fieldValue === "string" ? fieldValue : JSON.stringify(fieldValue);
 		// ReDoS safety: reject patterns that are too long or contain nested quantifiers
 		const issue = checkRegexSafety(rule.pattern);
 		if (issue) {

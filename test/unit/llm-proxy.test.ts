@@ -913,4 +913,194 @@ describe("LLM Proxy", () => {
 			expect(prepareCalls.length).toBeGreaterThan(0);
 		});
 	});
+
+	describe("Context Pressure Integration", () => {
+		function createMockKV(store: Map<string, string> = new Map()) {
+			return {
+				get: vi.fn(async (key: string) => store.get(key) ?? null),
+				put: vi.fn(async (key: string, value: string) => {
+					store.set(key, value);
+				}),
+				delete: vi.fn(),
+				list: vi.fn(),
+				getWithMetadata: vi.fn(),
+			};
+		}
+
+		function makeRequestWithSession(
+			path: string,
+			body: Record<string, unknown>,
+			sessionId: string,
+			token = "valid-sandbox-token",
+		): Request {
+			return new Request(`http://localhost/api/sandbox/llm${path}`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`,
+					"X-Session-ID": sessionId,
+				},
+				body: JSON.stringify(body),
+			});
+		}
+
+		it("prepends pressure system message when KV has warning entry", async () => {
+			const kvStore = new Map<string, string>();
+			// Seed KV with a warning-level context usage entry
+			kvStore.set(
+				"session:test-session:context_usage",
+				JSON.stringify({
+					maxPromptTokens: 150000, // above 70% of 200K = 140K threshold
+					totalCompletionTokens: 5000,
+					llmCallCount: 10,
+					pressureLevel: "warning",
+					lastUpdatedAt: new Date().toISOString(),
+				}),
+			);
+			const mockKV = createMockKV(kvStore);
+			const kvEnv = { ...testEnv, KV: mockKV } as unknown as Env;
+
+			let capturedBody = "";
+			mockFetch.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+				capturedBody = init.body as string;
+				return new Response(JSON.stringify({ choices: [{ message: { content: "Hi" } }] }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			});
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequestWithSession(
+					"/v1/chat/completions",
+					{
+						model: "gpt-4.5",
+						messages: [{ role: "user", content: "Hello" }],
+					},
+					"test-session",
+				),
+				undefined,
+				kvEnv,
+			);
+
+			expect(res.status).toBe(200);
+			// Verify KV.get was called to check pressure
+			expect(mockKV.get).toHaveBeenCalledWith("session:test-session:context_usage");
+			// Verify the system message was prepended to the request body
+			const parsed = JSON.parse(capturedBody);
+			expect(parsed.messages[0].role).toBe("system");
+			expect(parsed.messages[0].content).toContain("CONTEXT PRESSURE");
+		});
+
+		it("skips pressure check when X-Session-ID is missing", async () => {
+			const mockKV = createMockKV();
+			const kvEnv = { ...testEnv, KV: mockKV } as unknown as Env;
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(JSON.stringify({ choices: [{ message: { content: "Hi" } }] }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+
+			const app = createTestApp();
+			// Use makeRequest (no X-Session-ID header)
+			const res = await app.request(
+				makeRequest("/v1/chat/completions", {
+					model: "gpt-4.5",
+					messages: [{ role: "user", content: "Hello" }],
+				}),
+				undefined,
+				kvEnv,
+			);
+
+			expect(res.status).toBe(200);
+			// KV.get should NOT be called for pressure check (sessionId is empty)
+			expect(mockKV.get).not.toHaveBeenCalled();
+		});
+
+		it("tracks token usage from non-streaming response via KV write", async () => {
+			const mockKV = createMockKV();
+			const kvEnv = { ...testEnv, KV: mockKV } as unknown as Env;
+
+			// Return an Anthropic response with usage (non-OpenAI triggers normalization which tracks usage)
+			mockFetch.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "msg_track",
+						type: "message",
+						role: "assistant",
+						content: [{ type: "text", text: "Hello" }],
+						model: "claude-opus-4-6",
+						stop_reason: "end_turn",
+						usage: { input_tokens: 100, output_tokens: 50 },
+					}),
+					{ status: 200, headers: { "Content-Type": "application/json" } },
+				),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequestWithSession(
+					"/v1/chat/completions",
+					{
+						model: "claude-opus-4-6",
+						messages: [{ role: "user", content: "Hi" }],
+					},
+					"track-session",
+				),
+				undefined,
+				kvEnv,
+			);
+
+			expect(res.status).toBe(200);
+			// trackTokenUsage is fire-and-forget (.catch), give it a tick
+			await new Promise((r) => setTimeout(r, 50));
+			// Verify KV.put was called with token tracking data
+			expect(mockKV.put).toHaveBeenCalledWith(
+				"session:track-session:context_usage",
+				expect.stringContaining('"maxPromptTokens"'),
+				expect.objectContaining({ expirationTtl: expect.any(Number) }),
+			);
+		});
+
+		it("preserves all chunks in streaming response passthrough", async () => {
+			const mockKV = createMockKV();
+			const kvEnv = { ...testEnv, KV: mockKV } as unknown as Env;
+
+			const streamBody =
+				'data: {"id":"1","choices":[{"delta":{"content":"Hello"}}]}\n\n' +
+				'data: {"id":"1","choices":[{"delta":{"content":" world"}}]}\n\n' +
+				"data: [DONE]\n\n";
+
+			mockFetch.mockResolvedValueOnce(
+				new Response(streamBody, {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				}),
+			);
+
+			const app = createTestApp();
+			const res = await app.request(
+				makeRequestWithSession(
+					"/v1/chat/completions",
+					{
+						model: "gpt-4.5",
+						messages: [{ role: "user", content: "Hi" }],
+						stream: true,
+					},
+					"stream-session",
+				),
+				undefined,
+				kvEnv,
+			);
+
+			expect(res.status).toBe(200);
+			const text = await res.text();
+			// All original chunks must be present
+			expect(text).toContain('"content":"Hello"');
+			expect(text).toContain('"content":" world"');
+			expect(text).toContain("[DONE]");
+		});
+	});
 });

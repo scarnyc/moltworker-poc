@@ -184,8 +184,70 @@ describe("Tool Policy Engine", () => {
 		});
 	});
 
+	describe("conditional rules — batch_web_action SSRF", () => {
+		it("should deny actions containing localhost URLs", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "http://localhost:8080/admin" }],
+				}),
+			).toBe("deny");
+		});
+
+		it("should deny actions containing 127.x.x.x URLs", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "http://127.0.0.1/secret" }],
+				}),
+			).toBe("deny");
+		});
+
+		it("should deny actions containing 10.x.x.x private IPs", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "http://10.0.0.1/internal" }],
+				}),
+			).toBe("deny");
+		});
+
+		it("should deny actions containing 192.168.x.x private IPs", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "http://192.168.1.1/router" }],
+				}),
+			).toBe("deny");
+		});
+
+		it("should deny actions containing metadata.google.internal", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "http://metadata.google.internal/computeMetadata" }],
+				}),
+			).toBe("deny");
+		});
+
+		it("should return ask for safe external URLs", () => {
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [{ navigate_url: "https://example.com" }],
+				}),
+			).toBe("ask");
+		});
+
+		it("should detect SSRF in any action within the batch array", () => {
+			// Private IP buried in second action
+			expect(
+				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "batch_web_action", {
+					actions: [
+						{ navigate_url: "https://example.com" },
+						{ navigate_url: "http://169.254.169.254/latest/meta-data" },
+					],
+				}),
+			).toBe("deny");
+		});
+	});
+
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 27 registered tools", () => {
+		it("should have entries for all 28 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
@@ -203,6 +265,7 @@ describe("Tool Policy Engine", () => {
 				"send_telegram_message",
 				"delegate_code_task",
 				"git_push",
+				"batch_web_action",
 				"browser_navigate",
 				"browser_snapshot",
 				"browser_click",
