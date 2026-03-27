@@ -406,6 +406,22 @@ describe("Jira Tools", () => {
 			expect(result.issues).toEqual([]);
 			expect(result.total).toBe(0);
 		});
+
+		it("filters out issues without valid key", () => {
+			const data = {
+				issues: [
+					{ key: "PROJ-1", fields: { summary: "Valid" } },
+					{ fields: { summary: "No key" } },
+					{ key: 123, fields: { summary: "Numeric key" } },
+					"not an object",
+					null,
+				],
+				total: 5,
+			};
+			const result = extractJiraSearchResults(data);
+			expect(result.issues).toHaveLength(1);
+			expect(result.issues[0].key).toBe("PROJ-1");
+		});
 	});
 
 	describe("extractJiraIssue", () => {
@@ -474,6 +490,44 @@ describe("Jira Tools", () => {
 			expect(result.key).toBe("PROJ-1");
 			expect(result.summary).toBeUndefined();
 			expect(result.status).toBeUndefined();
+		});
+
+		it("throws on missing key field", () => {
+			expect(() => extractJiraIssue({ fields: { summary: "No key" } })).toThrow(
+				"missing required 'key' field",
+			);
+		});
+
+		it("throws on non-string key field", () => {
+			expect(() => extractJiraIssue({ key: 123, fields: { summary: "Numeric key" } })).toThrow(
+				"missing required 'key' field",
+			);
+		});
+
+		it("extracts plain text from ADF description object", () => {
+			const data = {
+				key: "PROJ-1",
+				fields: {
+					summary: "Test",
+					description: {
+						type: "doc",
+						version: 1,
+						content: [
+							{
+								type: "paragraph",
+								content: [{ type: "text", text: "First paragraph." }],
+							},
+							{
+								type: "paragraph",
+								content: [{ type: "text", text: "Second paragraph." }],
+							},
+						],
+					},
+				},
+			};
+			const result = extractJiraIssue(data);
+			expect(result.description).toContain("First paragraph.");
+			expect(result.description).toContain("Second paragraph.");
 		});
 	});
 

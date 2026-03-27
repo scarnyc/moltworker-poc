@@ -634,6 +634,24 @@ describe("handleTelegramDelegation", () => {
 		expect(deps.updateHotCache).not.toHaveBeenCalled();
 	});
 
+	it("skips hot cache when only some AI bindings are present", async () => {
+		const env = createMockEnv();
+		delete (env as any).GOOGLE_AI_KEY; // Only one binding missing
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Partial bindings test",
+				messageId: 703,
+			},
+			deps,
+		);
+
+		expect(deps.updateHotCache).not.toHaveBeenCalled();
+	});
+
 	it("continues delegation when hot cache update fails", async () => {
 		const env = createMockEnv();
 		const deps = createMockDeps({

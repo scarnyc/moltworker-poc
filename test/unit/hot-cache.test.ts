@@ -183,6 +183,7 @@ describe("Memory Hot Cache", () => {
 		expect(result.updated).toBe(false);
 		expect(result.entriesProcessed).toBe(0);
 		expect(result.linesWritten).toBe(0);
+		expect(result.reason).toBe("fresh");
 
 		// Verify LLM was NOT called (staleness short-circuit)
 		// deps.fetchLlm is an async function, not a vi.fn — verify via R2 content unchanged
@@ -190,6 +191,26 @@ describe("Memory Hot Cache", () => {
 		expect(r2Obj).toBeTruthy();
 		const content = await r2Obj?.text();
 		expect(content).toBe("# Fresh Memory\n\nJust written.");
+	});
+
+	it("handles R2 head() failure gracefully and proceeds with update", async () => {
+		await seedDiaryEntry(env.DB, { title: "Entry after head failure" });
+
+		// Override R2_WORKSPACE.head to throw — simulates R2 transient failure
+		const brokenR2 = {
+			...env.R2_WORKSPACE,
+			head: async () => {
+				throw new Error("R2 transient failure");
+			},
+			// Keep get and put working so the update can proceed
+			get: env.R2_WORKSPACE.get.bind(env.R2_WORKSPACE),
+			put: env.R2_WORKSPACE.put.bind(env.R2_WORKSPACE),
+		};
+		const envWithBrokenHead = { ...env, R2_WORKSPACE: brokenR2 };
+
+		const result = await updateMemoryHotCache(envWithBrokenHead, createMockDeps());
+		// Should proceed with update despite head failure (treat as stale)
+		expect(result.updated).toBe(true);
 	});
 
 	it("processes multiple diary entries from different categories", async () => {

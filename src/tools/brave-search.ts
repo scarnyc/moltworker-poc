@@ -26,11 +26,26 @@ interface BraveInfobox {
 	url: string;
 }
 
+/** Truncation limits for Brave Search result fields */
+const BRAVE_WEB_DESC_LIMIT = 300;
+const BRAVE_NEWS_DESC_LIMIT = 200;
+const BRAVE_INFOBOX_DESC_LIMIT = 500;
+const BRAVE_NEWS_CAP = 3;
+
+interface BraveQuery {
+	original?: string;
+	altered?: string;
+}
+
 interface BraveExtractedResults {
 	web: BraveWebResult[];
 	news: BraveNewsResult[];
 	infobox: BraveInfobox | null;
-	query: unknown;
+	query?: BraveQuery;
+}
+
+function safeString(value: unknown, fallback = ""): string {
+	return typeof value === "string" ? value : fallback;
 }
 
 /** Extract only essential fields from Brave Search API response to reduce token usage. */
@@ -41,38 +56,40 @@ export function extractBraveResults(
 	const webResults = (data?.web as Record<string, unknown>)?.results;
 	const webArray = Array.isArray(webResults) ? webResults : [];
 	const web: BraveWebResult[] = webArray.slice(0, count).map((r: Record<string, unknown>) => ({
-		title: (r.title as string) ?? "",
-		url: (r.url as string) ?? "",
-		description: typeof r.description === "string" ? r.description.slice(0, 300) : "",
-		...(r.age !== undefined ? { age: r.age as string } : {}),
+		title: safeString(r.title),
+		url: safeString(r.url),
+		description: safeString(r.description).slice(0, BRAVE_WEB_DESC_LIMIT),
+		...(typeof r.age === "string" ? { age: r.age } : {}),
 	}));
 
 	const newsResults = (data?.news as Record<string, unknown>)?.results;
 	const newsArray = Array.isArray(newsResults) ? newsResults : [];
-	const news: BraveNewsResult[] = newsArray.slice(0, 3).map((r: Record<string, unknown>) => ({
-		title: (r.title as string) ?? "",
-		url: (r.url as string) ?? "",
-		description: typeof r.description === "string" ? r.description.slice(0, 200) : "",
-	}));
+	const news: BraveNewsResult[] = newsArray
+		.slice(0, BRAVE_NEWS_CAP)
+		.map((r: Record<string, unknown>) => ({
+			title: safeString(r.title),
+			url: safeString(r.url),
+			description: safeString(r.description).slice(0, BRAVE_NEWS_DESC_LIMIT),
+		}));
 
 	const infoboxResults = (data?.infobox as Record<string, unknown>)?.results;
 	const firstInfobox = Array.isArray(infoboxResults) ? infoboxResults[0] : undefined;
 	const infobox: BraveInfobox | null = firstInfobox
 		? {
-				title: (firstInfobox.title as string) ?? "",
-				description:
-					typeof firstInfobox.description === "string"
-						? firstInfobox.description.slice(0, 500)
-						: "",
-				url: (firstInfobox.url as string) ?? "",
+				title: safeString(firstInfobox.title),
+				description: safeString(firstInfobox.description).slice(0, BRAVE_INFOBOX_DESC_LIMIT),
+				url: safeString(firstInfobox.url),
 			}
 		: null;
 
+	const rawQuery = data?.query as Record<string, unknown> | undefined;
 	return {
 		web,
 		news,
 		infobox,
-		query: data?.query,
+		query: rawQuery
+			? { original: safeString(rawQuery.original), altered: safeString(rawQuery.altered) }
+			: undefined,
 	};
 }
 
