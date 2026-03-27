@@ -153,6 +153,27 @@ describe("Memory Consolidation", () => {
 		expect(result.linesWritten).toBeLessThanOrEqual(500);
 	});
 
+	it("excludes archived entries from consolidation queries", async () => {
+		// Active entry — should be included
+		await seedEntry(env.DB, {
+			title: "Active entry",
+			contentHash: "hash-active-c1",
+		});
+		// Archived entry — should be excluded
+		await seedEntry(env.DB, {
+			title: "Archived entry",
+			contentHash: "hash-archived-c1",
+		});
+		await env.DB.prepare(
+			"UPDATE memory_entries SET archived_at = datetime('now') WHERE title = 'Archived entry'",
+		).run();
+
+		const result = await handleMemoryConsolidation(env, createMockDeps());
+
+		expect(result.processed).toBe(true);
+		expect(result.entriesLast24h).toBe(1); // Only active entry
+	});
+
 	it("creates audit log entry on success", async () => {
 		await seedEntry(env.DB, { contentHash: "hash-audit-1" });
 

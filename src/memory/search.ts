@@ -54,7 +54,7 @@ export async function searchFts(
 		"SELECT me.id, me.source, me.title, me.content, me.file_path, me.indexed_at, rank " +
 		"FROM memory_fts " +
 		"JOIN memory_entries me ON memory_fts.rowid = me.rowid " +
-		"WHERE memory_fts MATCH ?";
+		"WHERE memory_fts MATCH ? AND me.archived_at IS NULL";
 	const params: (string | number)[] = [safeQuery];
 
 	if (options.source) {
@@ -287,7 +287,7 @@ export async function hybridSearch(
 			try {
 				const row = await db
 					.prepare(
-						"SELECT id, source, title, content, file_path, indexed_at FROM memory_entries WHERE id = ?",
+						"SELECT id, source, title, content, file_path, indexed_at FROM memory_entries WHERE id = ? AND archived_at IS NULL",
 					)
 					.bind(id)
 					.first<{
