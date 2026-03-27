@@ -74,6 +74,20 @@ export type DelegationEnv = Pick<
 	CF_AIG_TOKEN?: string;
 };
 
+/** Bindings required by updateMemoryHotCache — all-or-nothing group. */
+export type HotCacheEnv = Pick<
+	Env,
+	"DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN"
+>;
+
+/** Extract hot cache bindings from DelegationEnv, returning null if any are absent. */
+export function tryGetHotCacheEnv(env: DelegationEnv): HotCacheEnv | null {
+	if (env.R2_WORKSPACE && env.AI_GATEWAY_BASE && env.GOOGLE_AI_KEY && env.CF_AIG_TOKEN) {
+		return env as HotCacheEnv;
+	}
+	return null;
+}
+
 /**
  * Injectable dependencies for the delegation handler.
  * Uses constructor injection because vi.mock doesn't work in @cloudflare/vitest-pool-workers.
@@ -81,9 +95,7 @@ export type DelegationEnv = Pick<
 export interface DelegationDeps {
 	createContainer: typeof createOpenClawContainer;
 	refreshToken: typeof refreshReadOnlyToken;
-	updateHotCache: (
-		env: Pick<Env, "DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN">,
-	) => Promise<HotCacheResult>;
+	updateHotCache: (env: HotCacheEnv) => Promise<HotCacheResult>;
 }
 
 const defaultDeps: DelegationDeps = {
@@ -142,14 +154,10 @@ export async function handleTelegramDelegation(
 
 	// Update MEMORY.md hot cache (best-effort) — ensures ad-hoc sessions get fresh memory.
 	// The staleness check inside updateMemoryHotCache skips redundant LLM calls (<30 min).
-	if (env.R2_WORKSPACE && env.AI_GATEWAY_BASE && env.GOOGLE_AI_KEY && env.CF_AIG_TOKEN) {
+	const hotCacheEnv = tryGetHotCacheEnv(env);
+	if (hotCacheEnv) {
 		try {
-			await deps.updateHotCache(
-				env as Pick<
-					Env,
-					"DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN"
-				>,
-			);
+			await deps.updateHotCache(hotCacheEnv);
 		} catch (hotCacheErr) {
 			const errMsg = filterCredentials(
 				hotCacheErr instanceof Error ? hotCacheErr.message : String(hotCacheErr),
