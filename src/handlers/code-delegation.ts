@@ -266,17 +266,22 @@ export async function handleCodeDelegation(
 async function computeDiffSummary(r2Workspace: R2Bucket, sessionId: string): Promise<DiffSummary> {
 	const diffObj = await r2Workspace.get(`${sessionId}/.task/diff.json`);
 	if (!diffObj) {
-		console.warn(`[code-delegation] No diff.json found for session ${sessionId}`);
-		return { hasChanges: false, fileCount: 0, files: [], insertions: 0, deletions: 0 };
-	}
-	try {
-		return JSON.parse(await diffObj.text()) as DiffSummary;
-	} catch (err) {
-		console.error(
-			`[code-delegation] Failed to parse diff.json for ${sessionId}:`,
-			err instanceof Error ? err.message : err,
+		// Missing diff.json is legitimate (container may not have produced changes)
+		console.warn(
+			`[code-delegation] No diff.json found for session ${sessionId} — treating as no changes`,
 		);
 		return { hasChanges: false, fileCount: 0, files: [], insertions: 0, deletions: 0 };
+	}
+	// Corrupt diff.json is a real error — do NOT silently swallow it.
+	// A silent fallback here would discard the user's completed work.
+	const text = await diffObj.text();
+	try {
+		return JSON.parse(text) as DiffSummary;
+	} catch (err) {
+		throw new Error(
+			`Failed to parse diff.json for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}. ` +
+				`Content starts with: ${text.slice(0, 100)}`,
+		);
 	}
 }
 
@@ -317,9 +322,13 @@ function isSafePath(filePath: string): boolean {
  * Parse a unified diff to extract file paths and change types.
  * Skips binary files and rejects unsafe paths (traversal, absolute, null bytes).
  */
-export function parsePatchFilePaths(patchText: string): PatchFileEntry[] {
+export function parsePatchFilePaths(patchText: string): {
+	entries: PatchFileEntry[];
+	rejectedCount: number;
+} {
 	const entries: PatchFileEntry[] = [];
 	const lines = patchText.split("\n");
+	let rejectedCount = 0;
 
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
@@ -331,7 +340,11 @@ export function parsePatchFilePaths(patchText: string): PatchFileEntry[] {
 		const filePath = diffMatch[2] as string;
 
 		// Security: reject path traversal, absolute paths, null bytes
-		if (!isSafePath(filePath)) continue;
+		if (!isSafePath(filePath)) {
+			console.warn(`[git-push] Skipping unsafe path in patch: ${filePath.slice(0, 100)}`);
+			rejectedCount++;
+			continue;
+		}
 
 		// Look ahead for mode/binary indicators (max 5 lines)
 		let fileType: "add" | "modify" | "delete" = "modify";
@@ -354,7 +367,7 @@ export function parsePatchFilePaths(patchText: string): PatchFileEntry[] {
 		}
 	}
 
-	return entries;
+	return { entries, rejectedCount };
 }
 
 // ---------------------------------------------------------------------------
@@ -376,16 +389,24 @@ export async function githubApi<T>(
 	const url = `${GITHUB_API_BASE}${apiPath}`;
 	validateEgressUrl(url);
 
-	const res = await fetch(url, {
-		method,
-		headers: {
-			Authorization: `Bearer ${token}`,
-			Accept: "application/vnd.github.v3+json",
-			"Content-Type": "application/json",
-			"User-Agent": "moltworker-poc",
-		},
-		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-	});
+	let res: Response;
+	try {
+		res = await fetch(url, {
+			method,
+			headers: {
+				Authorization: `Bearer ${token}`,
+				Accept: "application/vnd.github.v3+json",
+				"Content-Type": "application/json",
+				"User-Agent": "moltworker-poc",
+			},
+			...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+		});
+	} catch (err) {
+		// Network-level failure (DNS, timeout, connection refused)
+		throw new Error(
+			`GitHub API network error for ${method} ${apiPath}: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
 
 	if (!res.ok) {
 		const errorBody = await res
@@ -396,20 +417,34 @@ export async function githubApi<T>(
 		if (res.status === 401) {
 			throw new Error("GitHub API authentication failed — check CODE_DEPLOY_KEY");
 		}
+		if (res.status === 403) {
+			const isRateLimit = errorBody.includes("rate limit") || errorBody.includes("API rate limit");
+			throw new Error(
+				isRateLimit
+					? `GitHub API rate limit exceeded — wait and retry: ${apiPath}`
+					: `GitHub API permission denied: ${apiPath} — ${errorBody.slice(0, 200)}`,
+			);
+		}
 		if (res.status === 404) {
 			throw new Error(`GitHub resource not found: ${apiPath}`);
 		}
 		if (res.status === 422) {
-			// Non-fast-forward or validation error
 			const hint = errorBody.includes("Update is not a fast forward")
 				? " — branch has diverged, pull latest first"
 				: "";
 			throw new Error(`GitHub API rejected the update: ${apiPath}${hint}`);
 		}
-		throw new Error(`GitHub API error ${res.status}: ${apiPath}`);
+		throw new Error(`GitHub API error ${res.status}: ${apiPath} — ${errorBody.slice(0, 200)}`);
 	}
 
-	return res.json() as Promise<T>;
+	// Parse JSON with context on failure (GitHub CDN can return HTML with 200)
+	try {
+		return (await res.json()) as T;
+	} catch (err) {
+		throw new Error(
+			`GitHub API returned non-JSON response for ${method} ${apiPath} (status ${res.status})`,
+		);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -455,8 +490,13 @@ export async function executeGitPush(
 	}
 
 	// 1. Parse patch to extract changed files
-	const files = parsePatchFilePaths(patchText);
+	const { entries: files, rejectedCount } = parsePatchFilePaths(patchText);
 	if (files.length === 0) {
+		if (rejectedCount > 0) {
+			throw new Error(
+				`Patch contained ${rejectedCount} file(s) but all were rejected by path validation (traversal, absolute path, or null bytes)`,
+			);
+		}
 		throw new Error("No file changes found in patch");
 	}
 
@@ -497,7 +537,14 @@ export async function executeGitPush(
 			throw new Error(`File not found in workspace: ${file.path}`);
 		}
 
-		const content = await fileObj.text();
+		let content: string;
+		try {
+			content = await fileObj.text();
+		} catch (err) {
+			throw new Error(
+				`Failed to read file from R2: ${file.path} — ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
 
 		// Invariant #1: scan actual file content for credentials before uploading to GitHub
 		if (containsCredential(content)) {
@@ -534,10 +581,19 @@ export async function executeGitPush(
 	});
 
 	// 7. Update branch ref (non-force — prevents overwriting others' work)
-	await githubApi<{ ref: string }>("PATCH", `/repos/${repo}/git/refs/heads/${branch}`, token, {
-		sha: newCommit.sha,
-		force: false,
-	});
+	try {
+		await githubApi<{ ref: string }>("PATCH", `/repos/${repo}/git/refs/heads/${branch}`, token, {
+			sha: newCommit.sha,
+			force: false,
+		});
+	} catch (err) {
+		// Commit was created but ref update failed — log for recovery
+		console.error(
+			`[git-push] CRITICAL: Commit ${newCommit.sha} created on ${repo} but branch ref update ` +
+				`for ${branch} failed. Manual recovery: git update-ref refs/heads/${branch} ${newCommit.sha}`,
+		);
+		throw err;
+	}
 }
 
 function sleep(ms: number): Promise<void> {

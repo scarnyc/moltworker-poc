@@ -48,51 +48,57 @@ export async function gitPush(
 	args: z.infer<typeof GitPushSchema>,
 	env: Pick<Env, "DB" | "R2_WORKSPACE" | "CODE_DEPLOY_KEY">,
 ): Promise<{ content: string }> {
-	const input = GitPushSchema.parse(args);
+	try {
+		const input = GitPushSchema.parse(args);
 
-	// 1. Read patch from R2 workspace
-	const patchKey = `${input.sessionId}/.task/patch.diff`;
-	const patchObj = await env.R2_WORKSPACE.get(patchKey);
-	if (!patchObj) {
-		throw new Error(`Patch file not found at ${patchKey}`);
-	}
+		// 1. Read patch from R2 workspace
+		const patchKey = `${input.sessionId}/.task/patch.diff`;
+		const patchObj = await env.R2_WORKSPACE.get(patchKey);
+		if (!patchObj) {
+			throw new Error(`Patch file not found at ${patchKey}`);
+		}
 
-	const patchText = await patchObj.text();
+		const patchText = await patchObj.text();
 
-	// 2. Validate patch — size cap
-	const patchBytes = new TextEncoder().encode(patchText).byteLength;
-	if (patchBytes > MAX_PATCH_BYTES) {
-		throw new Error(`Patch exceeds size cap: ${patchBytes} bytes > ${MAX_PATCH_BYTES} bytes`);
-	}
+		// 2. Validate patch — size cap
+		const patchBytes = new TextEncoder().encode(patchText).byteLength;
+		if (patchBytes > MAX_PATCH_BYTES) {
+			throw new Error(`Patch exceeds size cap: ${patchBytes} bytes > ${MAX_PATCH_BYTES} bytes`);
+		}
 
-	// 2b. Validate patch — no credentials (Invariant #1)
-	if (containsCredential(patchText)) {
-		throw new Error(
-			"Patch contains credential patterns — refusing to push. Remove credentials and retry.",
+		// 2b. Validate patch — no credentials (Invariant #1)
+		if (containsCredential(patchText)) {
+			throw new Error(
+				"Patch contains credential patterns — refusing to push. Remove credentials and retry.",
+			);
+		}
+
+		// 3. Call executeGitPush — pass pre-validated patchText (no duplicate R2 read)
+		await executeGitPush(
+			env,
+			input.sessionId,
+			input.repo,
+			input.branch,
+			patchText,
+			env.R2_WORKSPACE,
+			input.commitMessage,
 		);
+
+		// 4. Return result summary
+		return {
+			content: JSON.stringify({
+				status: "pushed",
+				repo: input.repo,
+				branch: input.branch,
+				sessionId: input.sessionId,
+				commitMessage: filterCredentials(input.commitMessage),
+			}),
+		};
+	} catch (error) {
+		// Invariant #1: ensure no credential values leak through error messages
+		const msg = error instanceof Error ? error.message : String(error);
+		throw new Error(filterCredentials(msg));
 	}
-
-	// 3. Call executeGitPush — pass pre-validated patchText (no duplicate R2 read)
-	await executeGitPush(
-		env,
-		input.sessionId,
-		input.repo,
-		input.branch,
-		patchText,
-		env.R2_WORKSPACE,
-		input.commitMessage,
-	);
-
-	// 4. Return result summary
-	return {
-		content: JSON.stringify({
-			status: "pushed",
-			repo: input.repo,
-			branch: input.branch,
-			sessionId: input.sessionId,
-			commitMessage: filterCredentials(input.commitMessage),
-		}),
-	};
 }
 
 export const gitPushTool = {

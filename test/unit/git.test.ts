@@ -20,7 +20,8 @@ describe("parsePatchFilePaths", () => {
 		].join("\n");
 
 		const result = parsePatchFilePaths(patch);
-		expect(result).toEqual([{ path: "src/new.ts", type: "add" }]);
+		expect(result.entries).toEqual([{ path: "src/new.ts", type: "add" }]);
+		expect(result.rejectedCount).toBe(0);
 	});
 
 	it("parses a single-file modification", () => {
@@ -36,7 +37,7 @@ describe("parsePatchFilePaths", () => {
 		].join("\n");
 
 		const result = parsePatchFilePaths(patch);
-		expect(result).toEqual([{ path: "src/existing.ts", type: "modify" }]);
+		expect(result.entries).toEqual([{ path: "src/existing.ts", type: "modify" }]);
 	});
 
 	it("parses a file deletion", () => {
@@ -51,7 +52,7 @@ describe("parsePatchFilePaths", () => {
 		].join("\n");
 
 		const result = parsePatchFilePaths(patch);
-		expect(result).toEqual([{ path: "src/old.ts", type: "delete" }]);
+		expect(result.entries).toEqual([{ path: "src/old.ts", type: "delete" }]);
 	});
 
 	it("parses multi-file patch with mixed types", () => {
@@ -78,7 +79,7 @@ describe("parsePatchFilePaths", () => {
 		].join("\n");
 
 		const result = parsePatchFilePaths(patch);
-		expect(result).toEqual([
+		expect(result.entries).toEqual([
 			{ path: "src/a.ts", type: "add" },
 			{ path: "src/b.ts", type: "modify" },
 			{ path: "src/c.ts", type: "delete" },
@@ -100,7 +101,7 @@ describe("parsePatchFilePaths", () => {
 		].join("\n");
 
 		const result = parsePatchFilePaths(patch);
-		expect(result).toEqual([{ path: "src/code.ts", type: "modify" }]);
+		expect(result.entries).toEqual([{ path: "src/code.ts", type: "modify" }]);
 	});
 
 	it("rejects path traversal (../) in file paths", () => {
@@ -113,7 +114,9 @@ describe("parsePatchFilePaths", () => {
 			"+malicious",
 		].join("\n");
 
-		expect(parsePatchFilePaths(patch)).toEqual([]);
+		const result = parsePatchFilePaths(patch);
+		expect(result.entries).toEqual([]);
+		expect(result.rejectedCount).toBe(1);
 	});
 
 	it("rejects absolute paths in file paths", () => {
@@ -126,20 +129,28 @@ describe("parsePatchFilePaths", () => {
 			"+malicious",
 		].join("\n");
 
-		expect(parsePatchFilePaths(patch)).toEqual([]);
+		const result = parsePatchFilePaths(patch);
+		expect(result.entries).toEqual([]);
+		expect(result.rejectedCount).toBe(1);
 	});
 
 	it("rejects paths with null bytes", () => {
 		const patch = "diff --git a/src/file\x00.ts b/src/file\x00.ts\nindex 111..222 100644\n";
-		expect(parsePatchFilePaths(patch)).toEqual([]);
+		const result = parsePatchFilePaths(patch);
+		expect(result.entries).toEqual([]);
+		expect(result.rejectedCount).toBe(1);
 	});
 
-	it("returns empty array for empty patch", () => {
-		expect(parsePatchFilePaths("")).toEqual([]);
+	it("returns empty for empty patch", () => {
+		const result = parsePatchFilePaths("");
+		expect(result.entries).toEqual([]);
+		expect(result.rejectedCount).toBe(0);
 	});
 
-	it("returns empty array for non-diff content", () => {
-		expect(parsePatchFilePaths("just some text\nnothing useful")).toEqual([]);
+	it("returns empty for non-diff content", () => {
+		const result = parsePatchFilePaths("just some text\nnothing useful");
+		expect(result.entries).toEqual([]);
+		expect(result.rejectedCount).toBe(0);
 	});
 });
 
@@ -203,6 +214,118 @@ describe("githubApi", () => {
 					sha: "abc",
 				}),
 			).rejects.toThrow("branch has diverged, pull latest first");
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("happy path: returns parsed JSON on success", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => ({ object: { sha: "abc123" } }),
+		});
+
+		try {
+			const result = await githubApi<{ object: { sha: string } }>(
+				"GET",
+				"/repos/org/repo/git/ref/heads/main",
+				"ghp_test",
+			);
+			expect(result.object.sha).toBe("abc123");
+
+			// Verify auth header is set correctly
+			const fetchCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [
+				string,
+				RequestInit,
+			];
+			expect(fetchCall[1].headers).toEqual(
+				expect.objectContaining({ Authorization: "Bearer ghp_test" }),
+			);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws on 403 rate limit", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: false,
+			status: 403,
+			text: async () => '{"message":"API rate limit exceeded"}',
+		});
+
+		try {
+			await expect(githubApi("GET", "/repos/org/repo/git/ref/heads/main", "token")).rejects.toThrow(
+				"rate limit exceeded",
+			);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws on 403 permission denied with details", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: false,
+			status: 403,
+			text: async () => '{"message":"Resource not accessible by integration"}',
+		});
+
+		try {
+			await expect(githubApi("GET", "/repos/org/repo/git/ref/heads/main", "token")).rejects.toThrow(
+				"permission denied",
+			);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws on generic error (500) with errorBody excerpt", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: false,
+			status: 500,
+			text: async () => "Internal Server Error",
+		});
+
+		try {
+			await expect(githubApi("GET", "/repos/org/repo/git/ref/heads/main", "token")).rejects.toThrow(
+				"GitHub API error 500",
+			);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws contextual error on network failure", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockRejectedValue(new Error("Failed to fetch"));
+
+		try {
+			await expect(githubApi("GET", "/repos/org/repo/git/ref/heads/main", "token")).rejects.toThrow(
+				"GitHub API network error",
+			);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws contextual error on non-JSON 200 response", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => {
+				throw new SyntaxError("Unexpected token <");
+			},
+		});
+
+		try {
+			await expect(githubApi("GET", "/repos/org/repo/git/ref/heads/main", "token")).rejects.toThrow(
+				"non-JSON response",
+			);
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
@@ -467,6 +590,68 @@ describe("git_push MCP tool", () => {
 				expect(parsed.repo).toBe("org/repo");
 				expect(parsed.branch).toBe("feature/test");
 				expect(parsed.commitMessage).toBe("feat: add feature");
+			} finally {
+				globalThis.fetch = originalFetch;
+			}
+		});
+
+		it("sanitizes commitMessage containing credential patterns in response (Invariant #1)", async () => {
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
+				const method = opts?.method ?? "GET";
+				if (method === "GET" && String(url).includes("/git/ref/"))
+					return { ok: true, status: 200, json: async () => ({ object: { sha: "h1" } }) };
+				if (method === "GET" && String(url).includes("/git/commits/"))
+					return { ok: true, status: 200, json: async () => ({ tree: { sha: "t1" } }) };
+				if (method === "POST" && String(url).includes("/git/blobs"))
+					return { ok: true, status: 201, json: async () => ({ sha: "b1" }) };
+				if (method === "POST" && String(url).includes("/git/trees"))
+					return { ok: true, status: 201, json: async () => ({ sha: "t2" }) };
+				if (method === "POST" && String(url).includes("/git/commits"))
+					return { ok: true, status: 201, json: async () => ({ sha: "c1" }) };
+				if (method === "PATCH" && String(url).includes("/git/refs/"))
+					return { ok: true, status: 200, json: async () => ({ ref: "refs/heads/main" }) };
+				return { ok: false, status: 500, text: async () => "unexpected" };
+			});
+
+			try {
+				const validPatch = [
+					"diff --git a/src/app.ts b/src/app.ts",
+					"index abc..def 100644",
+					"--- a/src/app.ts",
+					"+++ b/src/app.ts",
+					"@@ -1 +1 @@",
+					"-old",
+					"+new",
+				].join("\n");
+
+				const mockR2Workspace = {
+					get: vi.fn().mockImplementation(async (key: string) => {
+						if (key.endsWith("/.task/patch.diff")) return { text: async () => validPatch };
+						if (key === "workspace/src/app.ts") return { text: async () => "safe content" };
+						return null;
+					}),
+				};
+
+				const env = {
+					DB: {} as unknown,
+					R2_WORKSPACE: mockR2Workspace as unknown,
+					CODE_DEPLOY_KEY: "ghp_test_key",
+				} as Parameters<typeof gitPush>[1];
+
+				const result = await gitPush(
+					{
+						repo: "org/repo",
+						branch: "main",
+						sessionId: "session-1",
+						commitMessage: "add AKIAIOSFODNN7EXAMPLE to config",
+					},
+					env,
+				);
+
+				const parsed = JSON.parse(result.content);
+				// The credential pattern should be redacted in the response
+				expect(parsed.commitMessage).not.toContain("AKIAIOSFODNN7EXAMPLE");
 			} finally {
 				globalThis.fetch = originalFetch;
 			}
@@ -802,6 +987,80 @@ describe("executeGitPush", () => {
 			await expect(
 				executeGitPush(env, "s1", "org/repo", "nonexistent", singleFilePatch, r2),
 			).rejects.toThrow("GitHub resource not found");
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	it("throws specific error when all paths are rejected by validation", async () => {
+		const env = makeEnv();
+		const r2 = makeWorkspaceR2({});
+		const traversalPatch = [
+			"diff --git a/../../etc/passwd b/../../etc/passwd",
+			"new file mode 100644",
+			"--- /dev/null",
+			"+++ b/../../etc/passwd",
+			"@@ -0,0 +1 @@",
+			"+malicious",
+		].join("\n");
+
+		await expect(executeGitPush(env, "s1", "org/repo", "main", traversalPatch, r2)).rejects.toThrow(
+			"rejected by path validation",
+		);
+	});
+
+	it("handles multi-file mixed push (add + modify + delete)", async () => {
+		const originalFetch = globalThis.fetch;
+		const mockFetch = mockGitHubApiFlow();
+		globalThis.fetch = mockFetch;
+
+		const mixedPatch = [
+			"diff --git a/src/new.ts b/src/new.ts",
+			"new file mode 100644",
+			"--- /dev/null",
+			"+++ b/src/new.ts",
+			"@@ -0,0 +1 @@",
+			"+new file",
+			"diff --git a/src/existing.ts b/src/existing.ts",
+			"index 111..222 100644",
+			"--- a/src/existing.ts",
+			"+++ b/src/existing.ts",
+			"@@ -1 +1 @@",
+			"-old",
+			"+new",
+			"diff --git a/src/removed.ts b/src/removed.ts",
+			"deleted file mode 100644",
+			"--- a/src/removed.ts",
+			"+++ /dev/null",
+			"@@ -1 +0,0 @@",
+			"-gone",
+		].join("\n");
+
+		try {
+			const env = makeEnv();
+			const r2 = makeWorkspaceR2({
+				"workspace/src/new.ts": "new file content",
+				"workspace/src/existing.ts": "updated content",
+			});
+
+			await executeGitPush(env, "s1", "org/repo", "main", mixedPatch, r2, "feat: mixed changes");
+
+			const calls = mockFetch.mock.calls as [string, RequestInit?][];
+
+			// 2 blobs created (add + modify), not 3 (delete doesn't need blob)
+			const blobCalls = calls.filter(
+				(c) => String(c[0]).includes("/git/blobs") && c[1]?.method === "POST",
+			);
+			expect(blobCalls).toHaveLength(2);
+
+			// Tree has 3 entries (add + modify with SHA, delete with null)
+			const treeCall = calls.find(
+				(c) => String(c[0]).includes("/git/trees") && c[1]?.method === "POST",
+			);
+			const treeBody = JSON.parse(treeCall?.[1]?.body as string);
+			expect(treeBody.tree).toHaveLength(3);
+			const deletedEntry = treeBody.tree.find((e: { path: string }) => e.path === "src/removed.ts");
+			expect(deletedEntry.sha).toBeNull();
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
