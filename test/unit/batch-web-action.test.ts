@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BatchWebActionDeps } from "../../src/tools/batch-web-action";
 import {
 	BatchWebActionSchema,
 	batchWebAction,
@@ -128,10 +129,9 @@ describe("batch_web_action", () => {
 		expect(parsed).toHaveProperty("summary");
 		expect(parsed).toHaveProperty("completed");
 		expect(parsed).toHaveProperty("failed");
-		expect(parsed).toHaveProperty("needs_confirmation");
+		expect(parsed).not.toHaveProperty("needs_confirmation");
 		expect(Array.isArray(parsed.completed)).toBe(true);
 		expect(Array.isArray(parsed.failed)).toBe(true);
-		expect(Array.isArray(parsed.needs_confirmation)).toBe(true);
 	});
 
 	it("handler records failed actions when braveSearch throws", async () => {
@@ -435,6 +435,250 @@ describe("batch_web_action", () => {
 
 		const parsed = JSON.parse(result.content);
 		expect(parsed.failed.length).toBe(1);
+		expect(parsed.failed[0]).toContain("[search]");
 		expect(parsed.failed[0]).toContain("No search results");
+	});
+
+	// ─── Step identification in error messages ──────────────────────
+
+	it("error message includes [navigate] step when browserNavigate throws", async () => {
+		const mockBrowserNavigate = vi.fn().mockRejectedValue(new Error("Connection refused"));
+
+		const result = await batchWebAction(
+			{
+				actions: [{ navigate_url: "https://down.com" }],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: vi.fn(),
+				browserClick: vi.fn(),
+				browserEvaluate: vi.fn(),
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		expect(parsed.failed.length).toBe(1);
+		expect(parsed.failed[0]).toContain("[navigate]");
+		expect(parsed.failed[0]).toContain("Connection refused");
+	});
+
+	it("error message includes [fill] step when browserFill throws", async () => {
+		const mockBrowserNavigate = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ title: "Page", snapshot: "body" }),
+		});
+		const mockBrowserFill = vi.fn().mockRejectedValue(new Error("Selector not found"));
+
+		const result = await batchWebAction(
+			{
+				actions: [
+					{
+						navigate_url: "https://form.com",
+						fill_fields: { "#name": "Alice" },
+					},
+					{ navigate_url: "https://other.com" },
+				],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: mockBrowserFill,
+				browserClick: vi.fn(),
+				browserEvaluate: vi.fn(),
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		expect(parsed.failed.length).toBe(1);
+		expect(parsed.failed[0]).toContain("[fill]");
+		expect(parsed.failed[0]).toContain("Selector not found");
+		// Subsequent action still executes
+		expect(parsed.completed.length).toBe(1);
+		expect(parsed.completed[0]).toContain("https://other.com");
+	});
+
+	it("error message includes [click] step when browserClick throws", async () => {
+		const mockBrowserNavigate = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ title: "Page", snapshot: "body" }),
+		});
+		const mockBrowserClick = vi.fn().mockRejectedValue(new Error("Element not clickable"));
+
+		const result = await batchWebAction(
+			{
+				actions: [
+					{
+						navigate_url: "https://page.com",
+						click_selector: "#btn",
+					},
+					{ navigate_url: "https://next.com" },
+				],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: vi.fn(),
+				browserClick: mockBrowserClick,
+				browserEvaluate: vi.fn(),
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		expect(parsed.failed.length).toBe(1);
+		expect(parsed.failed[0]).toContain("[click]");
+		expect(parsed.failed[0]).toContain("Element not clickable");
+		// Next action still succeeds
+		expect(parsed.completed.length).toBe(1);
+	});
+
+	it("error message includes [search] step when braveSearch throws", async () => {
+		const result = await batchWebAction(
+			{
+				actions: [{ search_query: "failing query" }],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn().mockRejectedValue(new Error("API rate limited")),
+				browserNavigate: vi.fn(),
+				browserFill: vi.fn(),
+				browserClick: vi.fn(),
+				browserEvaluate: vi.fn(),
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		expect(parsed.failed[0]).toContain("[search]");
+		expect(parsed.failed[0]).toContain("API rate limited");
+	});
+
+	// ─── Schema length constraints ──────────────────────────────────
+
+	it("schema rejects click_selector > 1000 chars", () => {
+		const result = BatchWebActionSchema.safeParse({
+			actions: [{ navigate_url: "https://example.com", click_selector: "x".repeat(1001) }],
+		});
+		expect(result.success).toBe(false);
+	});
+
+	it("schema rejects evaluate_script > 10000 chars", () => {
+		const result = BatchWebActionSchema.safeParse({
+			actions: [{ navigate_url: "https://example.com", evaluate_script: "x".repeat(10_001) }],
+		});
+		expect(result.success).toBe(false);
+	});
+
+	it("schema rejects search_query > 500 chars", () => {
+		const result = BatchWebActionSchema.safeParse({
+			actions: [{ search_query: "x".repeat(501) }],
+		});
+		expect(result.success).toBe(false);
+	});
+
+	it("schema accepts click_selector at exactly 1000 chars", () => {
+		const result = BatchWebActionSchema.safeParse({
+			actions: [{ navigate_url: "https://example.com", click_selector: "x".repeat(1000) }],
+		});
+		expect(result.success).toBe(true);
+	});
+
+	// ─── needsConfirmation removed ──────────────────────────────────
+
+	it("response does not contain needs_confirmation field", async () => {
+		const mockBrowserNavigate = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ title: "Page", snapshot: "body" }),
+		});
+
+		const result = await batchWebAction(
+			{
+				actions: [{ navigate_url: "https://example.com" }],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: vi.fn(),
+				browserClick: vi.fn(),
+				browserEvaluate: vi.fn(),
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		expect(parsed).not.toHaveProperty("needs_confirmation");
+		expect(parsed.summary).not.toContain("confirmation");
+	});
+
+	// ─── Audit logging ──────────────────────────────────────────────
+
+	it("calls auditLog for each sub-action when provided", async () => {
+		const mockAuditLog = vi.fn().mockResolvedValue(undefined);
+		const mockBrowserNavigate = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ title: "Page", snapshot: "body" }),
+		});
+		const mockBrowserClick = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ clicked: "#btn", title: "Page" }),
+		});
+
+		await batchWebAction(
+			{
+				actions: [{ navigate_url: "https://example.com", click_selector: "#btn" }],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: vi.fn(),
+				browserClick: mockBrowserClick,
+				browserEvaluate: vi.fn(),
+				auditLog: mockAuditLog,
+			},
+		);
+
+		// navigate + click = 2 audit calls
+		expect(mockAuditLog).toHaveBeenCalledTimes(2);
+		expect(mockAuditLog).toHaveBeenCalledWith("batch_sub_action", expect.objectContaining({ tool: "browser_navigate" }));
+		expect(mockAuditLog).toHaveBeenCalledWith("batch_sub_action", expect.objectContaining({ tool: "browser_click" }));
+	});
+
+	it("auditLog errors are swallowed (best-effort)", async () => {
+		const mockAuditLog = vi.fn().mockRejectedValue(new Error("audit DB down"));
+		const mockBrowserNavigate = vi.fn().mockResolvedValue({
+			content: JSON.stringify({ title: "Page", snapshot: "body" }),
+		});
+
+		const result = await batchWebAction(
+			{
+				actions: [{ navigate_url: "https://example.com" }],
+			},
+			{} as never,
+			{
+				braveSearch: vi.fn(),
+				browserNavigate: mockBrowserNavigate,
+				browserFill: vi.fn(),
+				browserClick: vi.fn(),
+				browserEvaluate: vi.fn(),
+				auditLog: mockAuditLog,
+			},
+		);
+
+		const parsed = JSON.parse(result.content);
+		// Action still succeeds despite audit failure
+		expect(parsed.completed.length).toBe(1);
+		expect(parsed.failed.length).toBe(0);
+	});
+
+	// ─── BatchWebActionDeps type export ─────────────────────────────
+
+	it("BatchWebActionDeps is exported and usable for type-checking", () => {
+		// Compile-time check: this would fail if BatchWebActionDeps isn't exported
+		const deps: BatchWebActionDeps = {
+			braveSearch: vi.fn() as unknown as BatchWebActionDeps["braveSearch"],
+			browserNavigate: vi.fn() as unknown as BatchWebActionDeps["browserNavigate"],
+			browserFill: vi.fn() as unknown as BatchWebActionDeps["browserFill"],
+			browserClick: vi.fn() as unknown as BatchWebActionDeps["browserClick"],
+			browserEvaluate: vi.fn() as unknown as BatchWebActionDeps["browserEvaluate"],
+		};
+		expect(deps).toBeDefined();
 	});
 });
