@@ -213,28 +213,70 @@ describe("handleCodeDelegation", () => {
 		expect(result.status).toBe("push_denied");
 	});
 
-	it("uses CODE_DEPLOY_KEY for git push (never in container) — throws until Git Data API implemented", async () => {
-		const confirmFn = makeConfirmFn("approved");
-
-		const diffJson = JSON.stringify({
-			hasChanges: true,
-			fileCount: 1,
-			files: ["src/feature.ts"],
-			insertions: 20,
-			deletions: 0,
+	it("completes push when both HITL approvals granted and GitHub API succeeds", async () => {
+		const originalFetch = globalThis.fetch;
+		// Mock GitHub API for the full push flow
+		globalThis.fetch = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
+			const method = opts?.method ?? "GET";
+			if (method === "GET" && String(url).includes("/git/ref/"))
+				return { ok: true, status: 200, json: async () => ({ object: { sha: "h1" } }) };
+			if (method === "GET" && String(url).includes("/git/commits/"))
+				return { ok: true, status: 200, json: async () => ({ tree: { sha: "t1" } }) };
+			if (method === "POST" && String(url).includes("/git/blobs"))
+				return { ok: true, status: 201, json: async () => ({ sha: "b1" }) };
+			if (method === "POST" && String(url).includes("/git/trees"))
+				return { ok: true, status: 201, json: async () => ({ sha: "t2" }) };
+			if (method === "POST" && String(url).includes("/git/commits"))
+				return { ok: true, status: 201, json: async () => ({ sha: "c1" }) };
+			if (method === "PATCH" && String(url).includes("/git/refs/"))
+				return { ok: true, status: 200, json: async () => ({ ref: "refs/heads/main" }) };
+			return { ok: false, status: 500, text: async () => "unexpected" };
 		});
-		const r2 = makeR2Mock({ statusText: "done", diffJson, patchExists: true });
-		const env = makeEnv({ R2_WORKSPACE: r2 });
 
-		// executeGitPush is a placeholder — it throws until the Git Data API flow is implemented
-		await expect(
-			handleCodeDelegation(
+		try {
+			const confirmFn = makeConfirmFn("approved");
+			const patchText = [
+				"diff --git a/src/feature.ts b/src/feature.ts",
+				"index abc..def 100644",
+				"--- a/src/feature.ts",
+				"+++ b/src/feature.ts",
+				"@@ -1 +1 @@",
+				"-old",
+				"+new",
+			].join("\n");
+			const diffJson = JSON.stringify({
+				hasChanges: true,
+				fileCount: 1,
+				files: ["src/feature.ts"],
+				insertions: 20,
+				deletions: 0,
+			});
+
+			// R2 mock that serves both task files and workspace files
+			const r2 = {
+				put: vi.fn(),
+				get: vi.fn().mockImplementation(async (key: string) => {
+					if (key.endsWith("/.task/status")) return { text: async () => "done" };
+					if (key.endsWith("/.task/diff.json")) return { text: async () => diffJson };
+					if (key.endsWith("/.task/patch.diff")) return { text: async () => patchText };
+					if (key === "workspace/src/feature.ts") return { text: async () => "new file content" };
+					return null;
+				}),
+			} as unknown as R2Bucket;
+			const env = makeEnv({ R2_WORKSPACE: r2 });
+
+			const result = await handleCodeDelegation(
 				env,
 				{ task: "Implement new feature module", repo: "org/repo" },
 				confirmFn,
 				spawnFn as SpawnFn,
-			),
-		).rejects.toThrow("Git push via GitHub API not yet implemented");
+			);
+
+			expect(result.status).toBe("completed");
+			expect(result.pushed).toBe(true);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
 	});
 
 	it("audit-logs delegation request", async () => {
@@ -283,7 +325,7 @@ describe("handleCodeDelegation", () => {
 		expect(hasDelegationAudit).toBe(true);
 	});
 
-	it("throws when git push is attempted (placeholder — Git Data API not yet implemented)", async () => {
+	it("throws when CODE_DEPLOY_KEY is not configured", async () => {
 		const confirmFn = makeConfirmFn("approved");
 
 		const diffJson = JSON.stringify({
@@ -294,17 +336,19 @@ describe("handleCodeDelegation", () => {
 			deletions: 0,
 		});
 		const r2 = makeR2Mock({ statusText: "done", diffJson, patchExists: true });
-		const env = makeEnv({ R2_WORKSPACE: r2 });
+		const env = makeEnv({
+			R2_WORKSPACE: r2,
+			CODE_DEPLOY_KEY: undefined as unknown as string,
+		});
 
-		// executeGitPush is a placeholder — returns completed+pushed=true only once implemented
 		await expect(
 			handleCodeDelegation(
 				env,
-				{ task: "Implement new feature with full test coverage", repo: "org/repo" },
+				{ task: "Push new feature", repo: "org/repo" },
 				confirmFn,
 				spawnFn as SpawnFn,
 			),
-		).rejects.toThrow("Git push via GitHub API not yet implemented");
+		).rejects.toThrow("CODE_DEPLOY_KEY not configured");
 	});
 
 	it("returns completed with pushed=false when no changes found", async () => {

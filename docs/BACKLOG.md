@@ -33,7 +33,7 @@
 - [x] Update TASKS.md with the most recent priorities
 
 ## v.3
-- [ ] Should openclaw have commit + push access for its container workspace?
+- [x] Should openclaw have commit + push access for its container workspace?
 - [ ] Steal tips from claude code (planning tool, planning and explore agents, programmatic tool calling, tool search and fine-grained tool streaming): https://platform.claude.com/docs/en/agents-and-tools/tool-use/manage-tool-context
 - [ ] Context management techniques - are tools_full.md agents_full.md really the write approach or should we create separate tool files?
 - [ ] Enable a mock server for dev env with miniflare `/Users/wills_mac_mini/Will's Vault/Moltworkers CF/Separate Dev env with Miniflare.md`
