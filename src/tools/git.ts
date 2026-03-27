@@ -74,7 +74,7 @@ export async function gitPush(
 
 	// 3. Call executeGitPush — pass pre-validated patchText (no duplicate R2 read)
 	await executeGitPush(
-		env as unknown as Env,
+		env,
 		input.sessionId,
 		input.repo,
 		input.branch,

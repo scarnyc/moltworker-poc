@@ -406,6 +406,71 @@ describe("git_push MCP tool", () => {
 				),
 			).rejects.toThrow("credential patterns");
 		});
+
+		it("happy path: reads patch, calls executeGitPush, returns pushed status", async () => {
+			const originalFetch = globalThis.fetch;
+			// Mock GitHub API
+			globalThis.fetch = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
+				const method = opts?.method ?? "GET";
+				if (method === "GET" && String(url).includes("/git/ref/"))
+					return { ok: true, status: 200, json: async () => ({ object: { sha: "h1" } }) };
+				if (method === "GET" && String(url).includes("/git/commits/"))
+					return { ok: true, status: 200, json: async () => ({ tree: { sha: "t1" } }) };
+				if (method === "POST" && String(url).includes("/git/blobs"))
+					return { ok: true, status: 201, json: async () => ({ sha: "b1" }) };
+				if (method === "POST" && String(url).includes("/git/trees"))
+					return { ok: true, status: 201, json: async () => ({ sha: "t2" }) };
+				if (method === "POST" && String(url).includes("/git/commits"))
+					return { ok: true, status: 201, json: async () => ({ sha: "c1" }) };
+				if (method === "PATCH" && String(url).includes("/git/refs/"))
+					return { ok: true, status: 200, json: async () => ({ ref: "refs/heads/main" }) };
+				return { ok: false, status: 500, text: async () => "unexpected" };
+			});
+
+			try {
+				const validPatch = [
+					"diff --git a/src/app.ts b/src/app.ts",
+					"index abc..def 100644",
+					"--- a/src/app.ts",
+					"+++ b/src/app.ts",
+					"@@ -1 +1 @@",
+					"-old",
+					"+new",
+				].join("\n");
+
+				const mockR2Workspace = {
+					get: vi.fn().mockImplementation(async (key: string) => {
+						if (key.endsWith("/.task/patch.diff")) return { text: async () => validPatch };
+						if (key === "workspace/src/app.ts") return { text: async () => "new content" };
+						return null;
+					}),
+				};
+
+				const env = {
+					DB: {} as unknown,
+					R2_WORKSPACE: mockR2Workspace as unknown,
+					CODE_DEPLOY_KEY: "ghp_test_key",
+				} as Parameters<typeof gitPush>[1];
+
+				const result = await gitPush(
+					{
+						repo: "org/repo",
+						branch: "feature/test",
+						sessionId: "session-1",
+						commitMessage: "feat: add feature",
+					},
+					env,
+				);
+
+				const parsed = JSON.parse(result.content);
+				expect(parsed.status).toBe("pushed");
+				expect(parsed.repo).toBe("org/repo");
+				expect(parsed.branch).toBe("feature/test");
+				expect(parsed.commitMessage).toBe("feat: add feature");
+			} finally {
+				globalThis.fetch = originalFetch;
+			}
+		});
 	});
 });
 
@@ -545,6 +610,11 @@ describe("executeGitPush", () => {
 			expect(commitBody.message).toBe("feat: add feature");
 			expect(commitBody.author.name).toBe("OpenClaw");
 
+			// Verify tree creation includes base_tree (prevents replacing entire repo)
+			const treeCall = calls.find((c) => c[0].includes("/git/trees") && c[1]?.method === "POST");
+			const treeBody = JSON.parse(treeCall?.[1]?.body as string);
+			expect(treeBody.base_tree).toBe("tree-sha-456");
+
 			// Verify non-force ref update
 			const refCall = calls.find((c) => c[1]?.method === "PATCH");
 			const refBody = JSON.parse(refCall?.[1]?.body as string);
@@ -552,6 +622,24 @@ describe("executeGitPush", () => {
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
+	});
+
+	it("throws on invalid repo format (defense-in-depth)", async () => {
+		const env = makeEnv();
+		const r2 = makeWorkspaceR2({});
+
+		await expect(executeGitPush(env, "s1", "noslash", "main", singleFilePatch, r2)).rejects.toThrow(
+			"Invalid repo format",
+		);
+	});
+
+	it("throws on invalid branch format (defense-in-depth)", async () => {
+		const env = makeEnv();
+		const r2 = makeWorkspaceR2({});
+
+		await expect(
+			executeGitPush(env, "s1", "org/repo", "bad branch!", singleFilePatch, r2),
+		).rejects.toThrow("Invalid branch format");
 	});
 
 	it("throws when CODE_DEPLOY_KEY is not set", async () => {

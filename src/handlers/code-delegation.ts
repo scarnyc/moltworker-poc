@@ -368,7 +368,7 @@ const GITHUB_API_BASE = "https://api.github.com";
  * Never includes the token in error messages (Invariant #1).
  */
 export async function githubApi<T>(
-	method: string,
+	method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
 	apiPath: string,
 	token: string,
 	body?: unknown,
@@ -388,7 +388,10 @@ export async function githubApi<T>(
 	});
 
 	if (!res.ok) {
-		const errorBody = await res.text().catch(() => "");
+		const errorBody = await res
+			.text()
+			.catch(() => "")
+			.then((t) => t.slice(0, 4096));
 		// Invariant #1: Never include token in error messages
 		if (res.status === 401) {
 			throw new Error("GitHub API authentication failed — check CODE_DEPLOY_KEY");
@@ -422,8 +425,11 @@ export async function githubApi<T>(
  * patchText is pre-validated by the caller (credential scan, size cap).
  * validateEgressUrl() called before every GitHub API fetch (Invariant #8).
  */
+/** Regex for repo/branch values safe to interpolate into URL path segments. */
+const SAFE_PATH_SEGMENT = /^[a-zA-Z0-9_.\/-]+$/;
+
 export async function executeGitPush(
-	env: Env,
+	env: Pick<Env, "CODE_DEPLOY_KEY">,
 	sessionId: string,
 	repo: string,
 	branch: string,
@@ -434,6 +440,14 @@ export async function executeGitPush(
 	const token = env.CODE_DEPLOY_KEY;
 	if (!token) {
 		throw new Error("CODE_DEPLOY_KEY not configured — cannot push to GitHub");
+	}
+
+	// Defense-in-depth: validate repo/branch even though callers have Zod schemas
+	if (!repo.includes("/") || !SAFE_PATH_SEGMENT.test(repo)) {
+		throw new Error("Invalid repo format — expected owner/name");
+	}
+	if (!SAFE_PATH_SEGMENT.test(branch)) {
+		throw new Error("Invalid branch format");
 	}
 
 	if (!patchText.trim()) {
