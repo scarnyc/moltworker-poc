@@ -4,6 +4,15 @@ import {
 	checkContextPressure,
 	trackTokenUsage,
 } from "../../src/services/context-pressure";
+import {
+	CONTEXT_PRESSURE_CRITICAL,
+	CONTEXT_PRESSURE_WARNING,
+	CONTEXT_WINDOW_TOKENS,
+} from "../../src/session/types";
+
+// Compute threshold tokens from constants (not hardcoded)
+const WARNING_TOKENS = Math.ceil(CONTEXT_WINDOW_TOKENS * CONTEXT_PRESSURE_WARNING);
+const CRITICAL_TOKENS = Math.ceil(CONTEXT_WINDOW_TOKENS * CONTEXT_PRESSURE_CRITICAL);
 
 /**
  * In-memory KV stub for dependency injection.
@@ -61,19 +70,19 @@ describe("Context Pressure Service", () => {
 		expect(entry.llmCallCount).toBe(2);
 	});
 
-	it("sets warning level at 140K prompt tokens", async () => {
+	it("sets warning level at WARNING_TOKENS prompt tokens", async () => {
 		const { deps, store } = createKvStub();
 
-		await trackTokenUsage("sess-w", { prompt_tokens: 140_000, completion_tokens: 100 }, deps);
+		await trackTokenUsage("sess-w", { prompt_tokens: WARNING_TOKENS, completion_tokens: 100 }, deps);
 
 		const entry = JSON.parse(store["session:sess-w:context_usage"]);
 		expect(entry.pressureLevel).toBe("warning");
 	});
 
-	it("sets critical level at 170K prompt tokens", async () => {
+	it("sets critical level at CRITICAL_TOKENS prompt tokens", async () => {
 		const { deps, store } = createKvStub();
 
-		await trackTokenUsage("sess-c", { prompt_tokens: 170_000, completion_tokens: 100 }, deps);
+		await trackTokenUsage("sess-c", { prompt_tokens: CRITICAL_TOKENS, completion_tokens: 100 }, deps);
 
 		const entry = JSON.parse(store["session:sess-c:context_usage"]);
 		expect(entry.pressureLevel).toBe("critical");
@@ -86,6 +95,71 @@ describe("Context Pressure Service", () => {
 
 		expect(puts).toHaveLength(1);
 		expect(puts[0].options).toEqual({ expirationTtl: 7200 });
+	});
+
+	// ── Boundary values ─────────────────────────────────────────────
+
+	it("returns normal at one token below warning threshold", async () => {
+		const { deps, store } = createKvStub();
+
+		await trackTokenUsage("sess-bw", { prompt_tokens: WARNING_TOKENS - 1, completion_tokens: 100 }, deps);
+
+		const entry = JSON.parse(store["session:sess-bw:context_usage"]);
+		expect(entry.pressureLevel).toBe("normal");
+	});
+
+	it("returns warning at one token below critical threshold", async () => {
+		const { deps, store } = createKvStub();
+
+		await trackTokenUsage("sess-bc", { prompt_tokens: CRITICAL_TOKENS - 1, completion_tokens: 100 }, deps);
+
+		const entry = JSON.parse(store["session:sess-bc:context_usage"]);
+		expect(entry.pressureLevel).toBe("warning");
+	});
+
+	// ── trackTokenUsage error handling ──────────────────────────────
+
+	it("does not crash when kvPut throws", async () => {
+		const deps: PressureDeps = {
+			kvGet: async () => null,
+			kvPut: async () => {
+				throw new Error("KV write failed");
+			},
+		};
+
+		// Should not throw — internal try-catch absorbs the error
+		await expect(
+			trackTokenUsage("sess-put-err", { prompt_tokens: 1_000, completion_tokens: 100 }, deps),
+		).resolves.toBeUndefined();
+	});
+
+	it("does not crash when kvGet throws", async () => {
+		const deps: PressureDeps = {
+			kvGet: async () => {
+				throw new Error("KV read failed");
+			},
+			kvPut: async () => {},
+		};
+
+		// Should not throw — internal try-catch absorbs the error
+		await expect(
+			trackTokenUsage("sess-get-err", { prompt_tokens: 1_000, completion_tokens: 100 }, deps),
+		).resolves.toBeUndefined();
+	});
+
+	it("treats corrupted KV JSON as fresh start in trackTokenUsage", async () => {
+		const { deps, store } = createKvStub({
+			"session:sess-corrupt:context_usage": "NOT_VALID_JSON{{{",
+		});
+
+		await trackTokenUsage("sess-corrupt", { prompt_tokens: 5_000, completion_tokens: 200 }, deps);
+
+		const entry = JSON.parse(store["session:sess-corrupt:context_usage"]);
+		// Should treat as fresh — not accumulate from corrupted data
+		expect(entry.maxPromptTokens).toBe(5_000);
+		expect(entry.totalCompletionTokens).toBe(200);
+		expect(entry.llmCallCount).toBe(1);
+		expect(entry.pressureLevel).toBe("normal");
 	});
 
 	// ── checkContextPressure ─────────────────────────────────────────
@@ -110,7 +184,7 @@ describe("Context Pressure Service", () => {
 	it("returns warning message at warning level", async () => {
 		const { deps } = createKvStub();
 
-		await trackTokenUsage("sess-w2", { prompt_tokens: 145_000, completion_tokens: 100 }, deps);
+		await trackTokenUsage("sess-w2", { prompt_tokens: WARNING_TOKENS + 5_000, completion_tokens: 100 }, deps);
 
 		const result = await checkContextPressure("sess-w2", deps);
 		expect(result).not.toBeNull();
@@ -122,7 +196,7 @@ describe("Context Pressure Service", () => {
 	it("returns critical message at critical level", async () => {
 		const { deps } = createKvStub();
 
-		await trackTokenUsage("sess-c2", { prompt_tokens: 180_000, completion_tokens: 100 }, deps);
+		await trackTokenUsage("sess-c2", { prompt_tokens: CRITICAL_TOKENS + 10_000, completion_tokens: 100 }, deps);
 
 		const result = await checkContextPressure("sess-c2", deps);
 		expect(result).not.toBeNull();
@@ -142,6 +216,15 @@ describe("Context Pressure Service", () => {
 		};
 
 		const result = await checkContextPressure("sess-err", failingDeps);
+		expect(result).toBeNull();
+	});
+
+	it("returns null for corrupted JSON in checkContextPressure", async () => {
+		const { deps } = createKvStub({
+			"session:sess-bad-json:context_usage": "<<<CORRUPTED>>>",
+		});
+
+		const result = await checkContextPressure("sess-bad-json", deps);
 		expect(result).toBeNull();
 	});
 });

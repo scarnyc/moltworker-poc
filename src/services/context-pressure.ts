@@ -134,8 +134,9 @@ export async function checkContextPressure(
 			default:
 				return null;
 		}
-	} catch {
+	} catch (err) {
 		// Non-fatal — context pressure is advisory
+		console.warn(`[context-pressure] checkContextPressure failed for session=${sessionId}:`, err instanceof Error ? err.message : err);
 		return null;
 	}
 }
