@@ -1,5 +1,9 @@
 import { z } from "zod";
 import type { ConfirmationStatus } from "../security/confirmation-gate";
+import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
+import { scanToolResult } from "../security/prompt-injection";
+import { AuditLogger } from "../services/audit-logger";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -12,6 +16,8 @@ export interface CheckConfirmationResult {
 	tool_name: string;
 	created_at: string;
 	resolved_at: string | null;
+	result?: unknown;
+	message?: string;
 }
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -29,10 +35,17 @@ export async function checkConfirmation(
 
 	const record = await db
 		.prepare(
-			"SELECT status, tool_name, created_at, resolved_at FROM pending_confirmations WHERE id = ?",
+			"SELECT status, tool_name, tool_args, created_at, resolved_at, result FROM pending_confirmations WHERE id = ?",
 		)
 		.bind(input.confirmation_id)
-		.first<{ status: string; tool_name: string; created_at: string; resolved_at: string | null }>();
+		.first<{
+			status: string;
+			tool_name: string;
+			tool_args: string;
+			created_at: string;
+			resolved_at: string | null;
+			result: string | null;
+		}>();
 
 	if (!record) {
 		throw new Error("Confirmation not found");
@@ -62,6 +75,141 @@ export async function checkConfirmation(
 				resolved_at: null,
 			};
 		}
+	}
+
+	// Deferred execution: if approved, check for cached result or execute now
+	if (record.status === "approved") {
+		// Result already cached (sanitized — credential filter + PII scrub applied at cache time)
+		if (record.result) {
+			let parsedResult: unknown;
+			try {
+				parsedResult = JSON.parse(record.result);
+			} catch (parseErr) {
+				console.warn(
+					`[check_confirmation] cached result is not valid JSON for confirmation="${input.confirmation_id}": ${parseErr instanceof Error ? parseErr.message : parseErr}`,
+				);
+				parsedResult = record.result;
+			}
+			return {
+				status: "approved" as ConfirmationStatus,
+				tool_name: record.tool_name,
+				created_at: record.created_at,
+				resolved_at: record.resolved_at,
+				result: parsedResult,
+			};
+		}
+
+		// Approved after timeout — tool was never executed. Deferred execution path.
+		const { getTool } = await import("./registry");
+		const tool = getTool(record.tool_name);
+
+		if (tool) {
+			let parsedArgs: Record<string, unknown>;
+			try {
+				parsedArgs = JSON.parse(record.tool_args);
+			} catch (parseErr) {
+				console.error(
+					`[check_confirmation] corrupt tool_args for confirmation="${input.confirmation_id}" tool="${record.tool_name}": ${parseErr instanceof Error ? parseErr.message : parseErr}`,
+				);
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					message: `Deferred execution failed: stored arguments are corrupted. Call ${record.tool_name} directly — the approval will be reused.`,
+				};
+			}
+
+			try {
+				// Audit deferred execution (Invariant #2)
+				const auditLogger = new AuditLogger(db);
+				await auditLogger.log({
+					request_id: `deferred-${input.confirmation_id}`,
+					action: "deferred_tool_execution",
+					actor: "sandbox",
+					details: JSON.stringify({ tool: record.tool_name, args: parsedArgs }),
+				});
+
+				// Execute with timeout (Invariant #11)
+				const DEFERRED_TIMEOUT_MS = 30_000;
+				const timeoutPromise = new Promise<never>((_, reject) => {
+					setTimeout(
+						() => reject(new DOMException("Deferred tool timeout", "TimeoutError")),
+						DEFERRED_TIMEOUT_MS,
+					);
+				});
+				const toolResult = await Promise.race([tool.handler(parsedArgs, env), timeoutPromise]);
+
+				// Apply security pipeline (Invariants #1, #10, #13)
+				const resultStr = JSON.stringify(toolResult);
+				const scanned = scanToolResult(
+					typeof toolResult.content === "string" ? toolResult.content : resultStr,
+					record.tool_name,
+				);
+				if (scanned.detected && scanned.confidence === "high") {
+					console.error(
+						`[check_confirmation] SECURITY: injection detected in deferred result for tool="${record.tool_name}" — quarantined`,
+					);
+					return {
+						status: "approved" as ConfirmationStatus,
+						tool_name: record.tool_name,
+						created_at: record.created_at,
+						resolved_at: record.resolved_at,
+						message: `Deferred execution result quarantined: injection patterns detected. Call ${record.tool_name} directly for a clean execution path.`,
+					};
+				}
+				const filtered = filterCredentials(resultStr);
+				const sanitized = scrubPii(filtered);
+
+				// Cache sanitized result for idempotent re-polling
+				await db
+					.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+					.bind(sanitized, input.confirmation_id)
+					.run()
+					.catch((err) =>
+						console.error(
+							`[check_confirmation] failed to cache deferred result — tool may re-execute on next poll`,
+							err,
+						),
+					);
+
+				let parsedSanitized: unknown;
+				try {
+					parsedSanitized = JSON.parse(sanitized);
+				} catch {
+					parsedSanitized = sanitized;
+				}
+
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					result: parsedSanitized,
+				};
+			} catch (execErr) {
+				console.error(
+					`[check_confirmation] deferred execution failed for tool="${record.tool_name}"`,
+					execErr,
+				);
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					message: `Deferred execution failed: ${execErr instanceof Error ? execErr.message : "unknown error"}. Try calling ${record.tool_name} directly — the approval will be reused.`,
+				};
+			}
+		}
+
+		// Tool not found in registry
+		return {
+			status: "approved" as ConfirmationStatus,
+			tool_name: record.tool_name,
+			created_at: record.created_at,
+			resolved_at: record.resolved_at,
+			message: `Approved but tool "${record.tool_name}" not found. Call it directly — the approval will be reused.`,
+		};
 	}
 
 	return {

@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkRecentApproval, hashArgs } from "../../src/handlers/mcp-server";
+import { MAX_POLL_MS, checkRecentApproval, hashArgs } from "../../src/handlers/mcp-server";
 
 describe("HITL poll helpers", () => {
+	describe("MAX_POLL_MS", () => {
+		it("is set to 60 seconds", () => {
+			expect(MAX_POLL_MS).toBe(60_000);
+		});
+	});
+
 	describe("hashArgs", () => {
 		it("produces a 64-char hex string (SHA-256)", async () => {
 			const hash = await hashArgs({ a: 1, b: "test" });
