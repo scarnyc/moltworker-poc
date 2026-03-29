@@ -15,20 +15,26 @@ function makeDb(
 	result: string | null = null,
 ) {
 	const runMock = vi.fn().mockResolvedValue({ success: true });
-	return {
-		prepare: vi.fn().mockReturnValue({
-			bind: vi.fn().mockReturnValue({
-				first: vi.fn().mockResolvedValue({
-					status,
-					tool_name: toolName,
-					tool_args: toolArgs,
-					created_at: createdAt,
-					resolved_at: resolvedAt,
-					result,
-				}),
-				run: runMock,
-			}),
+	const firstMock = vi.fn().mockResolvedValue({
+		status,
+		tool_name: toolName,
+		tool_args: toolArgs,
+		created_at: createdAt,
+		resolved_at: resolvedAt,
+		result,
+	});
+	// Support both db.prepare().bind().first/run AND db.prepare().first() (AuditLogger pattern)
+	const stmtMock = {
+		bind: vi.fn().mockReturnValue({
+			first: firstMock,
+			run: runMock,
 		}),
+		first: vi.fn().mockResolvedValue({ prev_hash: null }), // AuditLogger.fetchPrevHash
+		run: runMock,
+	};
+	return {
+		prepare: vi.fn().mockReturnValue(stmtMock),
+		batch: vi.fn().mockResolvedValue([{ success: true }]), // AuditLogger.log uses db.batch
 		_runMock: runMock,
 	};
 }
@@ -183,9 +189,13 @@ describe("check_confirmation tool", () => {
 				expect.stringContaining("UPDATE pending_confirmations SET result"),
 			);
 
-			// Response contains the tool result
+			// Response contains the sanitized tool result (security pipeline applied)
 			expect(result.status).toBe("approved");
-			expect(result.result).toEqual({ key: "MOL-65", summary: "Test issue" });
+			expect(result.result).toBeDefined();
+			// Result is the full sanitized wrapper (credential filter + PII scrub applied)
+			const resultStr = JSON.stringify(result.result);
+			expect(resultStr).toContain("MOL-65");
+			expect(resultStr).toContain("Test issue");
 			expect(result.message).toBeUndefined();
 		});
 
@@ -245,16 +255,12 @@ describe("check_confirmation tool", () => {
 			expect(result.result).toBeUndefined();
 		});
 
-		it("handles malformed tool_args JSON during deferred execution", async () => {
-			const handlerMock = vi.fn().mockResolvedValue({
-				content: JSON.stringify({ ok: true }),
-			});
-
+		it("returns error message when tool_args JSON is malformed", async () => {
 			TOOL_REGISTRY.set("create_jira_issue", {
 				name: "create_jira_issue",
 				description: "Create a JIRA issue",
 				inputSchema: {} as never,
-				handler: handlerMock,
+				handler: vi.fn(),
 				requiresHitl: true,
 				service: "jira",
 			});
@@ -272,10 +278,11 @@ describe("check_confirmation tool", () => {
 				confirmation_id: "conf-badjson345",
 			});
 
-			// Falls back to empty args object
-			expect(handlerMock).toHaveBeenCalledWith({}, expect.anything());
+			// Does NOT execute with empty args — returns error message
 			expect(result.status).toBe("approved");
-			expect(result.result).toEqual({ ok: true });
+			expect(result.message).toContain("corrupted");
+			expect(result.message).toContain("create_jira_issue");
+			expect(result.result).toBeUndefined();
 		});
 	});
 

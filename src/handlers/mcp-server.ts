@@ -710,18 +710,6 @@ async function handleToolCall(
 		);
 	}
 
-	// Cache result in D1 for HITL-approved executions (best-effort)
-	if (hitlConfirmationId) {
-		const db = (c.env as unknown as Record<string, unknown>).DB as D1Database | undefined;
-		if (db) {
-			await db
-				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
-				.bind(JSON.stringify(result), hitlConfirmationId)
-				.run()
-				.catch((err) => console.warn(`[${requestId}] HITL: failed to cache result`, err));
-		}
-	}
-
 	// Scan tool result for injection patterns (Invariant #13 — defense-in-depth)
 	// Only scan when content is a string (MCP-native array format skips scanning)
 	const resultScan =
@@ -802,6 +790,24 @@ async function handleToolCall(
 
 	// Apply PII scrubbing (Invariant #10)
 	const piiScrubbed = scrubPii(filtered);
+
+	// Cache sanitized result in D1 for HITL-approved executions (best-effort)
+	// Placed AFTER credential filter + PII scrub so D1 never stores raw sensitive data
+	if (hitlConfirmationId) {
+		const db = (c.env as unknown as Record<string, unknown>).DB as D1Database | undefined;
+		if (db) {
+			await db
+				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+				.bind(piiScrubbed, hitlConfirmationId)
+				.run()
+				.catch((err) =>
+					console.error(
+						`[${requestId}] HITL: failed to cache sanitized result — tool may re-execute on next poll`,
+						err,
+					),
+				);
+		}
+	}
 
 	// Tool result summarization (R9 — context pressure mitigation)
 	// Operates on already-filtered content (credential filter + PII scrub applied).
