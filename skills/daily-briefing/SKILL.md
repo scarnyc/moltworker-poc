@@ -61,7 +61,7 @@ Note the `totalEstimate` field for the unread count.
 
 Check assigned items updated recently:
 ```json
-{"tool": "search_jira", "args": {"jql": "project in (DAO, ABD) AND updated >= -1d AND assignee = currentUser()", "maxResults": 10}}
+{"tool": "search_jira", "args": {"jql": "project in (DA1, MOL) AND updated >= -1d AND assignee = currentUser()", "maxResults": 10}}
 ```
 
 ### Step 7: Granola Action Items

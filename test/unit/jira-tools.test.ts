@@ -61,6 +61,50 @@ describe("Jira Tools", () => {
 			expect(url).toContain("project");
 		});
 
+		it("includes all JIRA_SEARCH_FIELDS in search URL", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => JSON.stringify({ issues: [] }),
+			});
+
+			await searchJira({ jql: "project = MOL" }, mockEnv);
+
+			const url = mockFetch.mock.calls[0]?.[0] as string;
+			const fieldsParam = new URL(url).searchParams.get("fields");
+			expect(fieldsParam?.split(",").sort()).toEqual([
+				"assignee",
+				"created",
+				"description",
+				"key",
+				"priority",
+				"status",
+				"summary",
+				"updated",
+			]);
+		});
+
+		it("includes fields parameter in getJiraIssue URL", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => JSON.stringify({ key: "MOL-1", fields: { summary: "Test" } }),
+			});
+
+			await getJiraIssue({ key: "MOL-1" }, mockEnv);
+
+			const url = mockFetch.mock.calls[0]?.[0] as string;
+			const fieldsParam = new URL(url).searchParams.get("fields");
+			expect(fieldsParam?.split(",").sort()).toEqual([
+				"assignee",
+				"created",
+				"description",
+				"key",
+				"priority",
+				"status",
+				"summary",
+				"updated",
+			]);
+		});
+
 		it("throws on API error", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: false,
@@ -405,6 +449,43 @@ describe("Jira Tools", () => {
 
 			expect(result.issues).toEqual([]);
 			expect(result.total).toBe(0);
+		});
+
+		it("handles GET /search/jql response format (isLast + nextPageToken, no total)", () => {
+			const getResponse = {
+				issues: [
+					{ key: "MOL-1", fields: { summary: "Epic 1", status: { name: "In Progress" } } },
+					{ key: "MOL-2", fields: { summary: "Epic 2", status: { name: "To Do" } } },
+				],
+				nextPageToken: "abc123",
+				isLast: false,
+			};
+
+			const result = extractJiraSearchResults(getResponse);
+
+			expect(result.issues).toHaveLength(2);
+			expect(result.issues[0].key).toBe("MOL-1");
+			// total falls back to issues.length when not present
+			expect(result.total).toBe(2);
+		});
+
+		it("warns when issues are dropped due to missing key field", () => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+			const data = {
+				total: 3,
+				issues: [{ id: "10001" }, { id: "10002" }, { id: "10003" }],
+			};
+			const result = extractJiraSearchResults(data);
+
+			expect(result.issues).toHaveLength(0);
+			expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("dropped 3/3 issues"));
+			// Also warns about total vs extracted mismatch
+			expect(warnSpy).toHaveBeenCalledWith(
+				expect.stringContaining("API returned total=3 but 0 issues extracted"),
+			);
+
+			warnSpy.mockRestore();
 		});
 
 		it("filters out issues without valid key", () => {

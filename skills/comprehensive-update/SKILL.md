@@ -32,11 +32,11 @@ Read the FUSE-mounted workspace files listed above. Parse TASKS.md for active ta
 
 Call `search_jira` to get recent project activity:
 ```json
-{"tool": "search_jira", "args": {"jql": "project in (DAO, ABD) AND updated >= -1d ORDER BY updated DESC", "maxResults": 20}}
+{"tool": "search_jira", "args": {"jql": "project in (DA1, MOL) AND updated >= -1d ORDER BY updated DESC", "maxResults": 20}}
 ```
 For important issues (blockers, items assigned to Chief, status changes), call `get_jira_issue` with the key:
 ```json
-{"tool": "get_jira_issue", "args": {"key": "DAO-123"}}
+{"tool": "get_jira_issue", "args": {"key": "MOL-123"}}
 ```
 
 ### Step 3: Granola Meetings
