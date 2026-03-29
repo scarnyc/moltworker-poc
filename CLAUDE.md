@@ -363,4 +363,5 @@ Pre-approved commands (no confirmation prompt):
 
 ### Backlog
 
-See `docs/BACKLOG.md` for full backlog.
+See `docs/BACKLOG.md` for full backlog. Each task has a `MOL-XX` JIRA key inline.
+JIRA board: MOL on deep-agent-one.atlassian.net (details in `memory/jira-mol-board-reference.md`).

@@ -61,6 +61,21 @@ describe("Jira Tools", () => {
 			expect(url).toContain("project");
 		});
 
+		it("includes fields parameter in search URL for GET /search/jql endpoint", async () => {
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				text: async () => JSON.stringify({ issues: [] }),
+			});
+
+			await searchJira({ jql: "project = MOL" }, mockEnv);
+
+			const url = mockFetch.mock.calls[0]?.[0] as string;
+			expect(url).toContain("&fields=");
+			expect(url).toContain("key");
+			expect(url).toContain("summary");
+			expect(url).toContain("status");
+		});
+
 		it("throws on API error", async () => {
 			mockFetch.mockResolvedValueOnce({
 				ok: false,
@@ -405,6 +420,24 @@ describe("Jira Tools", () => {
 
 			expect(result.issues).toEqual([]);
 			expect(result.total).toBe(0);
+		});
+
+		it("handles GET /search/jql response format (isLast + nextPageToken, no total)", () => {
+			const getResponse = {
+				issues: [
+					{ key: "MOL-1", fields: { summary: "Epic 1", status: { name: "In Progress" } } },
+					{ key: "MOL-2", fields: { summary: "Epic 2", status: { name: "To Do" } } },
+				],
+				nextPageToken: "abc123",
+				isLast: false,
+			};
+
+			const result = extractJiraSearchResults(getResponse);
+
+			expect(result.issues).toHaveLength(2);
+			expect(result.issues[0].key).toBe("MOL-1");
+			// total falls back to issues.length when not present
+			expect(result.total).toBe(2);
 		});
 
 		it("filters out issues without valid key", () => {

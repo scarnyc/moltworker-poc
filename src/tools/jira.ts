@@ -176,7 +176,7 @@ export async function searchJira(
 	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
 ): Promise<{ content: string }> {
 	const input = SearchJiraSchema.parse(args);
-	const url = `${jiraBaseUrl(env)}/search/jql?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}`;
+	const url = `${jiraBaseUrl(env)}/search/jql?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}&fields=key,summary,status,assignee,priority,description,created,updated`;
 	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
