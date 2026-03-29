@@ -286,6 +286,57 @@ describe("check_confirmation tool", () => {
 		});
 	});
 
+	describe("idempotency", () => {
+		it("returns cached result on re-poll without re-executing", async () => {
+			const handlerMock = vi.fn().mockResolvedValue({
+				content: JSON.stringify({ key: "MOL-65" }),
+			});
+
+			TOOL_REGISTRY.set("create_jira_issue", {
+				name: "create_jira_issue",
+				description: "Create a JIRA issue",
+				inputSchema: {} as never,
+				handler: handlerMock,
+				requiresHitl: true,
+				service: "jira",
+			});
+
+			// First call: approved, no cached result → triggers deferred execution
+			const db1 = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"create_jira_issue",
+				'{"project":"MOL"}',
+				null,
+			);
+			const result1 = await checkConfirmation({ DB: db1 } as unknown as Record<string, unknown>, {
+				confirmation_id: "conf-idempotent1",
+			});
+			expect(handlerMock).toHaveBeenCalledOnce();
+			expect(result1.status).toBe("approved");
+			expect(result1.result).toBeDefined();
+
+			// Second call: approved WITH cached result → returns cache, no re-execution
+			handlerMock.mockClear();
+			const cachedResult = JSON.stringify({ content: '{"key":"MOL-65"}' });
+			const db2 = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"create_jira_issue",
+				'{"project":"MOL"}',
+				cachedResult,
+			);
+			const result2 = await checkConfirmation({ DB: db2 } as unknown as Record<string, unknown>, {
+				confirmation_id: "conf-idempotent1",
+			});
+			expect(handlerMock).not.toHaveBeenCalled();
+			expect(result2.status).toBe("approved");
+			expect(result2.result).toBeDefined();
+		});
+	});
+
 	describe("checkConfirmationTool handler", () => {
 		it("returns JSON-stringified result", async () => {
 			const env = { DB: makeDb("approved") };

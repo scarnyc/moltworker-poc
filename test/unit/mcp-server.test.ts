@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { handleMcpRequest } from "../../src/handlers/mcp-server";
+import { MAX_POLL_MS, handleMcpRequest } from "../../src/handlers/mcp-server";
 import { DEFAULT_TOOL_POLICY } from "../../src/security/tool-policy";
 import { TOOL_REGISTRY, registerTool } from "../../src/tools/registry";
 import type { Env, PolicyConfig } from "../../src/types";
@@ -281,9 +281,11 @@ describe("MCP Server Handler", () => {
 				testEnv,
 			);
 
-			// Advance timers past the 60s poll window (MAX_POLL_MS)
-			for (let i = 0; i < 32; i++) {
-				await vi.advanceTimersByTimeAsync(2_000);
+			// Advance timers past the poll window (MAX_POLL_MS) — computed dynamically
+			const POLL_STEP = 2_000;
+			const iterations = Math.ceil(MAX_POLL_MS / POLL_STEP) + 2;
+			for (let i = 0; i < iterations; i++) {
+				await vi.advanceTimersByTimeAsync(POLL_STEP);
 			}
 
 			const res = await resPromise;
