@@ -4,13 +4,13 @@ import { pollConfirmation, requestConfirmation } from "../security/confirmation-
 import { filterCredentials } from "../security/credential-filter";
 import { validateCredentialScope } from "../security/credential-scope";
 import { LoopGuard } from "../security/loop-guard";
-import { scrubPii } from "../security/pii-filter";
 import { validateEgressUrl } from "../security/network-policy";
+import { scrubPii } from "../security/pii-filter";
 import { scanForInjection, scanToolResult } from "../security/prompt-injection";
 import { SessionRateLimiter } from "../security/rate-limiter";
 import { evaluateToolPolicy } from "../security/tool-policy";
 import { AuditLogger } from "../services/audit-logger";
-import { maybeSummarize, type SummarizerDeps } from "../services/tool-summarizer";
+import { type SummarizerDeps, maybeSummarize } from "../services/tool-summarizer";
 import { getTool, mcpToolsList } from "../tools/registry";
 import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
@@ -48,7 +48,7 @@ const MAX_TOOL_RESULT_BYTES = 512 * 1024; // 512KB
 
 // HITL poll loop constants
 const POLL_INTERVAL_MS = 2_000;
-const MAX_POLL_MS = 15_000;
+export const MAX_POLL_MS = 60_000;
 const RECENT_APPROVAL_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
 /** Recursively sort all object keys so JSON.stringify is deterministic. */
@@ -500,6 +500,8 @@ async function handleToolCall(
 		);
 	}
 
+	let hitlConfirmationId: string | undefined;
+
 	if (approval === "ask") {
 		// Re-call bypass: check for recently approved confirmation with same (session, tool, args)
 		const currentArgsHash = await hashArgs((inputParsed.data ?? {}) as Record<string, unknown>);
@@ -529,6 +531,7 @@ async function handleToolCall(
 					requestId,
 					sessionId,
 				});
+				hitlConfirmationId = confirmation.confirmationId;
 			} catch (confirmErr) {
 				console.error(
 					`[${requestId}] HITL: requestConfirmation failed for tool="${toolName}"`,
@@ -787,6 +790,24 @@ async function handleToolCall(
 
 	// Apply PII scrubbing (Invariant #10)
 	const piiScrubbed = scrubPii(filtered);
+
+	// Cache sanitized result in D1 for HITL-approved executions (best-effort)
+	// Placed AFTER credential filter + PII scrub so D1 never stores raw sensitive data
+	if (hitlConfirmationId) {
+		const db = (c.env as unknown as Record<string, unknown>).DB as D1Database | undefined;
+		if (db) {
+			await db
+				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+				.bind(piiScrubbed, hitlConfirmationId)
+				.run()
+				.catch((err) =>
+					console.error(
+						`[${requestId}] HITL: failed to cache sanitized result — tool may re-execute on next poll`,
+						err,
+					),
+				);
+		}
+	}
 
 	// Tool result summarization (R9 — context pressure mitigation)
 	// Operates on already-filtered content (credential filter + PII scrub applied).

@@ -201,7 +201,9 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Workspace
 	workspace_ls: { approvalMode: "allow", owaspCategory: "data-read" },
 
-	// HITL Confirmation (read-only, auto-approved)
+	// HITL Confirmation — classified "allow" because the HITL approval already happened via Telegram.
+	// Deferred execution may trigger write-category tools, but only for previously approved actions.
+	// The deferred path applies the full security pipeline (audit, credential filter, PII scrub, injection scan).
 	check_confirmation: { approvalMode: "allow", owaspCategory: "data-read" },
 };
 
