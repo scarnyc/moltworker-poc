@@ -8,10 +8,13 @@ export const CheckConfirmationSchema = z.object({
 export type CheckConfirmationInput = z.infer<typeof CheckConfirmationSchema>;
 
 export interface CheckConfirmationResult {
-	status: ConfirmationStatus;
+	status: ConfirmationStatus | "approved_pending_execution";
 	tool_name: string;
 	created_at: string;
 	resolved_at: string | null;
+	result?: unknown;
+	tool_args?: Record<string, unknown>;
+	message?: string;
 }
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -29,10 +32,17 @@ export async function checkConfirmation(
 
 	const record = await db
 		.prepare(
-			"SELECT status, tool_name, created_at, resolved_at FROM pending_confirmations WHERE id = ?",
+			"SELECT status, tool_name, tool_args, created_at, resolved_at, result FROM pending_confirmations WHERE id = ?",
 		)
 		.bind(input.confirmation_id)
-		.first<{ status: string; tool_name: string; created_at: string; resolved_at: string | null }>();
+		.first<{
+			status: string;
+			tool_name: string;
+			tool_args: string;
+			created_at: string;
+			resolved_at: string | null;
+			result: string | null;
+		}>();
 
 	if (!record) {
 		throw new Error("Confirmation not found");
@@ -62,6 +72,83 @@ export async function checkConfirmation(
 				resolved_at: null,
 			};
 		}
+	}
+
+	// Deferred execution: if approved, check for cached result or execute now
+	if (record.status === "approved") {
+		// Result already cached from in-window execution
+		if (record.result) {
+			let parsedResult: unknown;
+			try {
+				parsedResult = JSON.parse(record.result);
+			} catch {
+				parsedResult = record.result;
+			}
+			return {
+				status: "approved" as ConfirmationStatus,
+				tool_name: record.tool_name,
+				created_at: record.created_at,
+				resolved_at: record.resolved_at,
+				result: parsedResult,
+			};
+		}
+
+		// Approved after timeout — tool was never executed
+		// Import and execute the tool via the registry
+		const { getTool } = await import("./registry");
+		const tool = getTool(record.tool_name);
+
+		if (tool) {
+			let parsedArgs: Record<string, unknown>;
+			try {
+				parsedArgs = JSON.parse(record.tool_args);
+			} catch {
+				parsedArgs = {};
+			}
+
+			try {
+				const toolResult = await tool.handler(parsedArgs, env);
+				// Cache the result for idempotent re-polling
+				await db
+					.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+					.bind(JSON.stringify(toolResult), input.confirmation_id)
+					.run()
+					.catch((err) =>
+						console.warn("[check_confirmation] failed to cache deferred result", err),
+					);
+
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					result:
+						typeof toolResult.content === "string" ? JSON.parse(toolResult.content) : toolResult,
+				};
+			} catch (execErr) {
+				console.error(
+					`[check_confirmation] deferred execution failed for tool="${record.tool_name}"`,
+					execErr,
+				);
+				// Return approved status with error info — don't throw
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					message: `Deferred execution failed: ${execErr instanceof Error ? execErr.message : "unknown error"}. Try calling ${record.tool_name} directly — the approval will be reused.`,
+				};
+			}
+		}
+
+		// Tool not found in registry — return guidance
+		return {
+			status: "approved" as ConfirmationStatus,
+			tool_name: record.tool_name,
+			created_at: record.created_at,
+			resolved_at: record.resolved_at,
+			message: `Approved but tool "${record.tool_name}" not found. Call it directly — the approval will be reused.`,
+		};
 	}
 
 	return {

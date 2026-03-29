@@ -258,44 +258,48 @@ describe("MCP Server Handler", () => {
 		expect(json.error).toMatchObject({ code: -32602, message: "Invalid tool arguments" });
 	});
 
-	it("gates sensitive tools behind HITL confirmation (Invariant #3)", async () => {
-		vi.useFakeTimers();
-		const app = createTestApp();
+	it(
+		"gates sensitive tools behind HITL confirmation (Invariant #3)",
+		{ timeout: 30_000 },
+		async () => {
+			vi.useFakeTimers();
+			const app = createTestApp();
 
-		// Mock fetch for Telegram sendMessage call from confirmation gate
-		const originalFetch = globalThis.fetch;
-		globalThis.fetch = vi
-			.fn()
-			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
+			// Mock fetch for Telegram sendMessage call from confirmation gate
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = vi
+				.fn()
+				.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })));
 
-		// Start the request (it will enter the 15s poll loop)
-		const resPromise = app.request(
-			mcpRequest("tools/call", {
-				name: "send_email",
-				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
-			}),
-			undefined,
-			testEnv,
-		);
+			// Start the request (it will enter the 15s poll loop)
+			const resPromise = app.request(
+				mcpRequest("tools/call", {
+					name: "send_email",
+					arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+				}),
+				undefined,
+				testEnv,
+			);
 
-		// Advance timers past the 15s poll window
-		for (let i = 0; i < 10; i++) {
-			await vi.advanceTimersByTimeAsync(2_000);
-		}
+			// Advance timers past the 60s poll window (MAX_POLL_MS)
+			for (let i = 0; i < 32; i++) {
+				await vi.advanceTimersByTimeAsync(2_000);
+			}
 
-		const res = await resPromise;
+			const res = await resPromise;
 
-		globalThis.fetch = originalFetch;
-		vi.useRealTimers();
+			globalThis.fetch = originalFetch;
+			vi.useRealTimers();
 
-		expect(res.status).toBe(200);
-		const json = (await res.json()) as Record<string, unknown>;
-		const result = json.result as Record<string, unknown>;
-		expect(result.status).toBe("pending_confirmation");
-		expect(result.confirmation_id).toBeTruthy();
-		// Tool handler must NOT have been called
-		expect(sendEmailHandler).not.toHaveBeenCalled();
-	});
+			expect(res.status).toBe(200);
+			const json = (await res.json()) as Record<string, unknown>;
+			const result = json.result as Record<string, unknown>;
+			expect(result.status).toBe("pending_confirmation");
+			expect(result.confirmation_id).toBeTruthy();
+			// Tool handler must NOT have been called
+			expect(sendEmailHandler).not.toHaveBeenCalled();
+		},
+	);
 
 	it("executes tool when approved within poll window", async () => {
 		vi.useFakeTimers();
