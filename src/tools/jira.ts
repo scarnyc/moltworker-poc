@@ -4,6 +4,9 @@ import type { Env } from "../types";
 
 const JIRA_ISSUE_KEY_REGEX = /^[A-Z][A-Z0-9]+-\d+$/;
 
+/** Fields requested from Jira API — must stay in sync with JiraExtractedIssue. */
+const JIRA_SEARCH_FIELDS = "key,summary,status,assignee,priority,description,created,updated";
+
 export interface JiraExtractedIssue {
 	key: string;
 	summary?: string;
@@ -97,10 +100,28 @@ export function extractJiraSearchResults(data: Record<string, unknown>): {
 				typeof (issue as Record<string, unknown>).key === "string",
 		)
 		.map((issue) => extractJiraIssue(issue, 200));
-	return {
-		issues,
-		total: typeof data.total === "number" ? data.total : issues.length,
-	};
+
+	const droppedCount = rawIssues.length - issues.length;
+	if (droppedCount > 0 && rawIssues.length > 0) {
+		const sample = rawIssues.find(
+			(i) =>
+				typeof i !== "object" ||
+				i === null ||
+				typeof (i as Record<string, unknown>).key !== "string",
+		);
+		console.warn(
+			`[jira] extractJiraSearchResults: dropped ${droppedCount}/${rawIssues.length} issues (missing/non-string 'key'). Sample: ${JSON.stringify(sample)?.slice(0, 200)}`,
+		);
+	}
+
+	const total = typeof data.total === "number" ? data.total : issues.length;
+	if (total > 0 && issues.length === 0 && rawIssues.length > 0) {
+		console.warn(
+			`[jira] extractJiraSearchResults: API returned total=${total} but 0 issues extracted — likely a response format mismatch`,
+		);
+	}
+
+	return { issues, total };
 }
 
 export const SearchJiraSchema = z.object({
@@ -176,7 +197,7 @@ export async function searchJira(
 	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
 ): Promise<{ content: string }> {
 	const input = SearchJiraSchema.parse(args);
-	const url = `${jiraBaseUrl(env)}/search/jql?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}&fields=key,summary,status,assignee,priority,description,created,updated`;
+	const url = `${jiraBaseUrl(env)}/search/jql?jql=${encodeURIComponent(input.jql)}&maxResults=${input.maxResults}&fields=${JIRA_SEARCH_FIELDS}`;
 	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
@@ -189,7 +210,7 @@ export async function getJiraIssue(
 	env: Pick<Env, "ATLASSIAN_EMAIL" | "ATLASSIAN_API_TOKEN" | "ATLASSIAN_DOMAIN">,
 ): Promise<{ content: string }> {
 	const input = GetJiraIssueSchema.parse(args);
-	const url = `${jiraBaseUrl(env)}/issue/${input.key}`;
+	const url = `${jiraBaseUrl(env)}/issue/${input.key}?fields=${JIRA_SEARCH_FIELDS}`;
 	validateEgressUrl(url);
 
 	const res = await fetch(url, { headers: jiraHeaders(env) });
