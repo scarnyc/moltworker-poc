@@ -388,8 +388,8 @@ diff_content = sys.stdin.read()
 if diff_content.strip():
     payload['workspaceDiff'] = diff_content
 print(json.dumps(payload))
-" <<< "$WORKSPACE_DIFF" 2>&1 || {
-        echo "  WARN python3 payload builder failed (exit $?): using fallback" >&2
+" <<< "$WORKSPACE_DIFF" 2>>/tmp/container-debug.log || {
+        echo "WARN: Python payload builder failed — falling back to minimal payload" >&2
         echo "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":${exit_code:-0}}"
     })
 
