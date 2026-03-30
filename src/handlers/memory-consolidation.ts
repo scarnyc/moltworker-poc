@@ -10,13 +10,12 @@
  * Writes the consolidated MEMORY.md to R2 workspace.
  */
 
+import { classifyGeminiError } from "../routing/gemini-errors";
+import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import { filterCredentials } from "../security/credential-filter";
 import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 import { handleMemoryHousekeeping } from "./memory-housekeeping";
-
-/** Model used for consolidation — cost-efficient for summarization */
-const CONSOLIDATION_MODEL = "gemini-3.1-flash-lite";
 
 /** Max lines in composed MEMORY.md */
 const MEMORY_MD_MAX_LINES = 500;
@@ -238,7 +237,7 @@ async function composeConsolidation(
 		},
 	};
 
-	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(CONSOLIDATION_MODEL)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
+	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(GEMINI_SUMMARIZATION_MODEL)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 	const response = await deps.fetchLlm(url, {
 		method: "POST",
@@ -250,10 +249,8 @@ async function composeConsolidation(
 	});
 
 	if (!response.ok) {
-		const errorText = await response.text().catch(() => "");
-		throw new Error(
-			`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
-		);
+		const apiErr = await classifyGeminiError(response, GEMINI_SUMMARIZATION_MODEL);
+		throw new Error(apiErr.message);
 	}
 
 	const data = (await response.json()) as {
@@ -274,4 +271,4 @@ async function composeConsolidation(
 }
 
 // Exports for testing
-export { queryEntries, MEMORY_MD_KEY, CONSOLIDATION_MODEL };
+export { queryEntries, MEMORY_MD_KEY };
