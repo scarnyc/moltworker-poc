@@ -49,7 +49,171 @@ export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): 
 }
 
 // ---------------------------------------------------------------------------
-// Public handler
+// Scheduled task dispatch types and helpers
+// ---------------------------------------------------------------------------
+
+export interface ScheduledTaskRow {
+	id: string;
+	summary: string;
+	trigger_at: string;
+	recurrence: string | null;
+	skill: string | null;
+	tools: string | null;
+	status: string;
+	created_by_session: string;
+	created_at: string;
+}
+
+/** Query D1 for tasks that are approved and due for execution. */
+export async function queryDueTasks(db: D1Database): Promise<ScheduledTaskRow[]> {
+	const result = await db
+		.prepare(
+			"SELECT * FROM scheduled_tasks WHERE status = 'approved' AND trigger_at <= datetime('now')",
+		)
+		.bind()
+		.all<ScheduledTaskRow>();
+	return result.results;
+}
+
+/** Compute next trigger time for a recurring task. */
+function nextTriggerAt(currentTrigger: string, recurrence: string): string {
+	const date = new Date(currentTrigger);
+	switch (recurrence) {
+		case "daily":
+			date.setDate(date.getDate() + 1);
+			break;
+		case "weekly":
+			date.setDate(date.getDate() + 7);
+			break;
+		default:
+			break;
+	}
+	return date.toISOString();
+}
+
+type SpawnFn = (params: {
+	summary: string;
+	skill: string | null;
+	tools: string[] | null;
+	sessionId: string;
+}) => Promise<void>;
+
+/** Execute a scheduled task: dispatch to container, mark executed, handle recurrence. */
+export async function executeScheduledTask(
+	task: ScheduledTaskRow,
+	db: D1Database,
+	spawn: SpawnFn,
+): Promise<void> {
+	const sessionId = `scheduled-${task.id}-${Date.now()}`;
+	const tools = task.tools ? (JSON.parse(task.tools) as string[]) : null;
+
+	await spawn({ summary: task.summary, skill: task.skill, tools, sessionId });
+
+	const now = new Date().toISOString();
+	await db
+		.prepare("UPDATE scheduled_tasks SET status = 'executed', executed_at = ? WHERE id = ?")
+		.bind(now, task.id)
+		.run();
+
+	// Create next instance for recurring tasks (inherits approved status)
+	if (task.recurrence && task.recurrence !== "once") {
+		const nextId = `sched-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+		const nextTrigger = nextTriggerAt(task.trigger_at, task.recurrence);
+		await db
+			.prepare(
+				`INSERT INTO scheduled_tasks (id, summary, trigger_at, recurrence, skill, tools, status, created_by_session, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?)`,
+			)
+			.bind(
+				nextId,
+				task.summary,
+				nextTrigger,
+				task.recurrence,
+				task.skill,
+				task.tools,
+				task.created_by_session,
+				now,
+			)
+			.run();
+	}
+}
+
+/** Hourly cron handler: dispatch due scheduled tasks. */
+export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Promise<void> {
+	const dueTasks = await queryDueTasks(env.DB);
+	if (dueTasks.length === 0) return;
+
+	const auditLogger = new AuditLogger(env.DB);
+
+	for (const task of dueTasks) {
+		try {
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "scheduled_task_dispatch",
+				actor: "worker",
+				details: JSON.stringify({ taskId: task.id, summary: task.summary }),
+			});
+
+			await executeScheduledTask(task, env.DB, async (params) => {
+				// Stage prompt to R2 and spawn container (reuses briefing pipeline pattern)
+				const promptContent = task.skill
+					? ((await loadSkillContext(task.skill, env.KV, env.R2_SKILLS)).prompt ?? params.summary)
+					: params.summary;
+
+				const sessionId = params.sessionId;
+				await env.R2_SESSIONS.put(`sessions/${sessionId}/current/prompt.md`, promptContent);
+
+				// Write metadata for delegation callback
+				await env.R2_SESSIONS.put(
+					`sessions/${sessionId}/current/metadata.json`,
+					JSON.stringify({
+						chatId: env.TELEGRAM_CHAT_ID,
+						requestId: crypto.randomUUID(),
+						source: "scheduled",
+						createdAt: new Date().toISOString(),
+					}),
+				);
+
+				const googleToken = await refreshReadOnlyToken({
+					clientId: env.GOOGLE_CLIENT_ID,
+					clientSecret: env.GOOGLE_CLIENT_SECRET,
+					refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
+				});
+
+				const containerEnv: OpenClawContainerEnv = {
+					CONTAINERS: env.CONTAINERS,
+					R2_SKILLS: env.R2_SKILLS,
+					R2_SESSIONS: env.R2_SESSIONS,
+					SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+					WORKER_URL: env.WORKER_URL,
+					CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
+					R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+					R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+				};
+
+				await createOpenClawContainer(containerEnv, {
+					sessionId,
+					googleReadOnlyToken: googleToken.accessToken,
+					gitAccessTier: "read",
+				});
+			});
+		} catch (err) {
+			console.error(`Scheduled task ${task.id} failed:`, err);
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "scheduled_task_error",
+				actor: "worker",
+				details: JSON.stringify({
+					taskId: task.id,
+					error: err instanceof Error ? err.message : "unknown",
+				}),
+			});
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Public handler — daily briefing pipeline
 // ---------------------------------------------------------------------------
 
 export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<void> {
