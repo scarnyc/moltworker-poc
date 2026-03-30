@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	validateWorkspaceEdits,
-	BEHAVIORAL_FILES,
-	type WorkspaceValidationResult,
-} from "../../src/handlers/workspace-validator";
+import { BEHAVIORAL_FILES, validateWorkspaceEdits } from "../../src/handlers/workspace-validator";
 
 describe("workspace-validator", () => {
 	afterEach(() => vi.restoreAllMocks());

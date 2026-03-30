@@ -1,6 +1,7 @@
 import type { ToolDefinition, ToolResult } from "./registry";
 import { TOOL_REGISTRY } from "./registry";
 
+import { proposeActionPlanTool } from "./action-plan";
 import { batchWebActionTool } from "./batch-web-action";
 import { braveSearchTool } from "./brave-search";
 import {
@@ -32,11 +33,10 @@ import {
 	transitionJiraIssueTool,
 	updateJiraIssueTool,
 } from "./jira";
-import { proposeActionPlanTool } from "./action-plan";
 import { memObserveTool } from "./mem-observe";
-import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { memSearchTool } from "./mem-search";
 import { getRuntimeInfoTool } from "./runtime-info";
+import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { sendTelegramMessageTool } from "./telegram";
 import { workspaceLsTool } from "./workspace-ls";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-	shouldValidateWorkspace,
 	extractWorkspaceDiff,
+	shouldValidateWorkspace,
 } from "../../src/handlers/delegation-callback";
 
 describe("workspace validation in delegation callback", () => {
