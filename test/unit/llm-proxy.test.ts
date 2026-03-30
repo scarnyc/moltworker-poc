@@ -442,7 +442,7 @@ describe("LLM Proxy", () => {
 			expect(forwardedUrl).toContain("/anthropic/v1/messages");
 		});
 
-		it("routes gemini-2.0-flash-lite to Google AI Studio gateway", async () => {
+		it("routes gemini-3.1-flash-lite to Google AI Studio gateway", async () => {
 			mockFetch.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
@@ -458,7 +458,7 @@ describe("LLM Proxy", () => {
 			const app = createTestApp();
 			await app.request(
 				makeRequest("/v1/chat/completions", {
-					model: "gemini-2.0-flash-lite",
+					model: "gemini-3.1-flash-lite",
 					messages: [{ role: "user", content: "Hi" }],
 				}),
 				undefined,
@@ -467,7 +467,7 @@ describe("LLM Proxy", () => {
 
 			const forwardedUrl = mockFetch.mock.calls[0]?.[0] as string;
 			expect(forwardedUrl).toContain(
-				"/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent",
+				"/google-ai-studio/v1beta/models/gemini-3.1-flash-lite:generateContent",
 			);
 		});
 
@@ -521,7 +521,7 @@ describe("LLM Proxy", () => {
 			const app = createTestApp();
 			await app.request(
 				makeRequest("/v1/chat/completions", {
-					model: "gemini-2.0-flash-lite",
+					model: "gemini-3.1-flash-lite",
 					messages: [{ role: "user", content: "Hi" }],
 				}),
 				undefined,
@@ -578,7 +578,7 @@ describe("LLM Proxy", () => {
 							},
 						],
 						usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
-						modelVersion: "gemini-2.0-flash-lite",
+						modelVersion: "gemini-3.1-flash-lite",
 					}),
 					{ status: 200, headers: { "Content-Type": "application/json" } },
 				),
@@ -587,7 +587,7 @@ describe("LLM Proxy", () => {
 			const app = createTestApp();
 			const res = await app.request(
 				makeRequest("/v1/chat/completions", {
-					model: "gemini-2.0-flash-lite",
+					model: "gemini-3.1-flash-lite",
 					messages: [{ role: "user", content: "Hi" }],
 				}),
 				undefined,

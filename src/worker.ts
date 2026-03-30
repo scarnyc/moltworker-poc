@@ -83,13 +83,19 @@ export default {
 		//   "30 11 * * *" → daily briefing pipeline
 		//   "0 4 * * *"   → midnight memory consolidation (EDT)
 		if (event.cron === "0 4 * * *") {
-			try {
-				const { handleMemoryConsolidation } = await import("./handlers/memory-consolidation");
-				await handleMemoryConsolidation(env);
-			} catch (err) {
-				console.error(
-					`[worker] Memory consolidation cron failed: ${err instanceof Error ? err.message : String(err)}`,
-				);
+			const { handleMemoryConsolidation } = await import("./handlers/memory-consolidation");
+			const result = await handleMemoryConsolidation(env);
+			if (result.error) {
+				console.error(`[worker] Memory consolidation error: ${result.error}`);
+				try {
+					const { sendTelegramMessage } = await import("./tools/telegram");
+					await sendTelegramMessage.handler(
+						{ text: `Memory consolidation error: ${result.error}` },
+						env,
+					);
+				} catch {
+					/* best-effort notification */
+				}
 			}
 			return;
 		}

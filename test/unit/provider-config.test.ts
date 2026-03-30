@@ -85,8 +85,8 @@ describe("Provider Config", () => {
 			expect(result?.name).toBe("anthropic");
 		});
 
-		it("maps gemini-2.0-flash-lite to google", () => {
-			const result = resolveProvider("gemini-2.0-flash-lite");
+		it("maps gemini-3.1-flash-lite to google", () => {
+			const result = resolveProvider("gemini-3.1-flash-lite");
 			expect(result?.name).toBe("google");
 		});
 

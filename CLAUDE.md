@@ -90,6 +90,7 @@ Remaining to complete later:
 | 11 | — | 1374+ | Merged — memory lifecycle, long-running task resilience (PR #40), context engineering (R2-R8) |
 | 12 | #45 | 1431 | Merged — git push via GitHub Git Data API, GIT_ACCESS_TIER default write |
 | 13 | #46 | 1531 | Merged — context engineering v3: tool result summarization, pressure signaling, batch_web_action, workspace restructure |
+| 14 | #47-49 | 1542 | Merged — JIRA search fix, workspace skill discovery, HITL deferred execution |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -127,6 +128,8 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - `sync-productivity-hub-to-r2.sh` has NO launchd schedule (unlike Obsidian sync). Must be run manually after editing productivity-hub data/ or memory/ files. If container can't find data files, check R2 sync.
 - Wrangler R2 CLI commands need `dangerouslyDisableSandbox: true` in Claude Code — OAuth tokens in `~/Library/Preferences/.wrangler/` are outside the sandbox allowlist
 - Pre-existing test failure: `poll-response.test.ts` "throws after MAX_CONSECUTIVE_ERRORS" — error propagation in test framework (not a regression, known issue)
+- Jira REST API v3 GET `/search/jql` returns only `id` by default — must pass `&fields=key,summary,...` or issues get silently filtered out by `extractJiraSearchResults`. `JIRA_SEARCH_FIELDS` constant in `jira.ts` is the single source of truth. Same applies to GET `/issue/{key}`.
+- `AuditLogger` mock in tests: needs `db.prepare().first()` (without `.bind()`) for `fetchPrevHash`, AND `db.batch()` for `log()`. Standard `makeDb()` pattern in `check-confirmation.test.ts` shows the full mock shape.
 
 ---
 
@@ -302,6 +305,7 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
 - Container DO `envVars`: assign in `onStart()`, not via getter override (`override get envVars()` causes TS2611)
 - Container runCommand results: always check exitCode, call destroy() on failure
+- HITL deferred execution: `check_confirmation` in `check-confirmation.ts` can execute tools when approval comes after the 60s poll timeout (`MAX_POLL_MS`). Deferred path MUST apply the same security pipeline as `mcp-server.ts` (audit, injection scan, credential filter, PII scrub, timeout). Sanitized results cached in D1 `pending_confirmations.result` column (migration 007). Both in-window and deferred paths store post-sanitization output only.
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
 - MCP server config: `mcp.servers` works in OpenClaw v2026.3.22+ (NOT v2026.3.13 which rejects it as "Unrecognized key"). `mcpServers` (top-level) still crashes due to `.strict()` schema. `commands.mcp` enables the `/mcp` slash command (separate concern). `allow: ["group:fs"]`, `fs.workspaceOnly` — untested on v2026.3.22, deferred to config reconciliation. `consoleLevel: "off"` crashes — use `"error"` instead.
@@ -324,6 +328,7 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - OpenClaw `contextPruning` prunes **tool results** (soft/hard trim), NOT messages. Message summarization is handled by `compaction` (safeguard mode). There is no "summary" pruning mode.
 - `postCompactionSections` names ("Available Tools", "Task Context", "Identity") are **provisional** — need verification via R1 observability (inspect OC stderr logs after a long session to find actual section names)
 - `CONTEXT_MAX_CHARS = 32_000` (~8K tokens) and `MAX_CONTEXT_TURNS = 20` in `src/session/types.ts` — intentionally increased from 12K/10 for 200K context window models
+- Workspace skills: `skills.load.extraDirs` includes both `/root/skills` (Worker-managed, read-only) and `/root/.openclaw/workspace/skills` (OC-created, read-write). OC can create and discover its own skills without Worker-side registration. Don't duplicate workspace skills into `DEFAULT_SKILLS` in `loader.ts`.
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`

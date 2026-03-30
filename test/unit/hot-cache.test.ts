@@ -99,6 +99,25 @@ describe("Memory Hot Cache", () => {
 		expect(content).toContain("Morning briefing");
 	});
 
+	it("calls Gemini with the correct model name in URL", async () => {
+		await seedDiaryEntry(env.DB, { title: "Model URL test" });
+
+		const fetchLlmSpy = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "# Memory\n\nTest" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+		const deps: HotCacheDeps = { fetchLlm: fetchLlmSpy, stalenessMs: 0 };
+		await updateMemoryHotCache(env, deps);
+
+		expect(fetchLlmSpy).toHaveBeenCalledTimes(1);
+		const [url] = fetchLlmSpy.mock.calls[0] as [string];
+		expect(url).toContain("gemini-3.1-flash-lite");
+	});
+
 	it("preserves existing MEMORY.md when LLM fails", async () => {
 		// Seed existing MEMORY.md
 		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, "# Existing Memory\n\nPrinciples here.");

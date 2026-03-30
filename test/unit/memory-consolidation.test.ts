@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	type ConsolidationDeps,
 	MEMORY_MD_KEY,
@@ -172,6 +172,25 @@ describe("Memory Consolidation", () => {
 
 		expect(result.processed).toBe(true);
 		expect(result.entriesLast24h).toBe(1); // Only active entry
+	});
+
+	it("calls Gemini with the correct model name in URL", async () => {
+		await seedEntry(env.DB, { contentHash: "hash-model-url-1" });
+
+		const fetchLlmSpy = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					candidates: [{ content: { parts: [{ text: "# Memory\n\nTest" }] } }],
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			),
+		);
+		const deps: ConsolidationDeps = { fetchLlm: fetchLlmSpy };
+		await handleMemoryConsolidation(env, deps);
+
+		expect(fetchLlmSpy).toHaveBeenCalledTimes(1);
+		const [url] = fetchLlmSpy.mock.calls[0] as [string];
+		expect(url).toContain("gemini-3.1-flash-lite");
 	});
 
 	it("creates audit log entry on success", async () => {
