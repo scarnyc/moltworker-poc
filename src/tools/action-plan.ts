@@ -167,6 +167,10 @@ export async function executePlan(
 					stopExecution = true;
 					continue;
 				}
+			} else {
+				console.warn(
+					`[action-plan] injection scan skipped for step ${i} (${step.tool}) — content is ${typeof toolResult.content}`,
+				);
 			}
 
 			results.push({
@@ -277,8 +281,10 @@ export async function verifyReceipts(
 				};
 			}
 			// If not ok, keep original receipt — best-effort
-		} catch {
-			// Best-effort — keep original receipt on failure
+		} catch (verifyErr) {
+			console.warn(
+				`[action-plan] verifyReceipts: failed for ${result.tool} (${result.receipt?.resourceId ?? "unknown"}): ${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}`,
+			);
 		}
 	}
 }
@@ -314,7 +320,12 @@ async function sendPlanReport(
 ): Promise<void> {
 	const botToken = env.TELEGRAM_BOT_TOKEN as string | undefined;
 	const chatId = env.TELEGRAM_CHAT_ID as string | undefined;
-	if (!botToken || !chatId) return;
+	if (!botToken || !chatId) {
+		console.warn(
+			"[action-plan] sendPlanReport: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing — report skipped",
+		);
+		return;
+	}
 
 	const text = formatPlanReport(results, summary);
 	await splitAndSend({ text }, { TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_CHAT_ID: chatId });
@@ -401,7 +412,11 @@ async function proposeActionPlanHandler(
 			.prepare("DELETE FROM pending_confirmations WHERE id = ?")
 			.bind(confirmationId)
 			.run()
-			.catch(() => {});
+			.catch((rollbackErr) => {
+				console.error(
+					`[action-plan] CRITICAL: failed to rollback confirmation ${confirmationId} after Telegram send failure: ${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}`,
+				);
+			});
 		throw new Error(`Failed to send plan to Telegram: ${telegramRes.status}`);
 	}
 

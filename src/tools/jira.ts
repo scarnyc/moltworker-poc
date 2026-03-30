@@ -437,8 +437,10 @@ async function transitionJiraIssueHandler(
 			receipt.verified = true;
 			receipt.verificationNote = `status now: ${statusName}`;
 		}
-	} catch {
-		/* verification failure is non-fatal */
+	} catch (verifyErr) {
+		console.warn(
+			`[jira] verification failed: ${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}`,
+		);
 	}
 
 	return {
@@ -496,8 +498,10 @@ async function updateJiraIssueHandler(
 		let detail = "";
 		try {
 			detail = await res.text();
-		} catch {
-			// ignore
+		} catch (bodyErr) {
+			console.warn(
+				`[jira] could not read error body: ${bodyErr instanceof Error ? bodyErr.message : String(bodyErr)}`,
+			);
 		}
 		throw new Error(
 			`Jira update failed: ${res.status} ${res.statusText}${detail ? `: ${detail.slice(0, 200)}` : ""}`,
@@ -531,8 +535,10 @@ async function updateJiraIssueHandler(
 			if (typeof priority?.name === "string") notes.push(`priority: ${priority.name}`);
 			receipt.verificationNote = notes.join(", ");
 		}
-	} catch {
-		/* verification failure is non-fatal */
+	} catch (verifyErr) {
+		console.warn(
+			`[jira] verification failed: ${verifyErr instanceof Error ? verifyErr.message : String(verifyErr)}`,
+		);
 	}
 
 	return {
@@ -608,8 +614,10 @@ async function rankJiraIssueHandler(
 		let detail = "";
 		try {
 			detail = await res.text();
-		} catch {
-			// ignore
+		} catch (bodyErr) {
+			console.warn(
+				`[jira] could not read error body: ${bodyErr instanceof Error ? bodyErr.message : String(bodyErr)}`,
+			);
 		}
 		throw new Error(
 			`Jira rank failed: ${res.status} ${res.statusText}${detail ? `: ${detail.slice(0, 200)}` : ""}`,

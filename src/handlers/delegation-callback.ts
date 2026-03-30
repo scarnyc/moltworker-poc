@@ -217,7 +217,14 @@ export async function handleDelegationCallback(
 		// 8. Send filtered response to Telegram as multi-message (up to 5 x 4096 chars)
 		// No parseMode — agent responses may contain Markdown-conflicting chars
 		// splitAndSend handles chunking, per-chunk credential/PII filtering, and 200ms delay
-		await deps.splitAndSendFn({ text: safeResponse }, c.env, deps.sendMessage);
+		try {
+			await deps.splitAndSendFn({ text: safeResponse }, c.env, deps.sendMessage);
+		} catch (sendErr) {
+			console.error(
+				`[delegation-callback] Telegram delivery failed: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+			);
+			// Continue to persist context + diary even if Telegram delivery fails
+		}
 
 		// Store assistant turn in SessionDO (best-effort, non-fatal)
 		try {

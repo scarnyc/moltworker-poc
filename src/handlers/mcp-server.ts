@@ -673,7 +673,7 @@ async function handleToolCall(
 
 	// Per-session tool budget check — blocks write tools that have exhausted their budget
 	const budgetLimit = DEFAULT_TOOL_BUDGETS[toolName];
-	if (budgetLimit != null) {
+	if (budgetLimit != null && c.env.SESSIONS_DO) {
 		try {
 			// Extract chatId from sessionId format: "tg-{chatId}-{timestamp}" or "briefing-{date}-{random}"
 			const chatId = sessionId.startsWith("tg-")
@@ -728,11 +728,25 @@ async function handleToolCall(
 				);
 			}
 		} catch (budgetErr) {
-			// Graceful degradation: if budget check fails, log and allow execution
+			// Fail-CLOSED for write tools (have budget entries), fail-open for read tools
+			const isWriteTool = budgetLimit != null;
 			console.error(
-				`[${requestId}] budget_check_failed: tool="${toolName}" — allowing execution (graceful degradation)`,
+				`[${requestId}] budget_check_failed: tool="${toolName}" — ${isWriteTool ? "BLOCKED (write tool, fail-closed)" : "allowing (read tool)"}`,
 				budgetErr instanceof Error ? budgetErr.message : budgetErr,
 			);
+			if (isWriteTool) {
+				return c.json(
+					{
+						jsonrpc: "2.0",
+						id: request.id,
+						error: {
+							code: -32000,
+							message: `Budget system unavailable — write tool "${toolName}" blocked for safety. Retry shortly.`,
+						},
+					},
+					503,
+				);
+			}
 		}
 	}
 
@@ -871,7 +885,7 @@ async function handleToolCall(
 	}
 
 	// Per-session tool budget consumption — only on successful execution (errors don't count)
-	if (budgetLimit != null && !result.isError) {
+	if (budgetLimit != null && !result.isError && c.env.SESSIONS_DO) {
 		try {
 			const chatId = sessionId.startsWith("tg-")
 				? sessionId.split("-").slice(1, -1).join("-")
@@ -889,11 +903,22 @@ async function handleToolCall(
 				}),
 			);
 		} catch (consumeErr) {
-			// Best-effort: log but don't fail the response
+			// WARNING: Tool already executed — budget NOT decremented. Persistent failures here
+			// mean the budget system under-counts, allowing more calls than the limit.
 			console.error(
-				`[${requestId}] budget_consume_failed: tool="${toolName}" — budget may be under-counted`,
+				`[${requestId}] BUDGET_CONSUME_FAILED: tool="${toolName}" — budget NOT decremented, may allow over-limit calls`,
 				consumeErr instanceof Error ? consumeErr.message : consumeErr,
 			);
+			await auditLogger.logBestEffort({
+				request_id: requestId,
+				action: "budget_consume_failed",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					sessionId,
+					error: consumeErr instanceof Error ? consumeErr.message : String(consumeErr),
+				}),
+			});
 		}
 	}
 

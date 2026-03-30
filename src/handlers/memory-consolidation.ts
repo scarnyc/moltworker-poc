@@ -121,6 +121,12 @@ export async function handleMemoryConsolidation(
 		console.error(
 			`[memory-consolidation] TTL cleanup failed (non-fatal): ${ttlErr instanceof Error ? ttlErr.message : String(ttlErr)}`,
 		);
+		await logger.logBestEffort({
+			request_id: requestId,
+			action: "memory_ttl_cleanup_failed",
+			actor: "cron",
+			details: JSON.stringify({ error: ttlErr instanceof Error ? ttlErr.message : String(ttlErr) }),
+		});
 	}
 
 	try {

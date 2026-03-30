@@ -110,8 +110,10 @@ export async function checkConfirmation(
 						...(toolArgs.reportTo !== undefined && { reportTo: toolArgs.reportTo }),
 					};
 				}
-			} catch {
-				// Best-effort — execute without options if tool_args can't be parsed
+			} catch (parseErr) {
+				console.error(
+					`[check_confirmation] corrupt tool_args for plan confirmation="${input.confirmation_id}": ${parseErr instanceof Error ? parseErr.message : String(parseErr)} — executing without verifyAfter/reportTo options`,
+				);
 			}
 
 			const auditLogger = new AuditLogger(db);
