@@ -32,8 +32,8 @@ export const CONTEXT_WINDOW_TOKENS = 200_000;
 export const SUMMARIZE_THRESHOLD_CHARS = 16_000;
 export const SUMMARIZE_MAX_OUTPUT_CHARS = 4_000;
 
-/** Per-session tool call budgets for write tools. No entry = unlimited. */
-export const DEFAULT_TOOL_BUDGETS: Record<string, number> = {
+/** Per-session tool call budgets for write tools. No entry = unlimited. Frozen at startup (Invariant #6). */
+export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.freeze({
 	create_jira_issue: 5,
 	transition_jira_issue: 10,
 	update_jira_issue: 10,
@@ -45,4 +45,4 @@ export const DEFAULT_TOOL_BUDGETS: Record<string, number> = {
 	delegate_code_task: 3,
 	batch_web_action: 3,
 	propose_action_plan: 5,
-};
+});

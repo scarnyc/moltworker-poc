@@ -13,7 +13,7 @@ import { splitAndSend } from "./telegram";
 // Schema
 // ---------------------------------------------------------------------------
 
-const PlanStepSchema = z.object({
+export const PlanStepSchema = z.object({
 	tool: z.string().min(1),
 	args: z.record(z.unknown()),
 });

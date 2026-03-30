@@ -4,7 +4,7 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
 import { AuditLogger } from "../services/audit-logger";
-import { type PlanStep, executePlan } from "./action-plan";
+import { type PlanStep, PlanStepSchema, executePlan } from "./action-plan";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -85,7 +85,7 @@ export async function checkConfirmation(
 		if (record.plan_steps && !record.result) {
 			let steps: PlanStep[];
 			try {
-				steps = JSON.parse(record.plan_steps) as PlanStep[];
+				steps = z.array(PlanStepSchema).parse(JSON.parse(record.plan_steps));
 			} catch {
 				return {
 					status: "approved" as ConfirmationStatus,
