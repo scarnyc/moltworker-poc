@@ -275,6 +275,7 @@ export async function handleTelegramDelegation(
 		await env.R2_SESSIONS.put(promptKey, enrichedPrompt);
 
 		// 2. Write delegation metadata for callback endpoint
+		//    sessionType is the authoritative source — prompt marker is defense-in-depth
 		const metadataKey = `sessions/${sessionId}/current/metadata.json`;
 		await env.R2_SESSIONS.put(
 			metadataKey,
@@ -283,6 +284,7 @@ export async function handleTelegramDelegation(
 				messageId: request.messageId,
 				requestId,
 				source: "telegram",
+				sessionType: "ad-hoc",
 				createdAt: new Date().toISOString(),
 			}),
 		);
