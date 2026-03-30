@@ -211,7 +211,7 @@ if [ -f "$PROMPT_FILE" ]; then
     # Reset PROGRESS.md for non-briefing sessions to prevent stale briefing
     # progress from leaking into timeout fallbacks (session isolation)
     PROGRESS_FILE="/root/.openclaw/workspace/PROGRESS.md"
-    if echo "$PROMPT_CONTENT" | head -3 | grep -q "ad-hoc"; then
+    if echo "$PROMPT_CONTENT" | head -3 | grep -q "^ad-hoc"; then
         echo -e "# Task Progress\n\nNo active task." > "$PROGRESS_FILE" 2>/dev/null || true
     fi
 
