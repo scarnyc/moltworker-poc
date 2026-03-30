@@ -1,10 +1,13 @@
 import { z } from "zod";
 import { filterCredentials } from "../security/credential-filter";
+import { type LoopGuardResult, LoopGuard } from "../security/loop-guard";
 import { validateEgressUrl } from "../security/network-policy";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
+import { SessionRateLimiter } from "../security/rate-limiter";
 import { DEFAULT_TOOL_POLICY, evaluateToolPolicy } from "../security/tool-policy";
 import type { AuditLogger } from "../services/audit-logger";
+import { DEFAULT_TOOL_BUDGETS } from "../session/types";
 import type { ActionReceipt } from "./registry";
 import { getTool } from "./registry";
 import { splitAndSend } from "./telegram";
@@ -105,7 +108,16 @@ export interface PlanExecutionResult {
 
 export interface PlanExecutionOptions {
 	verifyAfter?: boolean;
-	reportTo?: string;
+	reportTo?: "telegram";
+}
+
+/** Security dependencies injected into executePlan for defense-in-depth (Invariants #9, #11). */
+export interface PlanSecurityDeps {
+	rateLimiter?: SessionRateLimiter;
+	loopGuard?: LoopGuard;
+	sessionId?: string;
+	/** SessionDO for budget check/consume. If absent, budget checks are skipped. */
+	sessionsDO?: { idFromName: (name: string) => { fetch: (req: Request) => Promise<Response> } };
 }
 
 const STEP_TIMEOUT_MS = 30_000;
@@ -117,9 +129,11 @@ export async function executePlan(
 	auditLogger: AuditLogger,
 	requestId: string,
 	options?: PlanExecutionOptions,
+	security?: PlanSecurityDeps,
 ): Promise<PlanExecutionResult> {
 	const results: PlanStepResult[] = [];
 	let stopExecution = false;
+	const sessionId = security?.sessionId ?? "unknown";
 
 	for (let i = 0; i < steps.length; i++) {
 		const step = steps[i] ?? { tool: "", args: {} };
@@ -134,6 +148,94 @@ export async function executePlan(
 			results.push({ step: i, tool: step.tool, status: "failed", error: "Tool not found" });
 			stopExecution = true;
 			continue;
+		}
+
+		// Rate limiter check (Invariant #9 — defense-in-depth)
+		if (security?.rateLimiter) {
+			const rateResult = security.rateLimiter.check(sessionId);
+			if (!rateResult.allowed) {
+				results.push({
+					step: i,
+					tool: step.tool,
+					status: "failed",
+					error: `Rate limited (retry after ${rateResult.retryAfterMs ?? 0}ms)`,
+				});
+				stopExecution = true;
+				continue;
+			}
+		}
+
+		// Loop guard check (Invariant #11 — defense-in-depth)
+		if (security?.loopGuard) {
+			try {
+				const loopResult: LoopGuardResult = await security.loopGuard.check(
+					sessionId,
+					step.tool,
+					step.args,
+				);
+				if (loopResult === "block") {
+					results.push({
+						step: i,
+						tool: step.tool,
+						status: "failed",
+						error: "Blocked by loop guard (repeated identical call)",
+					});
+					stopExecution = true;
+					continue;
+				}
+			} catch (loopErr) {
+				console.warn(
+					`[action-plan] loop guard check failed for step ${i}: ${loopErr instanceof Error ? loopErr.message : String(loopErr)}`,
+				);
+			}
+		}
+
+		// Per-session budget check for write tools (defense-in-depth)
+		const budgetLimit = DEFAULT_TOOL_BUDGETS[step.tool];
+		if (budgetLimit != null && security?.sessionsDO && sessionId !== "unknown") {
+			try {
+				const chatId = sessionId.startsWith("tg-")
+					? sessionId.split("-").slice(1, -1).join("-")
+					: sessionId;
+				const doStub = security.sessionsDO.idFromName(chatId);
+				const budgetRes = await doStub.fetch(
+					new Request("https://do/rpc", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							method: "checkBudget",
+							params: { sessionId, toolName: step.tool, budgetLimit },
+						}),
+					}),
+				);
+				const budgetCheck = (await budgetRes.json()) as {
+					allowed: boolean;
+					remaining: number;
+				};
+				if (!budgetCheck.allowed) {
+					results.push({
+						step: i,
+						tool: step.tool,
+						status: "failed",
+						error: `Budget exhausted for ${step.tool} (limit: ${budgetLimit})`,
+					});
+					stopExecution = true;
+					continue;
+				}
+			} catch (budgetErr) {
+				// Fail-closed for write tools (same as mcp-server.ts)
+				console.error(
+					`[action-plan] budget check failed for step ${i} (${step.tool}): ${budgetErr instanceof Error ? budgetErr.message : String(budgetErr)}`,
+				);
+				results.push({
+					step: i,
+					tool: step.tool,
+					status: "failed",
+					error: "Budget system unavailable — write tool blocked for safety",
+				});
+				stopExecution = true;
+				continue;
+			}
 		}
 
 		// Audit each step (Invariant #2)
@@ -179,6 +281,30 @@ export async function executePlan(
 				status: "success",
 				receipt: toolResult.receipt,
 			});
+
+			// Budget consumption after success (defense-in-depth)
+			if (budgetLimit != null && security?.sessionsDO && sessionId !== "unknown") {
+				try {
+					const chatId = sessionId.startsWith("tg-")
+						? sessionId.split("-").slice(1, -1).join("-")
+						: sessionId;
+					const doStub = security.sessionsDO.idFromName(chatId);
+					await doStub.fetch(
+						new Request("https://do/rpc", {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({
+								method: "consumeBudget",
+								params: { sessionId, toolName: step.tool, budgetLimit },
+							}),
+						}),
+					);
+				} catch (consumeErr) {
+					console.error(
+						`[action-plan] budget consume failed for step ${i} (${step.tool}): ${consumeErr instanceof Error ? consumeErr.message : String(consumeErr)}`,
+					);
+				}
+			}
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			results.push({

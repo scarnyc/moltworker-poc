@@ -1,10 +1,12 @@
 import { z } from "zod";
 import type { ConfirmationStatus } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
+import { LoopGuard } from "../security/loop-guard";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
+import { SessionRateLimiter } from "../security/rate-limiter";
 import { AuditLogger } from "../services/audit-logger";
-import { type PlanStep, PlanStepSchema, executePlan } from "./action-plan";
+import { type PlanExecutionOptions, type PlanStep, PlanStepSchema, executePlan } from "./action-plan";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -36,7 +38,7 @@ export async function checkConfirmation(
 
 	const record = await db
 		.prepare(
-			"SELECT status, tool_name, tool_args, created_at, resolved_at, result, plan_steps FROM pending_confirmations WHERE id = ?",
+			"SELECT status, tool_name, tool_args, created_at, resolved_at, result, plan_steps, session_id FROM pending_confirmations WHERE id = ?",
 		)
 		.bind(input.confirmation_id)
 		.first<{
@@ -47,6 +49,7 @@ export async function checkConfirmation(
 			resolved_at: string | null;
 			result: string | null;
 			plan_steps: string | null;
+			session_id: string;
 		}>();
 
 	if (!record) {
@@ -97,7 +100,7 @@ export async function checkConfirmation(
 			}
 
 			// Parse plan execution options from tool_args
-			let planOptions: { verifyAfter?: boolean; reportTo?: string } | undefined;
+			let planOptions: PlanExecutionOptions | undefined;
 			try {
 				const toolArgs = JSON.parse(record.tool_args) as {
 					summary?: string;
@@ -107,7 +110,7 @@ export async function checkConfirmation(
 				if (toolArgs.verifyAfter || toolArgs.reportTo) {
 					planOptions = {
 						...(toolArgs.verifyAfter !== undefined && { verifyAfter: toolArgs.verifyAfter }),
-						...(toolArgs.reportTo !== undefined && { reportTo: toolArgs.reportTo }),
+						...(toolArgs.reportTo === "telegram" ? { reportTo: "telegram" as const } : {}),
 					};
 				}
 			} catch (parseErr) {
@@ -117,12 +120,23 @@ export async function checkConfirmation(
 			}
 
 			const auditLogger = new AuditLogger(db);
+
+			// Security deps for defense-in-depth (Invariants #9, #11)
+			const sessionsDO = env.SESSIONS_DO as
+				| { idFromName: (name: string) => { fetch: (req: Request) => Promise<Response> } }
+				| undefined;
 			const planResult = await executePlan(
 				steps,
 				env,
 				auditLogger,
 				`plan-${input.confirmation_id}`,
 				planOptions,
+				{
+					rateLimiter: new SessionRateLimiter(),
+					loopGuard: new LoopGuard(),
+					sessionId: record.session_id ?? "unknown",
+					sessionsDO,
+				},
 			);
 
 			// Sanitize + cache result for idempotent re-polling (Invariants #1, #10)
