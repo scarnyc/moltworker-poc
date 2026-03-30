@@ -125,7 +125,7 @@ export async function checkConfirmation(
 				planOptions,
 			);
 
-			// Cache result for idempotent re-polling
+			// Sanitize + cache result for idempotent re-polling (Invariants #1, #10)
 			const sanitized = scrubPii(filterCredentials(JSON.stringify(planResult)));
 			await db
 				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
@@ -133,12 +133,20 @@ export async function checkConfirmation(
 				.run()
 				.catch((err) => console.error("[check_confirmation] failed to cache plan result", err));
 
+			// Return sanitized result — not raw planResult (Invariant #1, #10)
+			let sanitizedResult: unknown;
+			try {
+				sanitizedResult = JSON.parse(sanitized);
+			} catch {
+				sanitizedResult = sanitized;
+			}
+
 			return {
 				status: "approved" as ConfirmationStatus,
 				tool_name: record.tool_name,
 				created_at: record.created_at,
 				resolved_at: record.resolved_at,
-				result: planResult,
+				result: sanitizedResult,
 			};
 		}
 

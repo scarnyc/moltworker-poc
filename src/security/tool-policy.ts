@@ -214,7 +214,10 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Runtime introspection — read-only, no credentials
 	get_runtime_info: { approvalMode: "allow", owaspCategory: "data-read" },
 
-	// Action plan bundles — the plan itself sends Telegram confirmation internally
+	// Action plan bundles — sends Telegram confirmation internally, but the plan proposal
+	// itself is an external side effect (Telegram message). Using "allow" because the HITL
+	// approval happens at the Telegram button level, not the MCP policy level. The tool's
+	// own handler manages the confirmation flow.
 	propose_action_plan: { approvalMode: "allow", owaspCategory: "data-write" },
 };
 

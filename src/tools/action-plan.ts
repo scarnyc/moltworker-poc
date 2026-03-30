@@ -388,7 +388,9 @@ async function proposeActionPlanHandler(
 	const chatId = env.TELEGRAM_CHAT_ID as string;
 	const message = formatPlanForTelegram(input.summary, input.steps);
 
-	const telegramRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+	const telegramUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+	validateEgressUrl(telegramUrl); // Invariant #8 — SSRF defense-in-depth
+	const telegramRes = await fetch(telegramUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({

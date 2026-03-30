@@ -341,6 +341,7 @@ export const RankJiraIssueSchema = z
 	});
 
 export const GetJiraBoardSchema = z.object({
+	project: z.string().min(1).default("MOL"),
 	maxResults: z.number().int().min(1).max(100).default(50),
 });
 
@@ -647,7 +648,7 @@ async function getJiraBoardHandler(
 	env: JiraEnv,
 ): Promise<{ content: string }> {
 	const input = GetJiraBoardSchema.parse(args);
-	const jql = "project = MOL ORDER BY rank ASC";
+	const jql = `project = ${input.project} ORDER BY rank ASC`;
 	const url = `${jiraBaseUrl(env)}/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${input.maxResults}&fields=${JIRA_SEARCH_FIELDS},parent,labels`;
 	validateEgressUrl(url);
 
@@ -763,7 +764,8 @@ export const rankJiraIssueTool = {
 
 export const getJiraBoardTool = {
 	name: "get_jira_board",
-	description: "Get the MOL Jira board view grouped by status columns (To Do, In Progress, etc.)",
+	description:
+		"Get a Jira board view grouped by status columns (To Do, In Progress, etc.). Defaults to MOL project.",
 	inputSchema: GetJiraBoardSchema,
 	requiresHitl: false as const,
 	credentialKey: "ATLASSIAN_API_TOKEN",
