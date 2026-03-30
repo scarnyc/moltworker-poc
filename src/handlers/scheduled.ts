@@ -29,6 +29,13 @@ import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
 
 // ---------------------------------------------------------------------------
+// Snapshot R2 cleanup
+// ---------------------------------------------------------------------------
+// TODO: Configure R2 lifecycle rule on `moltworker-workspace` bucket to auto-expire
+// objects with prefix `workspace-snapshots/` after 7 days. This avoids manual cleanup
+// logic in Workers code. See: https://developers.cloudflare.com/r2/buckets/object-lifecycles/
+
+// ---------------------------------------------------------------------------
 // Pre-session workspace snapshot — saves behavioral files to R2 so the
 // delegation callback can revert suspicious edits (proactive agency).
 // ---------------------------------------------------------------------------
@@ -42,8 +49,11 @@ export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): 
 				const content = await obj.text();
 				await r2.put(`workspace-snapshots/${sessionId}/${file}`, content);
 			}
-		} catch {
+		} catch (err) {
 			// Best-effort — don't block session start
+			console.error(
+				`[scheduled] Failed to snapshot behavioral file "${file}" for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+			);
 		}
 	}
 }
@@ -53,15 +63,15 @@ export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): 
 // ---------------------------------------------------------------------------
 
 export interface ScheduledTaskRow {
-	id: string;
-	summary: string;
-	trigger_at: string;
-	recurrence: string | null;
-	skill: string | null;
-	tools: string | null;
-	status: string;
-	created_by_session: string;
-	created_at: string;
+	readonly id: string;
+	readonly summary: string;
+	readonly trigger_at: string;
+	readonly recurrence: "once" | "daily" | "weekly" | null;
+	readonly skill: string | null;
+	readonly tools: string | null;
+	readonly status: "pending" | "approved" | "executed" | "cancelled" | "expired";
+	readonly created_by_session: string;
+	readonly created_at: string;
 }
 
 /** Query D1 for tasks that are approved and due for execution. */
@@ -76,7 +86,7 @@ export async function queryDueTasks(db: D1Database): Promise<ScheduledTaskRow[]>
 }
 
 /** Compute next trigger time for a recurring task. */
-function nextTriggerAt(currentTrigger: string, recurrence: string): string {
+export function nextTriggerAt(currentTrigger: string, recurrence: string): string {
 	const date = new Date(currentTrigger);
 	switch (recurrence) {
 		case "daily":
@@ -86,7 +96,7 @@ function nextTriggerAt(currentTrigger: string, recurrence: string): string {
 			date.setDate(date.getDate() + 7);
 			break;
 		default:
-			break;
+			throw new Error(`Unknown recurrence type: ${recurrence}`);
 	}
 	return date.toISOString();
 }
@@ -105,7 +115,16 @@ export async function executeScheduledTask(
 	spawn: SpawnFn,
 ): Promise<void> {
 	const sessionId = `scheduled-${task.id}-${Date.now()}`;
-	const tools = task.tools ? (JSON.parse(task.tools) as string[]) : null;
+	let tools: string[] | null = null;
+	if (task.tools) {
+		try {
+			tools = JSON.parse(task.tools) as string[];
+		} catch {
+			throw new Error(
+				`Scheduled task ${task.id}: failed to parse tools JSON — stored value is corrupt`,
+			);
+		}
+	}
 
 	await spawn({ summary: task.summary, skill: task.skill, tools, sessionId });
 
@@ -115,14 +134,16 @@ export async function executeScheduledTask(
 		.bind(now, task.id)
 		.run();
 
-	// Create next instance for recurring tasks (inherits approved status)
+	// Create next instance for recurring tasks with 'pending' status — Chief must re-approve
+	// each recurrence cycle. This is the safest default: no auto-approved recurring execution.
+	// Future: add max_occurrences column to D1 schema for bounded auto-approval.
 	if (task.recurrence && task.recurrence !== "once") {
 		const nextId = `sched-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 		const nextTrigger = nextTriggerAt(task.trigger_at, task.recurrence);
 		await db
 			.prepare(
 				`INSERT INTO scheduled_tasks (id, summary, trigger_at, recurrence, skill, tools, status, created_by_session, created_at)
-				 VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?)`,
+				 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 			)
 			.bind(
 				nextId,
@@ -180,6 +201,9 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
 				});
 
+				// Snapshot behavioral workspace files before session (rollback target)
+				await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
+
 				const containerEnv: OpenClawContainerEnv = {
 					CONTAINERS: env.CONTAINERS,
 					R2_SKILLS: env.R2_SKILLS,
@@ -208,6 +232,24 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					error: err instanceof Error ? err.message : "unknown",
 				}),
 			});
+
+			// Best-effort Telegram notification on failure
+			try {
+				const rawMessage = err instanceof Error ? err.message : "Unknown error";
+				const safeMessage = scrubPii(filterCredentials(rawMessage));
+				await sendTelegramMessage.handler(
+					{
+						text: `Scheduled task "${task.summary}" failed: ${safeMessage}`,
+						parseMode: "Markdown",
+					},
+					env,
+				);
+			} catch (telegramErr) {
+				const detail = telegramErr instanceof Error ? telegramErr.message : String(telegramErr);
+				console.error(
+					`[scheduled] Failed to send scheduled task error notification to Telegram: ${filterCredentials(detail)}`,
+				);
+			}
 		}
 	}
 }
