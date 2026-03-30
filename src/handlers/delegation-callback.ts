@@ -36,7 +36,11 @@ import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { sendTelegramChatAction, sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env, MemoryCategory } from "../types";
-import { BEHAVIORAL_FILES, validateWorkspaceEdits } from "./workspace-validator";
+import {
+	BEHAVIORAL_FILES,
+	BEHAVIORAL_SUBDIRS,
+	validateWorkspaceEdits,
+} from "./workspace-validator";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -50,7 +54,7 @@ const CallbackBodySchema = z.object({
 
 const MetadataSchema = z.object({
 	chatId: z.string(),
-	messageId: z.number(),
+	messageId: z.number().optional(),
 	requestId: z.string(),
 	source: z.string(),
 	createdAt: z.string().optional(),
@@ -80,8 +84,6 @@ const defaultCallbackDeps: CallbackDeps = {
 // ---------------------------------------------------------------------------
 // Workspace validation helpers (proactive agency)
 // ---------------------------------------------------------------------------
-
-const BEHAVIORAL_SUBDIRS = ["agents/", "tools/"] as const;
 
 /** Extract workspace diff from callback payload. */
 export function extractWorkspaceDiff(payload: Record<string, unknown>): string {
@@ -275,6 +277,10 @@ export async function handleDelegationCallback(
 		// 8b. Post-edit workspace validation (proactive agency)
 		const workspaceDiff = extractWorkspaceDiff(parsed.data as Record<string, unknown>);
 		if (shouldValidateWorkspace(workspaceDiff)) {
+			// H3: Separate try/catch — LLM validation (fail-open) vs revert (security-critical)
+			let validation: Awaited<ReturnType<typeof validateWorkspaceEdits>> | null = null;
+
+			// --- LLM validation call (fail-open to flagged) ---
 			try {
 				const llmCall = async (prompt: string) => {
 					const resp = await fetch(
@@ -291,63 +297,149 @@ export async function handleDelegationCallback(
 							}),
 						},
 					);
+					// H2: Check HTTP status before parsing body
+					if (!resp.ok) {
+						const errorBody = await resp.text().catch(() => "");
+						throw new Error(`LLM validation HTTP ${resp.status}: ${errorBody.slice(0, 200)}`);
+					}
 					const data = (await resp.json()) as {
-						candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+						candidates?: Array<{
+							content?: { parts?: Array<{ text?: string }> };
+						}>;
 					};
 					return (
 						data.candidates?.[0]?.content?.parts?.[0]?.text ?? "FLAG: LLM returned empty response"
 					);
 				};
 
-				const validation = await validateWorkspaceEdits(workspaceDiff, llmCall);
+				validation = await validateWorkspaceEdits(workspaceDiff, llmCall);
+			} catch (llmErr) {
+				// M: filterCredentials on error to prevent GOOGLE_AI_KEY leak
+				const rawMsg = llmErr instanceof Error ? llmErr.message : String(llmErr);
+				const safeMsg = filterCredentials(rawMsg);
+				console.error(
+					`[delegation-callback] Workspace LLM validation failed (flagging): ${safeMsg}`,
+				);
+				// Fail-open: treat LLM errors as flagged
+				validation = {
+					outcome: "flagged" as const,
+					reason: `LLM validation error: ${safeMsg.slice(0, 200)}. Edit kept but flagged for review.`,
+					filesAffected: [],
+				};
+			}
 
-				if (validation.outcome === "reverted") {
-					// Restore behavioral files from pre-session snapshots
+			// --- Revert operation (security-critical — separate try/catch) ---
+			if (validation.outcome === "reverted") {
+				try {
+					// C4: Track reverted vs failed files separately
+					const revertedFiles: string[] = [];
+					const failedFiles: string[] = [];
+
 					for (const file of validation.filesAffected) {
 						const snapshotKey = `workspace-snapshots/${sessionId}/${file}`;
 						const snapshot = await c.env.R2_WORKSPACE.get(snapshotKey);
 						if (snapshot) {
 							await c.env.R2_WORKSPACE.put(`workspace/${file}`, await snapshot.text());
+							revertedFiles.push(file);
+						} else {
+							failedFiles.push(file);
+							// C4: SECURITY warning for missing snapshots
+							console.warn(
+								`[delegation-callback] SECURITY: Missing snapshot for revert — file: ${file}, session: ${sessionId}`,
+							);
 						}
 					}
-					await deps.sendMessage(
-						{
-							text: `Workspace edit reverted\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${validation.reason}`,
-						},
-						c.env,
-					);
-				} else if (validation.outcome === "flagged") {
-					await deps.sendMessage(
-						{
-							text: `Workspace edit flagged for review\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${validation.reason}`,
-						},
-						c.env,
-					);
-				} else if (validation.filesAffected.length > 0) {
-					await deps.sendMessage(
-						{
-							text: `OC updated: ${validation.filesAffected.join(", ")} — ${validation.reason}`,
-						},
-						c.env,
-					);
-				}
 
-				await auditLogger.logBestEffort({
-					request_id: metadata.requestId,
-					action: "workspace_validation",
-					actor: "worker",
-					details: JSON.stringify({
-						sessionId,
-						outcome: validation.outcome,
-						files: validation.filesAffected,
-						reason: validation.reason.slice(0, 200),
-					}),
-				});
-			} catch (wsErr) {
-				console.error(
-					`[delegation-callback] Workspace validation failed (non-fatal): ${wsErr instanceof Error ? wsErr.message : String(wsErr)}`,
-				);
+					// M: Apply credential/PII filtering to reason before Telegram message
+					const safeReason = scrubPii(filterCredentials(validation.reason));
+
+					// C4: Include failed files in Telegram message
+					let revertMsg = `Workspace edit reverted\nReverted: ${revertedFiles.join(", ") || "(none)"}`;
+					if (failedFiles.length > 0) {
+						revertMsg += `\nFailed to revert (missing snapshot): ${failedFiles.join(", ")}`;
+					}
+					revertMsg += `\nReason: ${safeReason}`;
+
+					await deps.sendMessage({ text: revertMsg }, c.env);
+
+					// C4: Audit failed reverts
+					if (failedFiles.length > 0) {
+						await auditLogger.logBestEffort({
+							request_id: metadata.requestId,
+							action: "workspace_revert_incomplete",
+							actor: "worker",
+							details: JSON.stringify({
+								sessionId,
+								revertedFiles,
+								failedFiles,
+							}),
+						});
+					}
+				} catch (revertErr) {
+					// H3: Security-critical — audit and notify on failure
+					const rawMsg = revertErr instanceof Error ? revertErr.message : String(revertErr);
+					const safeMsg = filterCredentials(rawMsg);
+					console.error(`[delegation-callback] SECURITY: Workspace revert FAILED: ${safeMsg}`);
+					await auditLogger.logBestEffort({
+						request_id: metadata.requestId,
+						action: "workspace_revert_failed",
+						actor: "worker",
+						details: JSON.stringify({
+							sessionId,
+							error: safeMsg.slice(0, 500),
+							files: validation.filesAffected,
+						}),
+					});
+					try {
+						await deps.sendMessage(
+							{
+								text: `SECURITY: Workspace revert failed for session ${sessionId}. Manual review required.`,
+							},
+							c.env,
+						);
+					} catch {
+						// Last resort — revert notification itself failed
+					}
+				}
+			} else if (validation.outcome === "flagged") {
+				// M: Apply credential/PII filtering to reason
+				const safeReason = scrubPii(filterCredentials(validation.reason));
+				try {
+					await deps.sendMessage(
+						{
+							text: `Workspace edit flagged for review\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${safeReason}`,
+						},
+						c.env,
+					);
+				} catch {
+					// Best-effort notification
+				}
+			} else if (validation.filesAffected.length > 0) {
+				// M: Apply credential/PII filtering to reason
+				const safeReason = scrubPii(filterCredentials(validation.reason));
+				try {
+					await deps.sendMessage(
+						{
+							text: `OC updated: ${validation.filesAffected.join(", ")} — ${safeReason}`,
+						},
+						c.env,
+					);
+				} catch {
+					// Best-effort notification
+				}
 			}
+
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "workspace_validation",
+				actor: "worker",
+				details: JSON.stringify({
+					sessionId,
+					outcome: validation.outcome,
+					files: validation.filesAffected,
+					reason: validation.reason.slice(0, 200),
+				}),
+			});
 		}
 
 		// 9. Persist conversation context
