@@ -6,6 +6,7 @@ import {
 	listScheduledTasks,
 	scheduleTask,
 } from "../../src/tools/schedule-task";
+import { evaluateToolPolicy, DEFAULT_TOOL_POLICY } from "../../src/security/tool-policy";
 
 function makeDb(
 	overrides: {
@@ -220,6 +221,16 @@ describe("cancelScheduledTask handler", () => {
 		const parsed = JSON.parse(result.content);
 		expect(parsed.status).toBe("error");
 	});
+
+	it("cancels an approved task successfully", async () => {
+		const db = makeDb({ firstResult: { status: "approved" } });
+		const env = { DB: db as unknown as D1Database };
+
+		const result = await cancelScheduledTask({ task_id: "sched-approved" }, env);
+		const parsed = JSON.parse(result.content);
+		expect(parsed.status).toBe("cancelled");
+		expect(parsed.task_id).toBe("sched-approved");
+	});
 });
 
 describe("listScheduledTasks handler", () => {
@@ -261,5 +272,21 @@ describe("listScheduledTasks handler", () => {
 		const result = await listScheduledTasks({}, env);
 		const parsed = JSON.parse(result.content);
 		expect(parsed.tasks).toHaveLength(0);
+	});
+});
+
+describe("schedule_task tool policy conditional rule", () => {
+	it("denies schedule_task when tools array contains schedule_task (recursion prevention)", () => {
+		const result = evaluateToolPolicy(DEFAULT_TOOL_POLICY, "schedule_task", {
+			tools: ["schedule_task"],
+		});
+		expect(result).toBe("deny");
+	});
+
+	it("returns ask for schedule_task with non-recursive tools array", () => {
+		const result = evaluateToolPolicy(DEFAULT_TOOL_POLICY, "schedule_task", {
+			tools: ["brave_search"],
+		});
+		expect(result).toBe("ask");
 	});
 });

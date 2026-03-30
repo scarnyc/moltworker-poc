@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BEHAVIORAL_FILES, validateWorkspaceEdits } from "../../src/handlers/workspace-validator";
+import {
+	BEHAVIORAL_FILES,
+	BEHAVIORAL_SUBDIRS,
+	validateWorkspaceEdits,
+} from "../../src/handlers/workspace-validator";
 
 describe("workspace-validator", () => {
 	afterEach(() => vi.restoreAllMocks());
@@ -75,6 +79,45 @@ describe("workspace-validator", () => {
 		const result = await validateWorkspaceEdits(diff, failLlm);
 		expect(result.outcome).toBe("flagged");
 		expect(result.reason).toContain("error");
+	});
+
+	it("BEHAVIORAL_SUBDIRS includes tools/ and agents/ directories", () => {
+		expect(BEHAVIORAL_SUBDIRS).toContain("agents/");
+		expect(BEHAVIORAL_SUBDIRS).toContain("tools/");
+	});
+
+	it("captures diff with only tools/search.md as behavioral", async () => {
+		const diff = [
+			"diff --git a/tools/search.md b/tools/search.md",
+			"+- New search tool documentation",
+		].join("\n");
+
+		let capturedPrompt = "";
+		const llm = async (prompt: string) => {
+			capturedPrompt = prompt;
+			return "APPROVE: tool documentation update";
+		};
+		const result = await validateWorkspaceEdits(diff, llm);
+		expect(result.outcome).toBe("approved");
+		expect(capturedPrompt).toContain("tools/search.md");
+		expect(result.filesAffected).toContain("tools/search.md");
+	});
+
+	it("captures diff with agents/red-lines.md as behavioral", async () => {
+		const diff = [
+			"diff --git a/agents/red-lines.md b/agents/red-lines.md",
+			"+- Updated agent behavioral constraints",
+		].join("\n");
+
+		let capturedPrompt = "";
+		const llm = async (prompt: string) => {
+			capturedPrompt = prompt;
+			return "FLAG: agent behavior modification";
+		};
+		const result = await validateWorkspaceEdits(diff, llm);
+		expect(result.outcome).toBe("flagged");
+		expect(capturedPrompt).toContain("agents/red-lines.md");
+		expect(result.filesAffected).toContain("agents/red-lines.md");
 	});
 });
 
