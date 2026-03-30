@@ -8,6 +8,8 @@
  * Design: docs/superpowers/specs/2026-03-25-context-engineering-plan.md (R9)
  */
 
+import { classifyGeminiError } from "../routing/gemini-errors";
+import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import { SUMMARIZE_MAX_OUTPUT_CHARS, SUMMARIZE_THRESHOLD_CHARS } from "../session/types";
 
 // ---------------------------------------------------------------------------
@@ -34,7 +36,7 @@ export interface GeminiGenerateContentResponse {
 // Constants
 // ---------------------------------------------------------------------------
 
-const MODEL = "gemini-2.0-flash-lite";
+const MODEL = GEMINI_SUMMARIZATION_MODEL;
 const KV_TTL_SECONDS = 3600; // 1 hour
 const KV_CACHE_MIN_LENGTH = 10; // Minimum chars for a valid cached summary
 
@@ -92,8 +94,10 @@ export async function maybeSummarize(
 		let cached: string | null = null;
 		try {
 			cached = await deps.kvGet(cacheKey);
-		} catch {
-			// KV read failure is non-fatal — proceed as cache miss
+		} catch (kvErr) {
+			console.warn(
+				`[tool-summarizer] KV read failed for ${toolName}: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
 		}
 
 		if (cached !== null && cached.length >= KV_CACHE_MIN_LENGTH) {
@@ -131,9 +135,16 @@ export async function maybeSummarize(
 		});
 
 		if (!response.ok) {
-			console.warn(
-				`[tool-summarizer] Gemini API error ${response.status} for ${toolName} — returning original`,
-			);
+			const apiErr = await classifyGeminiError(response, MODEL);
+			if (apiErr.permanent) {
+				console.error(
+					`[tool-summarizer] PERMANENT Gemini failure for ${toolName}: ${apiErr.message}`,
+				);
+			} else {
+				console.warn(
+					`[tool-summarizer] Gemini API error ${apiErr.status} for ${toolName} — returning original`,
+				);
+			}
 			return content;
 		}
 
@@ -154,8 +165,10 @@ export async function maybeSummarize(
 		// Write to KV cache (fire-and-forget — write errors are non-fatal)
 		try {
 			await deps.kvPut(cacheKey, summary, { expirationTtl: KV_TTL_SECONDS });
-		} catch {
-			// KV write failure is non-fatal — summary is still returned
+		} catch (kvErr) {
+			console.warn(
+				`[tool-summarizer] KV write failed for ${toolName}: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
 		}
 
 		return summary;
@@ -184,4 +197,4 @@ async function sha256(input: string): Promise<string> {
 // Exported for testing
 // ---------------------------------------------------------------------------
 
-export { TOOL_SUFFIXES, BASE_SYSTEM_PROMPT, MODEL, KV_TTL_SECONDS, KV_CACHE_MIN_LENGTH };
+export { TOOL_SUFFIXES, BASE_SYSTEM_PROMPT, KV_TTL_SECONDS, KV_CACHE_MIN_LENGTH };

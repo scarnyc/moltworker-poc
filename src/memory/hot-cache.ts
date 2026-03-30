@@ -12,12 +12,11 @@
  *   L2 = D1 + Vectorize (on-demand via mem_search)
  */
 
+import { classifyGeminiError } from "../routing/gemini-errors";
+import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
-
-/** Model used for memory composition — cost-efficient for summarization */
-const COMPOSITION_MODEL = "gemini-2.0-flash-lite";
 
 /** Max lines in the composed MEMORY.md */
 const MEMORY_MD_MAX_LINES = 500;
@@ -233,7 +232,7 @@ async function composeMEMORY(
 		},
 	};
 
-	const model = COMPOSITION_MODEL;
+	const model = GEMINI_SUMMARIZATION_MODEL;
 	const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 	const response = await deps.fetchLlm(url, {
@@ -246,10 +245,8 @@ async function composeMEMORY(
 	});
 
 	if (!response.ok) {
-		const errorText = await response.text().catch(() => "");
-		throw new Error(
-			`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
-		);
+		const apiErr = await classifyGeminiError(response, model);
+		throw new Error(apiErr.message);
 	}
 
 	const data = (await response.json()) as {
@@ -277,4 +274,4 @@ async function composeMEMORY(
 // Exported for testing
 // ---------------------------------------------------------------------------
 
-export { queryRecentDiaries, readCurrentMemory, composeMEMORY, MEMORY_MD_KEY, COMPOSITION_MODEL };
+export { queryRecentDiaries, readCurrentMemory, composeMEMORY, MEMORY_MD_KEY };

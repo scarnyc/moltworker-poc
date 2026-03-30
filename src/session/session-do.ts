@@ -9,11 +9,13 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import { z } from "zod";
+import { classifyGeminiError } from "../routing/gemini-errors";
+import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 import { formatContextForInjection } from "./context-injection";
-import { z } from "zod";
 import { CONTEXT_MAX_CHARS, MAX_CONTEXT_TURNS, SESSION_IDLE_MS, SUMMARY_ALARM_MS } from "./types";
 import type { SessionTurn } from "./types";
 
@@ -429,7 +431,7 @@ export async function processAlarmSummary(
 
 		const userMessage = `Session ID: ${sessionId}\nTurns: ${turns.length}\n\n${turnsText}`;
 
-		const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${env.GOOGLE_AI_KEY}`;
+		const url = `${env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(GEMINI_SUMMARIZATION_MODEL)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 		const response = await deps.fetchLlm(url, {
 			method: "POST",
 			headers: {
@@ -446,10 +448,8 @@ export async function processAlarmSummary(
 		});
 
 		if (!response.ok) {
-			const errorText = await response.text().catch(() => "");
-			throw new Error(
-				`Gemini API error ${response.status}: ${filterCredentials(errorText.slice(0, 200))}`,
-			);
+			const apiErr = await classifyGeminiError(response, GEMINI_SUMMARIZATION_MODEL);
+			throw new Error(apiErr.message);
 		}
 
 		const data = (await response.json()) as {

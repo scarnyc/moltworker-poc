@@ -78,7 +78,7 @@ describe("Tool Summarizer — maybeSummarize", () => {
 
 		// Verify URL shape
 		const [url, init] = fetchLlm.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("gemini-2.0-flash-lite");
+		expect(url).toContain("gemini-3.1-flash-lite");
 		expect(url).toContain("key=test-google-key");
 		expect(init.method).toBe("POST");
 
