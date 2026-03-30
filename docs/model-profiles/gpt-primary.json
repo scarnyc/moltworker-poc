@@ -1,0 +1,13 @@
+{
+	"_description": "GPT-5.4 primary — original config before Claude experiment (2026-03-30)",
+	"model": {
+		"primary": "moltworker/gpt-5.4",
+		"fallbacks": ["moltworker/claude-opus-4-6", "moltworker/gemini-3.1-flash-lite"]
+	},
+	"_agentLoopDefault": "gpt-5.4",
+	"_modelDefinitions": {
+		"gpt-5.4": { "maxTokens": 32768, "contextWindow": 200000, "reasoning": true, "api": "openai-responses" },
+		"claude-opus-4-6": { "maxTokens": 16384, "contextWindow": 200000, "reasoning": true, "api": "openai-completions" },
+		"gemini-3.1-flash-lite": { "maxTokens": 8192, "contextWindow": 200000, "reasoning": true, "api": "openai-completions" }
+	}
+}
