@@ -9,7 +9,7 @@ Deploy a security-hardened OpenClaw agent runtime on Cloudflare using the moltwo
 ## Status: Deployed to Production
 
 Worker live at `https://moltworker.moltworkers.workers.dev`
-Container image in CF registry. Cron: `30 11 * * *` UTC.
+Container image in CF registry. Crons: `30 11 * * *` (briefing), `0 4 * * *` (consolidation), `0 * * * *` (scheduled tasks).
 
 The Worker is live and healthy in production.
 
@@ -57,7 +57,7 @@ What's working now:
 
   - Health endpoint (public)
   - Telegram webhook receiving
-  - Cron trigger (30 11 * * * UTC daily)
+  - Cron triggers (3: daily briefing, midnight consolidation, hourly scheduled task dispatch)
   - Container infrastructure ready
 
 Remaining to complete later:
@@ -70,10 +70,6 @@ Remaining to complete later:
 - Zero Trust Access setup (to protect human-facing routes)
 - Smoke test: Send / briefing to your Telegram bot to test the full agent loop (will need Google OAuth to fully work)
 - Sending a message to the Telegram bot to test the webhook
-- ANTHROPIC_API_KEY — `wrangler secret put ANTHROPIC_API_KEY`
-- GOOGLE_AI_KEY — `wrangler secret put GOOGLE_AI_KEY`
-- Vectorize index: `npx wrangler vectorize create moltworker-embeddings --dimensions=384 --metric=cosine`
-- D1 migration 003: `npx wrangler d1 migrations apply moltworker-db`
 
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
@@ -92,14 +88,14 @@ Remaining to complete later:
 | 13 | #46 | 1531 | Merged — context engineering v3: tool result summarization, pressure signaling, batch_web_action, workspace restructure |
 | 14 | #47-49 | 1542 | Merged — JIRA search fix, workspace skill discovery, HITL deferred execution |
 | 15 | #52 | 1729 | Merged — governed execution: Jira board ops, action receipts, approval bundles, budgets, memory TTLs |
-| 16 | #TBD | 1783+ | In progress — proactive agency: self-scheduling, workspace validation, personality shift |
+| 16 | #53 | 1795 | Merged — proactive agency: self-scheduling, workspace validation, personality shift |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1783 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1795 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -132,9 +128,11 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Pre-existing test failure: `poll-response.test.ts` "throws after MAX_CONSECUTIVE_ERRORS" — error propagation in test framework (not a regression, known issue)
 - Jira REST API v3 GET `/search/jql` returns only `id` by default — must pass `&fields=key,summary,...` or issues get silently filtered out by `extractJiraSearchResults`. `JIRA_SEARCH_FIELDS` constant in `jira.ts` is the single source of truth. Same applies to GET `/issue/{key}`.
 - `AuditLogger` mock in tests: needs `db.prepare().first()` (without `.bind()`) for `fetchPrevHash`, AND `db.batch()` for `log()`. Standard `makeDb()` pattern in `check-confirmation.test.ts` shows the full mock shape.
-- Scheduled tasks: `schedule_task` is ask-tier (HITL). Scheduled sessions get reduced budgets (2 writes, 15 total calls). `schedule_task` excluded from scheduled session tool sets.
+- Scheduled tasks: `schedule_task` is ask-tier (HITL). `SCHEDULED_SESSION_WRITE_BUDGET` (2) and `SCHEDULED_SESSION_TOOL_CAP` (15) exist in `session/types.ts` but are NOT enforced at runtime yet — staged for a future MCP server refactor to detect `scheduled-` session prefixes. `schedule_task` excluded from scheduled session tool sets. Recurring tasks create next instance with `pending` status (re-HITL each cycle).
 - Workspace validator: behavioral files (SOUL.md, USER.md, etc.) validated via LLM post-edit; TASKS.md and memory/ files are freely modifiable
 - Tool count now 38 — update tool-policy.test.ts, owasp-assessment.test.ts, AND browser-tools.test.ts when adding/removing tools
+- `MetadataSchema` in `delegation-callback.ts` has `messageId: z.number().optional()` — new container spawn paths (scheduled tasks, cron) have no originating Telegram message. Always include `messageId` in metadata.json or ensure schema allows optional.
+- Entrypoint shell → Python payload: never interpolate shell vars into Python string literals (`'''${VAR}'''` breaks on triple-quote content). Pass via `os.environ` or stdin. Pattern established in Wave 16 callback payload builder.
 
 ---
 

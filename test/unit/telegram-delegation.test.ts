@@ -207,7 +207,7 @@ describe("handleTelegramDelegation", () => {
 
 		expect(r2.put).toHaveBeenCalledWith(
 			expect.stringMatching(/^sessions\/tg-[\w-]+\/current\/prompt\.md$/),
-			"Check my calendar for today",
+			expect.stringContaining("Check my calendar for today"),
 		);
 	});
 
@@ -516,7 +516,33 @@ describe("handleTelegramDelegation", () => {
 		expect(written).toContain("What was I saying?");
 	});
 
-	it("writes raw message when context is empty (no prior turns)", async () => {
+	it("includes session-type marker in context-enriched prompt", async () => {
+		const r2 = createMockR2();
+		const sessionsDO = createMockSessionsDO({
+			activeSessionId: "tg-12345-existing",
+			context: "User: hello\nAssistant: hi",
+		});
+		const env = createMockEnv(r2, sessionsDO);
+		const deps = createMockDeps();
+
+		await handleTelegramDelegation(
+			env,
+			{
+				chatId: "12345",
+				messageText: "Follow up",
+				messageId: 610,
+			},
+			deps,
+		);
+
+		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		const written = promptPut?.[1] as string;
+		expect(written).toMatch(/^## Session type\nad-hoc/);
+		expect(written).toContain("## Prior conversation");
+		expect(written).toContain("## Current message");
+	});
+
+	it("includes session-type marker when no context is available (fallback path)", async () => {
 		const r2 = createMockR2();
 		const sessionsDO = createMockSessionsDO({ context: "" });
 		const env = createMockEnv(r2, sessionsDO);
@@ -533,7 +559,10 @@ describe("handleTelegramDelegation", () => {
 		);
 
 		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
-		expect(promptPut?.[1]).toBe("First message");
+		const written = promptPut?.[1] as string;
+		expect(written).toMatch(/^## Session type\nad-hoc/);
+		expect(written).toContain("## Current message");
+		expect(written).toContain("First message");
 	});
 
 	it("stores user turn in SessionDO (best-effort)", async () => {
@@ -588,7 +617,9 @@ describe("handleTelegramDelegation", () => {
 		);
 
 		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
-		expect(promptPut?.[1]).toBe("Should still work");
+		const written = promptPut?.[1] as string;
+		expect(written).toContain("Should still work");
+		expect(written).toMatch(/^## Session type\nad-hoc/);
 		expect(deps.createContainer).toHaveBeenCalledOnce();
 	});
 

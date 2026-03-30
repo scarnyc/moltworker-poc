@@ -29,13 +29,6 @@ import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
 
 // ---------------------------------------------------------------------------
-// Snapshot R2 cleanup
-// ---------------------------------------------------------------------------
-// TODO: Configure R2 lifecycle rule on `moltworker-workspace` bucket to auto-expire
-// objects with prefix `workspace-snapshots/` after 7 days. This avoids manual cleanup
-// logic in Workers code. See: https://developers.cloudflare.com/r2/buckets/object-lifecycles/
-
-// ---------------------------------------------------------------------------
 // Pre-session workspace snapshot — saves behavioral files to R2 so the
 // delegation callback can revert suspicious edits (proactive agency).
 // ---------------------------------------------------------------------------
@@ -50,9 +43,8 @@ export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): 
 				await r2.put(`workspace-snapshots/${sessionId}/${file}`, content);
 			}
 		} catch (err) {
-			// Best-effort — don't block session start
-			console.error(
-				`[scheduled] Failed to snapshot behavioral file "${file}" for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+			console.warn(
+				`[scheduled] snapshotBehavioralFiles failed for ${file} (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
 			);
 		}
 	}
@@ -115,16 +107,7 @@ export async function executeScheduledTask(
 	spawn: SpawnFn,
 ): Promise<void> {
 	const sessionId = `scheduled-${task.id}-${Date.now()}`;
-	let tools: string[] | null = null;
-	if (task.tools) {
-		try {
-			tools = JSON.parse(task.tools) as string[];
-		} catch {
-			throw new Error(
-				`Scheduled task ${task.id}: failed to parse tools JSON — stored value is corrupt`,
-			);
-		}
-	}
+	const tools = task.tools ? (JSON.parse(task.tools) as string[]) : null;
 
 	await spawn({ summary: task.summary, skill: task.skill, tools, sessionId });
 
@@ -134,9 +117,7 @@ export async function executeScheduledTask(
 		.bind(now, task.id)
 		.run();
 
-	// Create next instance for recurring tasks with 'pending' status — Chief must re-approve
-	// each recurrence cycle. This is the safest default: no auto-approved recurring execution.
-	// Future: add max_occurrences column to D1 schema for bounded auto-approval.
+	// Create next instance for recurring tasks — requires re-approval each cycle (Invariant #3)
 	if (task.recurrence && task.recurrence !== "once") {
 		const nextId = `sched-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 		const nextTrigger = nextTriggerAt(task.trigger_at, task.recurrence);
@@ -182,7 +163,11 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					: params.summary;
 
 				const sessionId = params.sessionId;
-				await env.R2_SESSIONS.put(`sessions/${sessionId}/current/prompt.md`, promptContent);
+				const markedPrompt = `## Session type\nscheduled-task (Worker-triggered — execute the task below)\n\n${promptContent}`;
+				await env.R2_SESSIONS.put(`sessions/${sessionId}/current/prompt.md`, markedPrompt);
+
+				// Snapshot behavioral workspace files before session (rollback target for workspace validation)
+				await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
 
 				// Write metadata for delegation callback
 				await env.R2_SESSIONS.put(
@@ -191,6 +176,7 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 						chatId: env.TELEGRAM_CHAT_ID,
 						requestId: crypto.randomUUID(),
 						source: "scheduled",
+						sessionType: "scheduled-task",
 						createdAt: new Date().toISOString(),
 					}),
 				);
@@ -200,9 +186,6 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					clientSecret: env.GOOGLE_CLIENT_SECRET,
 					refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
 				});
-
-				// Snapshot behavioral workspace files before session (rollback target)
-				await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
 
 				const containerEnv: OpenClawContainerEnv = {
 					CONTAINERS: env.CONTAINERS,
@@ -232,24 +215,6 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					error: err instanceof Error ? err.message : "unknown",
 				}),
 			});
-
-			// Best-effort Telegram notification on failure
-			try {
-				const rawMessage = err instanceof Error ? err.message : "Unknown error";
-				const safeMessage = scrubPii(filterCredentials(rawMessage));
-				await sendTelegramMessage.handler(
-					{
-						text: `Scheduled task "${task.summary}" failed: ${safeMessage}`,
-						parseMode: "Markdown",
-					},
-					env,
-				);
-			} catch (telegramErr) {
-				const detail = telegramErr instanceof Error ? telegramErr.message : String(telegramErr);
-				console.error(
-					`[scheduled] Failed to send scheduled task error notification to Telegram: ${filterCredentials(detail)}`,
-				);
-			}
 		}
 	}
 }
@@ -341,7 +306,8 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		// 3. Write skill prompt to R2 so OpenClaw finds it at startup
 		const sessionId = `briefing-${new Date().toISOString().slice(0, 10)}-${requestId.slice(0, 8)}`;
 		const promptKey = `sessions/${sessionId}/current/prompt.md`;
-		await env.R2_SESSIONS.put(promptKey, skill.prompt);
+		const markedPrompt = `## Session type\nbriefing (cron-triggered — run the full HEARTBEAT.md pipeline)\n\n${skill.prompt}`;
+		await env.R2_SESSIONS.put(promptKey, markedPrompt);
 
 		// 3b. Snapshot behavioral workspace files before session (rollback target for workspace validation)
 		await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
