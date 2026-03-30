@@ -352,6 +352,36 @@ if [ -f "$PROMPT_FILE" ]; then
     fi
 
     # ---------------------------------------------------------------------------
+    # Capture workspace git diff for post-edit validation (proactive agency).
+    # The Worker validates behavioral file edits via LLM in the callback handler.
+    # Timeout prevents blocking if FUSE stat is slow; empty diff is safe default.
+    # ---------------------------------------------------------------------------
+    WORKSPACE_DIFF=""
+    if [ -d "/root/.openclaw/workspace/.git" ]; then
+        WORKSPACE_DIFF=$(cd /root/.openclaw/workspace && timeout 10 git diff HEAD 2>/dev/null || echo "")
+    fi
+
+    # ---------------------------------------------------------------------------
+    # Build callback JSON payload. python3 handles JSON-escaping for diff and
+    # error summary — shell quoting alone cannot safely escape arbitrary content.
+    # ---------------------------------------------------------------------------
+    CALLBACK_PAYLOAD=$(python3 -c "
+import json, sys
+payload = {
+    'sessionId': '${SESSION_ID}',
+    'exitCode': ${exit_code:-0},
+}
+error_summary = '''${ERROR_SUMMARY}'''
+if error_summary:
+    payload['errorSummary'] = error_summary
+# Read workspace diff from stdin to avoid shell quoting issues
+diff_content = sys.stdin.read()
+if diff_content.strip():
+    payload['workspaceDiff'] = diff_content
+print(json.dumps(payload))
+" <<< "$WORKSPACE_DIFF" 2>/dev/null || echo "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":${exit_code:-0}}")
+
+    # ---------------------------------------------------------------------------
     # Notify Worker that response is ready — push-based delivery replaces
     # the old polling pattern which was killed by waitUntil() time limits.
     # ---------------------------------------------------------------------------
@@ -361,7 +391,7 @@ if [ -f "$PROMPT_FILE" ]; then
             "${WORKER_URL}/api/sandbox/delegation-callback" \
             -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
             -H "Content-Type: application/json" \
-            -d "{\"sessionId\": \"${SESSION_ID}\", \"exitCode\": ${exit_code:-0}, \"errorSummary\": \"${ERROR_SUMMARY}\"}" \
+            -d "$CALLBACK_PAYLOAD" \
             --max-time 30 || echo "000")
         if [ "$HTTP_CODE" = "200" ]; then
             echo "  OK callback delivered (HTTP ${HTTP_CODE})"
@@ -373,7 +403,7 @@ if [ -f "$PROMPT_FILE" ]; then
                 "${WORKER_URL}/api/sandbox/delegation-callback" \
                 -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
                 -H "Content-Type: application/json" \
-                -d "{\"sessionId\": \"${SESSION_ID}\", \"exitCode\": ${exit_code:-0}, \"errorSummary\": \"${ERROR_SUMMARY}\"}" \
+                -d "$CALLBACK_PAYLOAD" \
                 --max-time 30 || echo "000")
             if [ "$RETRY_CODE" = "200" ]; then
                 echo "  OK callback retry succeeded (HTTP ${RETRY_CODE})"

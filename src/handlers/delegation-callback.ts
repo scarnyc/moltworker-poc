@@ -36,6 +36,7 @@ import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { sendTelegramChatAction, sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env, MemoryCategory } from "../types";
+import { BEHAVIORAL_FILES, validateWorkspaceEdits } from "./workspace-validator";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -44,6 +45,7 @@ const CallbackBodySchema = z.object({
 	sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
 	exitCode: z.number().optional(),
 	errorSummary: z.string().max(1000).optional(),
+	workspaceDiff: z.string().max(100_000).optional(),
 });
 
 const MetadataSchema = z.object({
@@ -74,6 +76,26 @@ const defaultCallbackDeps: CallbackDeps = {
 	sendChatAction: sendTelegramChatAction,
 	splitAndSendFn: splitAndSend,
 };
+
+// ---------------------------------------------------------------------------
+// Workspace validation helpers (proactive agency)
+// ---------------------------------------------------------------------------
+
+const BEHAVIORAL_SUBDIRS = ["agents/", "tools/"] as const;
+
+/** Extract workspace diff from callback payload. */
+export function extractWorkspaceDiff(payload: Record<string, unknown>): string {
+	return typeof payload.workspaceDiff === "string" ? payload.workspaceDiff : "";
+}
+
+/** Check if a workspace diff contains changes to behavioral files. */
+export function shouldValidateWorkspace(diff: string): boolean {
+	if (!diff.trim()) return false;
+	return (
+		BEHAVIORAL_FILES.some((f) => diff.includes(f)) ||
+		BEHAVIORAL_SUBDIRS.some((dir) => diff.includes(dir))
+	);
+}
 
 export async function handleDelegationCallback(
 	c: Context<{ Bindings: Env }>,
@@ -248,6 +270,84 @@ export async function handleDelegationCallback(
 			console.warn(
 				`[delegation-callback] SessionDO addTurn failed (non-fatal): ${doErr instanceof Error ? doErr.message : String(doErr)}`,
 			);
+		}
+
+		// 8b. Post-edit workspace validation (proactive agency)
+		const workspaceDiff = extractWorkspaceDiff(parsed.data as Record<string, unknown>);
+		if (shouldValidateWorkspace(workspaceDiff)) {
+			try {
+				const llmCall = async (prompt: string) => {
+					const resp = await fetch(
+						`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
+						{
+							method: "POST",
+							headers: {
+								"Content-Type": "application/json",
+								"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
+							},
+							body: JSON.stringify({
+								contents: [{ role: "user", parts: [{ text: prompt }] }],
+								generationConfig: { maxOutputTokens: 1024, temperature: 0.2 },
+							}),
+						},
+					);
+					const data = (await resp.json()) as {
+						candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+					};
+					return (
+						data.candidates?.[0]?.content?.parts?.[0]?.text ?? "FLAG: LLM returned empty response"
+					);
+				};
+
+				const validation = await validateWorkspaceEdits(workspaceDiff, llmCall);
+
+				if (validation.outcome === "reverted") {
+					// Restore behavioral files from pre-session snapshots
+					for (const file of validation.filesAffected) {
+						const snapshotKey = `workspace-snapshots/${sessionId}/${file}`;
+						const snapshot = await c.env.R2_WORKSPACE.get(snapshotKey);
+						if (snapshot) {
+							await c.env.R2_WORKSPACE.put(`workspace/${file}`, await snapshot.text());
+						}
+					}
+					await deps.sendMessage(
+						{
+							text: `Workspace edit reverted\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${validation.reason}`,
+						},
+						c.env,
+					);
+				} else if (validation.outcome === "flagged") {
+					await deps.sendMessage(
+						{
+							text: `Workspace edit flagged for review\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${validation.reason}`,
+						},
+						c.env,
+					);
+				} else if (validation.filesAffected.length > 0) {
+					await deps.sendMessage(
+						{
+							text: `OC updated: ${validation.filesAffected.join(", ")} — ${validation.reason}`,
+						},
+						c.env,
+					);
+				}
+
+				await auditLogger.logBestEffort({
+					request_id: metadata.requestId,
+					action: "workspace_validation",
+					actor: "worker",
+					details: JSON.stringify({
+						sessionId,
+						outcome: validation.outcome,
+						files: validation.filesAffected,
+						reason: validation.reason.slice(0, 200),
+					}),
+				});
+			} catch (wsErr) {
+				console.error(
+					`[delegation-callback] Workspace validation failed (non-fatal): ${wsErr instanceof Error ? wsErr.message : String(wsErr)}`,
+				);
+			}
 		}
 
 		// 9. Persist conversation context
