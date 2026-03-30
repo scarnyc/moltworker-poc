@@ -207,6 +207,14 @@ if [ -f "$PROMPT_FILE" ]; then
     echo "Found prompt at ${PROMPT_FILE}"
     echo "  Content: $(cat "$PROMPT_FILE" | head -5)"
     PROMPT_CONTENT=$(cat "$PROMPT_FILE")
+
+    # Reset PROGRESS.md for non-briefing sessions to prevent stale briefing
+    # progress from leaking into timeout fallbacks (session isolation)
+    PROGRESS_FILE="/root/.openclaw/workspace/PROGRESS.md"
+    if echo "$PROMPT_CONTENT" | head -3 | grep -q "ad-hoc"; then
+        echo -e "# Task Progress\n\nNo active task." > "$PROGRESS_FILE" 2>/dev/null || true
+    fi
+
     echo "Running OpenClaw agent..."
     echo "  OPENCLAW_LOG_LEVEL: ${OPENCLAW_LOG_LEVEL:-info}"
 

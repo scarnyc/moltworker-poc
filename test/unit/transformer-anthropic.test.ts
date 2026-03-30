@@ -130,7 +130,7 @@ describe("Anthropic Transformer", () => {
 			expect(parsed.messages[0].content).toContain("Second message");
 		});
 
-		it("sets max_tokens from request or defaults to 4096", () => {
+		it("sets max_tokens from request or defaults to 16384", () => {
 			const bodyWithTokens: OpenAIRequestBody = {
 				model: "claude-opus-4-6",
 				messages: [{ role: "user", content: "Hi" }],
@@ -156,7 +156,7 @@ describe("Anthropic Transformer", () => {
 				gatewayBase,
 				"/v1/chat/completions",
 			);
-			expect(JSON.parse(result2.body).max_tokens).toBe(4096);
+			expect(JSON.parse(result2.body).max_tokens).toBe(16384);
 		});
 
 		it("constructs correct Anthropic Messages API URL", () => {

@@ -267,6 +267,72 @@ describe("SessionDO", () => {
 	});
 
 	// -----------------------------------------------------------------------
+	// Session isolation (briefing/scheduled exclusion)
+	// -----------------------------------------------------------------------
+
+	describe("session isolation", () => {
+		it("getActiveSession excludes briefing-* sessions", async () => {
+			const stub = getStub("iso-briefing");
+			await rpc(stub, "addTurn", {
+				sessionId: "briefing-2026-03-30-abc12345",
+				role: "user",
+				content: "Daily briefing content",
+			});
+
+			const { body } = await rpc(stub, "getActiveSession");
+			expect(body.sessionId).toBeNull();
+		});
+
+		it("getActiveSession excludes scheduled-* sessions", async () => {
+			const stub = getStub("iso-scheduled");
+			await rpc(stub, "addTurn", {
+				sessionId: "scheduled-task1-1711800000000",
+				role: "user",
+				content: "Scheduled task content",
+			});
+
+			const { body } = await rpc(stub, "getActiveSession");
+			expect(body.sessionId).toBeNull();
+		});
+
+		it("getActiveSession returns ad-hoc session when briefing also exists", async () => {
+			const stub = getStub("iso-adhoc-over-briefing");
+			await rpc(stub, "addTurn", {
+				sessionId: "briefing-2026-03-30-xyz99999",
+				role: "user",
+				content: "Briefing content",
+			});
+			await rpc(stub, "addTurn", {
+				sessionId: "tg-12345-abcdef",
+				role: "user",
+				content: "User DM message",
+			});
+
+			const { body } = await rpc(stub, "getActiveSession");
+			expect(body.sessionId).toBe("tg-12345-abcdef");
+		});
+
+		it("getActiveSession returns tg- session even when briefing is more recent", async () => {
+			const stub = getStub("iso-tg-over-recent-briefing");
+			// tg- session first (older)
+			await rpc(stub, "addTurn", {
+				sessionId: "tg-99999-oldmsg",
+				role: "user",
+				content: "Earlier user message",
+			});
+			// briefing session second (more recent last_activity_at)
+			await rpc(stub, "addTurn", {
+				sessionId: "briefing-2026-03-30-late99",
+				role: "user",
+				content: "Later briefing",
+			});
+
+			const { body } = await rpc(stub, "getActiveSession");
+			expect(body.sessionId).toBe("tg-99999-oldmsg");
+		});
+	});
+
+	// -----------------------------------------------------------------------
 	// Error handling
 	// -----------------------------------------------------------------------
 

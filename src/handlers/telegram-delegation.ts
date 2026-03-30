@@ -208,13 +208,18 @@ export async function handleTelegramDelegation(
 				if (ctxData.error) {
 					console.warn(`[telegram-delegation] Context injection DO error: ${ctxData.error}`);
 				} else if (ctxData.context) {
-					enrichedPrompt = `## Prior conversation\n${ctxData.context}\n\n## Current message\n${request.messageText}`;
+					enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Prior conversation\n${ctxData.context}\n\n## Current message\n${request.messageText}`;
 				}
 			}
 		} catch (ctxErr) {
 			console.warn(
 				`[telegram-delegation] Context injection failed (non-fatal): ${ctxErr instanceof Error ? ctxErr.message : String(ctxErr)}`,
 			);
+		}
+
+		// Ensure session-type marker even when no context was injected
+		if (enrichedPrompt === request.messageText) {
+			enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Current message\n${request.messageText}`;
 		}
 
 		// Store user turn in SessionDO (best-effort)
