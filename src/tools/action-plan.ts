@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { filterCredentials } from "../security/credential-filter";
+import { validateEgressUrl } from "../security/network-policy";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
 import { DEFAULT_TOOL_POLICY, evaluateToolPolicy } from "../security/tool-policy";
-import { AuditLogger } from "../services/audit-logger";
+import type { AuditLogger } from "../services/audit-logger";
 import type { ActionReceipt } from "./registry";
 import { getTool } from "./registry";
+import { splitAndSend } from "./telegram";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -19,6 +21,8 @@ const PlanStepSchema = z.object({
 export const ProposeActionPlanSchema = z.object({
 	summary: z.string().min(1).max(500),
 	steps: z.array(PlanStepSchema).min(1).max(5),
+	verifyAfter: z.boolean().optional(),
+	reportTo: z.enum(["telegram"]).optional(),
 });
 
 export type PlanStep = z.infer<typeof PlanStepSchema>;
@@ -99,13 +103,20 @@ export interface PlanExecutionResult {
 	summary: string;
 }
 
+export interface PlanExecutionOptions {
+	verifyAfter?: boolean;
+	reportTo?: string;
+}
+
 const STEP_TIMEOUT_MS = 30_000;
+const VERIFY_TIMEOUT_MS = 10_000;
 
 export async function executePlan(
 	steps: PlanStep[],
 	env: Record<string, unknown>,
 	auditLogger: AuditLogger,
 	requestId: string,
+	options?: PlanExecutionOptions,
 ): Promise<PlanExecutionResult> {
 	const results: PlanStepResult[] = [];
 	let stopExecution = false;
@@ -176,10 +187,137 @@ export async function executePlan(
 		}
 	}
 
+	// Verification phase — re-check unverified receipts (best-effort)
+	if (options?.verifyAfter) {
+		await verifyReceipts(results, env);
+	}
+
 	const succeeded = results.filter((r) => r.status === "success").length;
 	const summary = `Plan ${succeeded === steps.length ? "complete" : "partial"} (${succeeded}/${steps.length} steps succeeded)`;
 
+	// Reporting phase — send summary to Telegram
+	if (options?.reportTo === "telegram") {
+		await sendPlanReport(results, summary, env).catch((err) =>
+			console.error(`[action-plan] report to telegram failed: ${err}`),
+		);
+	}
+
 	return { steps: results, summary };
+}
+
+// ---------------------------------------------------------------------------
+// Verification — re-check unverified Jira receipts
+// ---------------------------------------------------------------------------
+
+/** @internal Exported for testing */
+export async function verifyReceipts(
+	results: PlanStepResult[],
+	env: Record<string, unknown>,
+): Promise<void> {
+	const domain = env.ATLASSIAN_DOMAIN as string | undefined;
+	const email = env.ATLASSIAN_EMAIL as string | undefined;
+	const token = env.ATLASSIAN_API_TOKEN as string | undefined;
+
+	if (!domain || !email || !token) return; // No Jira credentials — skip verification
+
+	for (const result of results) {
+		if (result.status !== "success") continue;
+		if (!result.receipt) continue;
+		if (result.receipt.verified) continue;
+		if (!result.receipt.resourceId) continue;
+
+		// Only verify Jira tools (identified by resourceUrl containing atlassian.net)
+		const isJira =
+			result.receipt.resourceUrl?.includes("atlassian.net") || result.tool.includes("jira");
+		if (!isJira) continue;
+
+		try {
+			const issueKey = result.receipt.resourceId;
+			const url = `https://${domain}/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=status,parent,labels`;
+			validateEgressUrl(url);
+
+			const encoded = btoa(`${email}:${token}`);
+			const timeoutPromise = new Promise<never>((_, reject) => {
+				setTimeout(
+					() => reject(new DOMException("Verify timeout", "TimeoutError")),
+					VERIFY_TIMEOUT_MS,
+				);
+			});
+
+			const res = await Promise.race([
+				fetch(url, {
+					headers: {
+						Authorization: `Basic ${encoded}`,
+						Accept: "application/json",
+					},
+				}),
+				timeoutPromise,
+			]);
+
+			if (res.ok) {
+				const data = (await res.json()) as {
+					fields?: {
+						status?: { name?: string };
+						parent?: { key?: string };
+						labels?: string[];
+					};
+				};
+				const status = data.fields?.status?.name;
+				const parent = data.fields?.parent?.key;
+				const labels = data.fields?.labels;
+				const notes: string[] = [];
+				if (status) notes.push(`status ${status}`);
+				if (parent) notes.push(`epic ${parent}`);
+				if (labels && labels.length > 0) notes.push(`labels ${labels.join(",")}`);
+
+				result.receipt = {
+					...result.receipt,
+					verified: true,
+					verificationNote: notes.length > 0 ? notes.join(", ") : "verified",
+				};
+			}
+			// If not ok, keep original receipt — best-effort
+		} catch {
+			// Best-effort — keep original receipt on failure
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Reporting — send plan execution summary to Telegram
+// ---------------------------------------------------------------------------
+
+/** @internal Exported for testing */
+export function formatPlanReport(results: PlanStepResult[], summary: string): string {
+	const lines = results.map((r) => {
+		const num = r.step + 1;
+		if (r.status === "success") {
+			const id = r.receipt?.resourceId ?? "";
+			const verified = r.receipt?.verified ? "verified" : "unverified";
+			const note = r.receipt?.verificationNote ? `: ${r.receipt.verificationNote}` : "";
+			const idPart = id ? ` \u2192 ${id}` : "";
+			return `${num}. \u2705 ${r.tool}${idPart} [${verified}${note}]`;
+		}
+		if (r.status === "failed") {
+			const errMsg = r.error ?? "unknown error";
+			return `${num}. \u274C ${r.tool} \u2192 ${errMsg}`;
+		}
+		return `${num}. \u23ED ${r.tool} \u2192 skipped`;
+	});
+	return `${summary}:\n${lines.join("\n")}`;
+}
+
+async function sendPlanReport(
+	results: PlanStepResult[],
+	summary: string,
+	env: Record<string, unknown>,
+): Promise<void> {
+	const botToken = env.TELEGRAM_BOT_TOKEN as string | undefined;
+	const chatId = env.TELEGRAM_CHAT_ID as string | undefined;
+	if (!botToken || !chatId) return;
+
+	const text = formatPlanReport(results, summary);
+	await splitAndSend({ text }, { TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_CHAT_ID: chatId });
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +361,11 @@ async function proposeActionPlanHandler(
 			requestId,
 			sessionId,
 			"propose_action_plan",
-			JSON.stringify({ summary: input.summary }),
+			JSON.stringify({
+				summary: input.summary,
+				...(input.verifyAfter !== undefined && { verifyAfter: input.verifyAfter }),
+				...(input.reportTo !== undefined && { reportTo: input.reportTo }),
+			}),
 			"pending",
 			new Date().toISOString(),
 			JSON.stringify(input.steps),

@@ -96,12 +96,31 @@ export async function checkConfirmation(
 				};
 			}
 
+			// Parse plan execution options from tool_args
+			let planOptions: { verifyAfter?: boolean; reportTo?: string } | undefined;
+			try {
+				const toolArgs = JSON.parse(record.tool_args) as {
+					summary?: string;
+					verifyAfter?: boolean;
+					reportTo?: string;
+				};
+				if (toolArgs.verifyAfter || toolArgs.reportTo) {
+					planOptions = {
+						...(toolArgs.verifyAfter !== undefined && { verifyAfter: toolArgs.verifyAfter }),
+						...(toolArgs.reportTo !== undefined && { reportTo: toolArgs.reportTo }),
+					};
+				}
+			} catch {
+				// Best-effort — execute without options if tool_args can't be parsed
+			}
+
 			const auditLogger = new AuditLogger(db);
 			const planResult = await executePlan(
 				steps,
 				env,
 				auditLogger,
 				`plan-${input.confirmation_id}`,
+				planOptions,
 			);
 
 			// Cache result for idempotent re-polling
@@ -110,7 +129,7 @@ export async function checkConfirmation(
 				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
 				.bind(sanitized, input.confirmation_id)
 				.run()
-				.catch((err) => console.error(`[check_confirmation] failed to cache plan result`, err));
+				.catch((err) => console.error("[check_confirmation] failed to cache plan result", err));
 
 			return {
 				status: "approved" as ConfirmationStatus,
@@ -210,7 +229,7 @@ export async function checkConfirmation(
 					.run()
 					.catch((err) =>
 						console.error(
-							`[check_confirmation] failed to cache deferred result — tool may re-execute on next poll`,
+							"[check_confirmation] failed to cache deferred result — tool may re-execute on next poll",
 							err,
 						),
 					);

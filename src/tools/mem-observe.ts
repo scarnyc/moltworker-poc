@@ -26,6 +26,17 @@ const MEMORY_CATEGORIES: readonly [MemoryCategory, ...MemoryCategory[]] = [
 	"principle",
 ];
 
+/**
+ * Category-based TTL defaults (in days).
+ * null = never expires.
+ */
+export const CATEGORY_TTL_DAYS: Record<string, number | null> = {
+	briefing: 30, // daily briefings expire after 1 month
+	chat: 14, // conversation memories expire after 2 weeks
+	project: 90, // project context lasts a quarter
+	principle: null, // principles never expire
+};
+
 export const MemObserveSchema = z.object({
 	title: z.string().min(1, "Title is required").max(200),
 	content: z.string().min(1, "Content is required").max(10000),
@@ -41,6 +52,7 @@ export async function memObserve(
 	const requestId = crypto.randomUUID();
 
 	try {
+		const ttlDays = CATEGORY_TTL_DAYS[input.category] ?? null;
 		const id = await indexEntry(
 			env.DB,
 			{
@@ -50,6 +62,7 @@ export async function memObserve(
 				filePath: null,
 				sourceModified: new Date().toISOString(),
 				category: input.category,
+				ttl_days: ttlDays,
 			},
 			(env as Record<string, unknown>).AI as AiBinding | undefined,
 			(env as Record<string, unknown>).VECTORIZE as VectorizeBinding | undefined,

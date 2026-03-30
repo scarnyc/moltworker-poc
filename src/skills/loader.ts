@@ -28,6 +28,9 @@ export const SkillMetadataSchema = z.object({
 	tools: z.array(z.string()).default([]),
 	/** SHA-256 hash of SKILL.md content for integrity verification */
 	promptHash: z.string().optional(),
+	/** Workspace doc paths to load for this skill (e.g. ["SOUL.md", "tools/comms.md"]).
+	 *  If omitted or empty, all docs loaded (backward compat). */
+	contextDocs: z.array(z.string().min(1)).optional(),
 });
 
 export type SkillMetadata = z.infer<typeof SkillMetadataSchema>;
@@ -37,6 +40,8 @@ export interface SkillContext {
 	metadata: SkillMetadata;
 	prompt: string;
 	availableTools: ToolDefinition[];
+	/** Workspace doc paths scoped to this skill (from metadata). Undefined = all docs. */
+	contextDocs?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +99,14 @@ const DEFAULT_SKILLS: SkillMetadata[] = [
 			"search_jira",
 			"send_telegram_message",
 			"get_jira_board",
+		],
+		contextDocs: [
+			"SOUL.md",
+			"USER.md",
+			"IDENTITY.md",
+			"tools/google.md",
+			"tools/comms.md",
+			"agents/workflows.md",
 		],
 	},
 ];
@@ -168,7 +181,12 @@ export async function loadSkillContext(
 	const availableTools =
 		metadata.tools.length > 0 ? allTools.filter((t) => metadata.tools.includes(t.name)) : allTools;
 
-	return { metadata, prompt, availableTools };
+	return {
+		metadata,
+		prompt,
+		availableTools,
+		...(metadata.contextDocs ? { contextDocs: metadata.contextDocs } : {}),
+	};
 }
 
 /**
