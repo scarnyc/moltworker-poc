@@ -3,10 +3,10 @@
  *
  * CF Cron trigger -> load skill -> refresh Google token ->
  * write prompt to R2 -> spawn container (OpenClaw runs autonomously) ->
- * poll R2 for response -> filter credentials -> send via Telegram.
+ * poll R2 for response -> filter credentials + PII -> split & send via Telegram.
  *
  * Security Invariants maintained:
- *   #1 — filterCredentials() strips cred patterns from response before Telegram send
+ *   #1 — filterCredentials() on full response, then splitAndSend() per-chunk (defense-in-depth)
  *   #2 — every stage audited in D1 via AuditLogger
  *   #9 — rate limiting delegated to AI Gateway; one concurrent session
  *   #10 — scrubPii() redacts PII patterns (SSN, phone, email) from outbound messages

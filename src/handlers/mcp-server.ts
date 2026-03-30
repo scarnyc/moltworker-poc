@@ -1159,11 +1159,7 @@ function extractTargetDomain(
 	) {
 		return "googleapis.com";
 	}
-	if (
-		toolName.startsWith("search_jira") ||
-		toolName.startsWith("get_jira") ||
-		toolName.startsWith("create_jira")
-	) {
+	if (toolName.includes("jira")) {
 		return envRecord.ATLASSIAN_DOMAIN ?? "atlassian.net";
 	}
 	if (
