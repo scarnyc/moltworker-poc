@@ -55,15 +55,15 @@ export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): 
 // ---------------------------------------------------------------------------
 
 export interface ScheduledTaskRow {
-	id: string;
-	summary: string;
-	trigger_at: string;
-	recurrence: string | null;
-	skill: string | null;
-	tools: string | null;
-	status: string;
-	created_by_session: string;
-	created_at: string;
+	readonly id: string;
+	readonly summary: string;
+	readonly trigger_at: string;
+	readonly recurrence: "once" | "daily" | "weekly" | null;
+	readonly skill: string | null;
+	readonly tools: string | null;
+	readonly status: "pending" | "approved" | "executed" | "cancelled" | "expired";
+	readonly created_by_session: string;
+	readonly created_at: string;
 }
 
 /** Query D1 for tasks that are approved and due for execution. */
@@ -78,7 +78,7 @@ export async function queryDueTasks(db: D1Database): Promise<ScheduledTaskRow[]>
 }
 
 /** Compute next trigger time for a recurring task. */
-function nextTriggerAt(currentTrigger: string, recurrence: string): string {
+export function nextTriggerAt(currentTrigger: string, recurrence: string): string {
 	const date = new Date(currentTrigger);
 	switch (recurrence) {
 		case "daily":
@@ -88,7 +88,7 @@ function nextTriggerAt(currentTrigger: string, recurrence: string): string {
 			date.setDate(date.getDate() + 7);
 			break;
 		default:
-			break;
+			throw new Error(`Unknown recurrence type: ${recurrence}`);
 	}
 	return date.toISOString();
 }
