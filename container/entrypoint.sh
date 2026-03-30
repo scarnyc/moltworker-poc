@@ -362,24 +362,27 @@ if [ -f "$PROMPT_FILE" ]; then
     fi
 
     # ---------------------------------------------------------------------------
-    # Build callback JSON payload. python3 handles JSON-escaping for diff and
-    # error summary — shell quoting alone cannot safely escape arbitrary content.
+    # Build callback JSON payload safely. All values passed via env vars to avoid
+    # shell injection — workspace diff passed via stdin (already safe).
     # ---------------------------------------------------------------------------
-    CALLBACK_PAYLOAD=$(python3 -c "
-import json, sys
+    CALLBACK_PAYLOAD=$(SESSION_ID="$SESSION_ID" EXIT_CODE="${exit_code:-0}" \
+        ERROR_SUMMARY="${ERROR_SUMMARY}" python3 -c "
+import json, sys, os
 payload = {
-    'sessionId': '${SESSION_ID}',
-    'exitCode': ${exit_code:-0},
+    'sessionId': os.environ['SESSION_ID'],
+    'exitCode': int(os.environ['EXIT_CODE']),
 }
-error_summary = '''${ERROR_SUMMARY}'''
-if error_summary:
-    payload['errorSummary'] = error_summary
-# Read workspace diff from stdin to avoid shell quoting issues
+es = os.environ.get('ERROR_SUMMARY', '')
+if es:
+    payload['errorSummary'] = es
 diff_content = sys.stdin.read()
 if diff_content.strip():
     payload['workspaceDiff'] = diff_content
 print(json.dumps(payload))
-" <<< "$WORKSPACE_DIFF" 2>/dev/null || echo "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":${exit_code:-0}}")
+" <<< "$WORKSPACE_DIFF" 2>>/tmp/container-debug.log || {
+        echo "WARN: Python payload builder failed — falling back to minimal payload" >&2
+        echo "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":${exit_code:-0}}"
+    })
 
     # ---------------------------------------------------------------------------
     # Notify Worker that response is ready — push-based delivery replaces
