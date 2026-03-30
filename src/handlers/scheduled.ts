@@ -152,9 +152,11 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 				env,
 			);
 		} else {
-			// No parseMode — agent responses may contain Markdown-conflicting chars
-			// splitAndSend handles chunking + per-chunk credential/PII filtering
-			await splitAndSend({ text: rawResponse }, env);
+			// Pre-filter full response (Invariants #1, #10) before chunking — catches
+			// credential/PII patterns that might span a 4096-char chunk boundary.
+			// splitAndSend also filters per-chunk as defense-in-depth.
+			const safeResponse = scrubPii(filterCredentials(rawResponse));
+			await splitAndSend({ text: safeResponse }, env);
 		}
 
 		try {

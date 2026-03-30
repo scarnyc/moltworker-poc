@@ -6,7 +6,12 @@ import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
 import { SessionRateLimiter } from "../security/rate-limiter";
 import { AuditLogger } from "../services/audit-logger";
-import { type PlanExecutionOptions, type PlanStep, PlanStepSchema, executePlan } from "./action-plan";
+import {
+	type PlanExecutionOptions,
+	type PlanStep,
+	PlanStepSchema,
+	executePlan,
+} from "./action-plan";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -123,7 +128,10 @@ export async function checkConfirmation(
 
 			// Security deps for defense-in-depth (Invariants #9, #11)
 			const sessionsDO = env.SESSIONS_DO as
-				| { idFromName: (name: string) => { fetch: (req: Request) => Promise<Response> } }
+				| {
+						idFromName: (name: string) => unknown;
+						get: (id: unknown) => { fetch: (req: Request) => Promise<Response> };
+				  }
 				| undefined;
 			const planResult = await executePlan(
 				steps,

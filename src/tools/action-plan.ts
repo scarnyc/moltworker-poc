@@ -116,8 +116,11 @@ export interface PlanSecurityDeps {
 	rateLimiter?: SessionRateLimiter;
 	loopGuard?: LoopGuard;
 	sessionId?: string;
-	/** SessionDO for budget check/consume. If absent, budget checks are skipped. */
-	sessionsDO?: { idFromName: (name: string) => { fetch: (req: Request) => Promise<Response> } };
+	/** SessionDO namespace for budget check/consume. If absent, budget checks are skipped. */
+	sessionsDO?: {
+		idFromName: (name: string) => unknown;
+		get: (id: unknown) => { fetch: (req: Request) => Promise<Response> };
+	};
 }
 
 const STEP_TIMEOUT_MS = 30_000;
@@ -197,7 +200,8 @@ export async function executePlan(
 				const chatId = sessionId.startsWith("tg-")
 					? sessionId.split("-").slice(1, -1).join("-")
 					: sessionId;
-				const doStub = security.sessionsDO.idFromName(chatId);
+				const doId = security.sessionsDO.idFromName(chatId);
+				const doStub = security.sessionsDO.get(doId);
 				const budgetRes = await doStub.fetch(
 					new Request("https://do/rpc", {
 						method: "POST",
@@ -269,9 +273,19 @@ export async function executePlan(
 					stopExecution = true;
 					continue;
 				}
+				// Per-step credential filter + PII scrub (Invariants #1, #10)
+				// Matches mcp-server.ts pipeline — CLAUDE.md: "Deferred path MUST apply the same security pipeline"
+				toolResult.content = scrubPii(filterCredentials(toolResult.content));
 			} else {
 				console.warn(
 					`[action-plan] injection scan skipped for step ${i} (${step.tool}) — content is ${typeof toolResult.content}`,
+				);
+			}
+
+			// Sanitize receipt fields that come from external APIs (defense-in-depth)
+			if (toolResult.receipt?.verificationNote) {
+				toolResult.receipt.verificationNote = filterCredentials(
+					toolResult.receipt.verificationNote,
 				);
 			}
 
@@ -288,7 +302,8 @@ export async function executePlan(
 					const chatId = sessionId.startsWith("tg-")
 						? sessionId.split("-").slice(1, -1).join("-")
 						: sessionId;
-					const doStub = security.sessionsDO.idFromName(chatId);
+					const doId = security.sessionsDO.idFromName(chatId);
+					const doStub = security.sessionsDO.get(doId);
 					await doStub.fetch(
 						new Request("https://do/rpc", {
 							method: "POST",

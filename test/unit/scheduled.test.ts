@@ -481,11 +481,12 @@ describe("handleScheduled", () => {
 
 		await handleScheduled(env, ctx);
 
-		// splitAndSend receives the raw text — per-chunk credential filtering is internal
-		// (tested in telegram-split.test.ts)
+		// splitAndSend receives pre-filtered text — full-response credential filter applied
+		// before chunking to catch patterns that might span chunk boundaries (Invariant #1).
+		// Per-chunk filtering in splitAndSend is defense-in-depth.
 		expect(splitAndSend).toHaveBeenCalledWith(
 			expect.objectContaining({
-				text: expect.stringContaining(fakeKey),
+				text: expect.not.stringContaining(fakeKey),
 			}),
 			env,
 		);

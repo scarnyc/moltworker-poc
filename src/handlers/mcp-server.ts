@@ -728,25 +728,23 @@ async function handleToolCall(
 				);
 			}
 		} catch (budgetErr) {
-			// Fail-CLOSED for write tools (have budget entries), fail-open for read tools
-			const isWriteTool = budgetLimit != null;
+			// Fail-CLOSED: this catch is only reachable when budgetLimit != null (outer guard),
+			// meaning the tool has a budget entry (write tool). Block execution on DO failure.
 			console.error(
-				`[${requestId}] budget_check_failed: tool="${toolName}" — ${isWriteTool ? "BLOCKED (write tool, fail-closed)" : "allowing (read tool)"}`,
+				`[${requestId}] budget_check_failed: tool="${toolName}" — BLOCKED (fail-closed)`,
 				budgetErr instanceof Error ? budgetErr.message : budgetErr,
 			);
-			if (isWriteTool) {
-				return c.json(
-					{
-						jsonrpc: "2.0",
-						id: request.id,
-						error: {
-							code: -32000,
-							message: `Budget system unavailable — write tool "${toolName}" blocked for safety. Retry shortly.`,
-						},
+			return c.json(
+				{
+					jsonrpc: "2.0",
+					id: request.id,
+					error: {
+						code: -32000,
+						message: `Budget system unavailable — write tool "${toolName}" blocked for safety. Retry shortly.`,
 					},
-					503,
-				);
-			}
+				},
+				503,
+			);
 		}
 	}
 
