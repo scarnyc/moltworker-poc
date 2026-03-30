@@ -14,7 +14,7 @@ describe("Google (Gemini) Transformer", () => {
 	describe("transformRequest", () => {
 		it("converts messages to Gemini contents format", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hello" }],
 			};
 
@@ -33,7 +33,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("maps assistant role to model role", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [
 					{ role: "user", content: "Hi" },
 					{ role: "assistant", content: "Hello!" },
@@ -54,7 +54,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("extracts system messages to systemInstruction", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [
 					{ role: "system", content: "You are helpful." },
 					{ role: "user", content: "Hi" },
@@ -77,7 +77,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("maps tool role to user with prefix", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [
 					{ role: "user", content: "Search" },
 					{ role: "assistant", content: "Searching..." },
@@ -104,7 +104,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("merges consecutive same-role messages for alternation", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [
 					{ role: "user", content: "Part 1" },
 					{ role: "user", content: "Part 2" },
@@ -126,7 +126,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("constructs correct Gemini generateContent URL with model and API key", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 			};
 
@@ -137,7 +137,7 @@ describe("Google (Gemini) Transformer", () => {
 				"/v1/chat/completions",
 			);
 			expect(result.url).toContain(
-				"/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent",
+				"/google-ai-studio/v1beta/models/gemini-3.1-flash-lite:generateContent",
 			);
 			expect(result.url).toContain("key=AIzaTest-Google-Key-12345");
 		});
@@ -159,7 +159,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("includes cf-aig-authorization header but no API key in headers", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 			};
 
@@ -177,7 +177,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("maps temperature to generationConfig", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 				temperature: 0.8,
 			};
@@ -194,7 +194,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("maps max_tokens to maxOutputTokens in generationConfig", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 				max_tokens: 2000,
 			};
@@ -211,7 +211,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("omits generationConfig when no generation params set", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 			};
 
@@ -227,7 +227,7 @@ describe("Google (Gemini) Transformer", () => {
 
 		it("omits systemInstruction when no system messages", () => {
 			const body: OpenAIRequestBody = {
-				model: "gemini-2.0-flash-lite",
+				model: "gemini-3.1-flash-lite",
 				messages: [{ role: "user", content: "Hi" }],
 			};
 
@@ -256,13 +256,13 @@ describe("Google (Gemini) Transformer", () => {
 					candidatesTokenCount: 5,
 					totalTokenCount: 15,
 				},
-				modelVersion: "gemini-2.0-flash-lite",
+				modelVersion: "gemini-3.1-flash-lite",
 			};
 
 			const result = googleTransformer.normalizeResponse(geminiResponse);
 
 			expect(result.object).toBe("chat.completion");
-			expect(result.model).toBe("gemini-2.0-flash-lite");
+			expect(result.model).toBe("gemini-3.1-flash-lite");
 			expect(result.choices[0].message.role).toBe("assistant");
 			expect(result.choices[0].message.content).toBe("Hello from Gemini!");
 			expect(result.choices[0].finish_reason).toBe("stop");

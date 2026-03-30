@@ -16,7 +16,7 @@ import type { Env } from "../types";
 import { handleMemoryHousekeeping } from "./memory-housekeeping";
 
 /** Model used for consolidation — cost-efficient for summarization */
-const CONSOLIDATION_MODEL = "gemini-2.0-flash-lite";
+const CONSOLIDATION_MODEL = "gemini-3.1-flash-lite";
 
 /** Max lines in composed MEMORY.md */
 const MEMORY_MD_MAX_LINES = 500;

@@ -34,7 +34,7 @@ export interface GeminiGenerateContentResponse {
 // Constants
 // ---------------------------------------------------------------------------
 
-const MODEL = "gemini-2.0-flash-lite";
+const MODEL = "gemini-3.1-flash-lite";
 const KV_TTL_SECONDS = 3600; // 1 hour
 const KV_CACHE_MIN_LENGTH = 10; // Minimum chars for a valid cached summary
 

@@ -17,7 +17,7 @@ import { scrubPii } from "../security/pii-filter";
 import type { Env } from "../types";
 
 /** Model used for memory composition — cost-efficient for summarization */
-const COMPOSITION_MODEL = "gemini-2.0-flash-lite";
+const COMPOSITION_MODEL = "gemini-3.1-flash-lite";
 
 /** Max lines in the composed MEMORY.md */
 const MEMORY_MD_MAX_LINES = 500;
