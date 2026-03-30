@@ -3,10 +3,10 @@
  *
  * CF Cron trigger -> load skill -> refresh Google token ->
  * write prompt to R2 -> spawn container (OpenClaw runs autonomously) ->
- * poll R2 for response -> filter credentials -> send via Telegram.
+ * poll R2 for response -> filter credentials + PII -> split & send via Telegram.
  *
  * Security Invariants maintained:
- *   #1 — filterCredentials() strips cred patterns from response before Telegram send
+ *   #1 — filterCredentials() on full response, then splitAndSend() per-chunk (defense-in-depth)
  *   #2 — every stage audited in D1 via AuditLogger
  *   #9 — rate limiting delegated to AI Gateway; one concurrent session
  *   #10 — scrubPii() redacts PII patterns (SSN, phone, email) from outbound messages
@@ -24,7 +24,7 @@ import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/poll-response";
 import { loadSkillContext } from "../skills/loader";
-import { sendTelegramMessage } from "../tools/telegram";
+import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
 
 // ---------------------------------------------------------------------------
@@ -152,9 +152,11 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 				env,
 			);
 		} else {
-			const briefing = scrubPii(filterCredentials(rawResponse));
-			// No parseMode — agent responses may contain Markdown-conflicting chars
-			await sendTelegramMessage.handler({ text: briefing }, env);
+			// Pre-filter full response (Invariants #1, #10) before chunking — catches
+			// credential/PII patterns that might span a 4096-char chunk boundary.
+			// splitAndSend also filters per-chunk as defense-in-depth.
+			const safeResponse = scrubPii(filterCredentials(rawResponse));
+			await splitAndSend({ text: safeResponse }, env);
 		}
 
 		try {

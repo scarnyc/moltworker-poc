@@ -1,9 +1,17 @@
 import { z } from "zod";
 import type { ConfirmationStatus } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
+import { LoopGuard } from "../security/loop-guard";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
+import { SessionRateLimiter } from "../security/rate-limiter";
 import { AuditLogger } from "../services/audit-logger";
+import {
+	type PlanExecutionOptions,
+	type PlanStep,
+	PlanStepSchema,
+	executePlan,
+} from "./action-plan";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -35,7 +43,7 @@ export async function checkConfirmation(
 
 	const record = await db
 		.prepare(
-			"SELECT status, tool_name, tool_args, created_at, resolved_at, result FROM pending_confirmations WHERE id = ?",
+			"SELECT status, tool_name, tool_args, created_at, resolved_at, result, plan_steps, session_id FROM pending_confirmations WHERE id = ?",
 		)
 		.bind(input.confirmation_id)
 		.first<{
@@ -45,6 +53,8 @@ export async function checkConfirmation(
 			created_at: string;
 			resolved_at: string | null;
 			result: string | null;
+			plan_steps: string | null;
+			session_id: string;
 		}>();
 
 	if (!record) {
@@ -79,6 +89,89 @@ export async function checkConfirmation(
 
 	// Deferred execution: if approved, check for cached result or execute now
 	if (record.status === "approved") {
+		// Approval bundle (plan_steps present) — execute all steps sequentially
+		if (record.plan_steps && !record.result) {
+			let steps: PlanStep[];
+			try {
+				steps = z.array(PlanStepSchema).parse(JSON.parse(record.plan_steps));
+			} catch {
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					message: "Plan execution failed: stored plan_steps are corrupted.",
+				};
+			}
+
+			// Parse plan execution options from tool_args
+			let planOptions: PlanExecutionOptions | undefined;
+			try {
+				const toolArgs = JSON.parse(record.tool_args) as {
+					summary?: string;
+					verifyAfter?: boolean;
+					reportTo?: string;
+				};
+				if (toolArgs.verifyAfter || toolArgs.reportTo) {
+					planOptions = {
+						...(toolArgs.verifyAfter !== undefined && { verifyAfter: toolArgs.verifyAfter }),
+						...(toolArgs.reportTo === "telegram" ? { reportTo: "telegram" as const } : {}),
+					};
+				}
+			} catch (parseErr) {
+				console.error(
+					`[check_confirmation] corrupt tool_args for plan confirmation="${input.confirmation_id}": ${parseErr instanceof Error ? parseErr.message : String(parseErr)} — executing without verifyAfter/reportTo options`,
+				);
+			}
+
+			const auditLogger = new AuditLogger(db);
+
+			// Security deps for defense-in-depth (Invariants #9, #11)
+			const sessionsDO = env.SESSIONS_DO as
+				| {
+						idFromName: (name: string) => unknown;
+						get: (id: unknown) => { fetch: (req: Request) => Promise<Response> };
+				  }
+				| undefined;
+			const planResult = await executePlan(
+				steps,
+				env,
+				auditLogger,
+				`plan-${input.confirmation_id}`,
+				planOptions,
+				{
+					rateLimiter: new SessionRateLimiter(),
+					loopGuard: new LoopGuard(),
+					sessionId: record.session_id ?? "unknown",
+					sessionsDO,
+				},
+			);
+
+			// Sanitize + cache result for idempotent re-polling (Invariants #1, #10)
+			const sanitized = scrubPii(filterCredentials(JSON.stringify(planResult)));
+			await db
+				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+				.bind(sanitized, input.confirmation_id)
+				.run()
+				.catch((err) => console.error("[check_confirmation] failed to cache plan result", err));
+
+			// Return sanitized result — not raw planResult (Invariant #1, #10)
+			let sanitizedResult: unknown;
+			try {
+				sanitizedResult = JSON.parse(sanitized);
+			} catch {
+				sanitizedResult = sanitized;
+			}
+
+			return {
+				status: "approved" as ConfirmationStatus,
+				tool_name: record.tool_name,
+				created_at: record.created_at,
+				resolved_at: record.resolved_at,
+				result: sanitizedResult,
+			};
+		}
+
 		// Result already cached (sanitized — credential filter + PII scrub applied at cache time)
 		if (record.result) {
 			let parsedResult: unknown;
@@ -168,7 +261,7 @@ export async function checkConfirmation(
 					.run()
 					.catch((err) =>
 						console.error(
-							`[check_confirmation] failed to cache deferred result — tool may re-execute on next poll`,
+							"[check_confirmation] failed to cache deferred result — tool may re-execute on next poll",
 							err,
 						),
 					);

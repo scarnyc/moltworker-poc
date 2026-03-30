@@ -22,9 +22,20 @@ import {
 	listGranolaMeetingsTool,
 	queryGranolaMeetingsTool,
 } from "./granola";
-import { createJiraIssueTool, getJiraIssueTool, searchJiraTool } from "./jira";
+import {
+	addJiraCommentTool,
+	createJiraIssueTool,
+	getJiraBoardTool,
+	getJiraIssueTool,
+	rankJiraIssueTool,
+	searchJiraTool,
+	transitionJiraIssueTool,
+	updateJiraIssueTool,
+} from "./jira";
+import { proposeActionPlanTool } from "./action-plan";
 import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
+import { getRuntimeInfoTool } from "./runtime-info";
 import { sendTelegramMessageTool } from "./telegram";
 import { workspaceLsTool } from "./workspace-ls";
 
@@ -57,10 +68,15 @@ function asToolDef(
 }
 
 const ALL_TOOLS: ToolDefinition[] = [
-	// Jira (3 tools)
+	// Jira (8 tools)
 	asToolDef(searchJiraTool, "jira"),
 	asToolDef(getJiraIssueTool, "jira"),
 	asToolDef(createJiraIssueTool, "jira"),
+	asToolDef(transitionJiraIssueTool, "jira"),
+	asToolDef(updateJiraIssueTool, "jira"),
+	asToolDef(addJiraCommentTool, "jira"),
+	asToolDef(rankJiraIssueTool, "jira"),
+	asToolDef(getJiraBoardTool, "jira"),
 
 	// Granola (3 tools)
 	asToolDef(listGranolaMeetingsTool, "granola"),
@@ -110,6 +126,12 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// HITL Confirmation (1 tool — read-only, auto-approved)
 	asToolDef(checkConfirmationTool, "confirmation"),
+
+	// Runtime (1 tool — read-only introspection)
+	asToolDef(getRuntimeInfoTool, "runtime"),
+
+	// Action Plans (1 tool — multi-step approval bundles)
+	asToolDef(proposeActionPlanTool, "planning"),
 ];
 
 export function registerAllTools(): void {

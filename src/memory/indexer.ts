@@ -149,6 +149,7 @@ export async function indexEntry(
 		filePath: string | null;
 		sourceModified: string | null;
 		category?: MemoryCategory;
+		ttl_days?: number | null;
 	},
 	ai?: AiBinding | null,
 	vectorize?: VectorizeBinding | null,
@@ -186,9 +187,13 @@ export async function indexEntry(
 	// Insert entry
 	const id = crypto.randomUUID();
 	const category = entry.category ?? "project";
+	const expiresAt =
+		entry.ttl_days != null && entry.ttl_days > 0
+			? new Date(Date.now() + entry.ttl_days * 86400000).toISOString()
+			: null;
 	await db
 		.prepare(
-			"INSERT INTO memory_entries (id, source, file_path, title, content, content_hash, source_modified, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO memory_entries (id, source, file_path, title, content, content_hash, source_modified, category, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		)
 		.bind(
 			id,
@@ -199,6 +204,7 @@ export async function indexEntry(
 			contentHash,
 			entry.sourceModified,
 			category,
+			expiresAt,
 		)
 		.run();
 

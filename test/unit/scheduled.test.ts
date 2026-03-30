@@ -23,6 +23,7 @@ vi.mock("../../src/tools/telegram", () => ({
 		requiresHitl: false,
 		handler: vi.fn(),
 	},
+	splitAndSend: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -32,7 +33,7 @@ vi.mock("../../src/tools/telegram", () => ({
 import { createOpenClawContainer } from "../../src/container/openclaw-container";
 import { refreshReadOnlyToken } from "../../src/services/google-oauth";
 import { loadSkillContext } from "../../src/skills/loader";
-import { sendTelegramMessage } from "../../src/tools/telegram";
+import { sendTelegramMessage, splitAndSend } from "../../src/tools/telegram";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -151,6 +152,9 @@ describe("handleScheduled", () => {
 
 		// Default: Telegram send succeeds
 		vi.mocked(sendTelegramMessage.handler).mockResolvedValue({ content: '{"ok":true}' });
+
+		// Default: splitAndSend succeeds
+		vi.mocked(splitAndSend).mockResolvedValue({ chunks: 1, results: [{ content: '{"ok":true}' }] });
 	});
 
 	// -------------------------------------------------------------------------
@@ -341,7 +345,7 @@ describe("handleScheduled", () => {
 
 		await handleScheduled(env, ctx);
 
-		expect(sendTelegramMessage.handler).toHaveBeenCalledWith(
+		expect(splitAndSend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				text: expect.stringContaining("Here is your daily briefing"),
 			}),
@@ -461,7 +465,7 @@ describe("handleScheduled", () => {
 		expect(sentText).not.toContain(fakeKey);
 	});
 
-	it("strips credential patterns from OpenClaw response before Telegram send (Invariant #1 — success path)", async () => {
+	it("passes OpenClaw response to splitAndSend for credential-filtered multi-message delivery (Invariant #1 — success path)", async () => {
 		const env = makeMockEnv();
 		const ctx = makeMockCtx();
 		const fakeKey = `sk-${"a".repeat(32)}`;
@@ -477,9 +481,15 @@ describe("handleScheduled", () => {
 
 		await handleScheduled(env, ctx);
 
-		const sentText = (vi.mocked(sendTelegramMessage.handler).mock.calls[0]?.[0] as { text: string })
-			.text;
-		expect(sentText).not.toContain(fakeKey);
+		// splitAndSend receives pre-filtered text — full-response credential filter applied
+		// before chunking to catch patterns that might span chunk boundaries (Invariant #1).
+		// Per-chunk filtering in splitAndSend is defense-in-depth.
+		expect(splitAndSend).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: expect.not.stringContaining(fakeKey),
+			}),
+			env,
+		);
 	});
 
 	it("handles Google token refresh failure gracefully", async () => {
