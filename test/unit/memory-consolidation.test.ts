@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	type ConsolidationDeps,
 	MEMORY_MD_KEY,
+	detectSchedulingPatterns,
 	handleMemoryConsolidation,
 } from "../../src/handlers/memory-consolidation";
 
@@ -80,7 +81,8 @@ describe("Memory Consolidation", () => {
 			contentHash: "hash-1",
 		});
 
-		const mockContent = "# Memory\n\n## Principles\n\nNone.\n\n## Recent Sessions\n\n- Briefing: Morning briefing.";
+		const mockContent =
+			"# Memory\n\n## Principles\n\nNone.\n\n## Recent Sessions\n\n- Briefing: Morning briefing.";
 		const result = await handleMemoryConsolidation(env, createMockDeps(mockContent));
 
 		expect(result.processed).toBe(true);
@@ -202,5 +204,111 @@ describe("Memory Consolidation", () => {
 			"SELECT * FROM audit_log WHERE action = 'memory_consolidation_complete' ORDER BY timestamp DESC LIMIT 1",
 		).first();
 		expect(auditRow).toBeTruthy();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Scheduling Pattern Detection
+// ---------------------------------------------------------------------------
+
+async function seedAuditToolCall(
+	db: D1Database,
+	toolName: string,
+	timestamp?: string,
+): Promise<void> {
+	const ts = timestamp ?? new Date().toISOString();
+	await db
+		.prepare(
+			"INSERT INTO audit_log (request_id, timestamp, action, actor, details) VALUES (?, ?, ?, ?, ?)",
+		)
+		.bind(crypto.randomUUID(), ts, "mcp_tool_call", "agent", JSON.stringify({ tool: toolName }))
+		.run();
+}
+
+async function clearAuditLog(): Promise<void> {
+	await env.DB.prepare("DELETE FROM audit_log").run();
+}
+
+describe("detectSchedulingPatterns", () => {
+	beforeEach(async () => {
+		await clearAuditLog();
+	});
+
+	it("returns patterns for tools called 3+ times in the last 7 days", async () => {
+		// seed 5 calls for search_jira
+		for (let i = 0; i < 5; i++) {
+			await seedAuditToolCall(env.DB, "search_jira");
+		}
+		// seed 3 calls for google_calendar_events
+		for (let i = 0; i < 3; i++) {
+			await seedAuditToolCall(env.DB, "google_calendar_events");
+		}
+
+		const patterns = await detectSchedulingPatterns(env.DB);
+
+		expect(patterns.length).toBe(2);
+		expect(patterns[0].toolName).toBe("search_jira");
+		expect(patterns[0].occurrences).toBe(5);
+		expect(patterns[0].lastSeen).toBeTruthy();
+		expect(patterns[1].toolName).toBe("google_calendar_events");
+		expect(patterns[1].occurrences).toBe(3);
+	});
+
+	it("excludes tools called fewer than 3 times", async () => {
+		await seedAuditToolCall(env.DB, "brave_search");
+		await seedAuditToolCall(env.DB, "brave_search");
+
+		const patterns = await detectSchedulingPatterns(env.DB);
+		expect(patterns.length).toBe(0);
+	});
+
+	it("excludes tool calls older than 7 days", async () => {
+		const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+		for (let i = 0; i < 5; i++) {
+			await seedAuditToolCall(env.DB, "old_tool", tenDaysAgo);
+		}
+
+		const patterns = await detectSchedulingPatterns(env.DB);
+		expect(patterns.length).toBe(0);
+	});
+
+	it("returns empty array when no audit entries exist", async () => {
+		const patterns = await detectSchedulingPatterns(env.DB);
+		expect(patterns).toEqual([]);
+	});
+
+	it("returns results ordered by occurrence count descending", async () => {
+		for (let i = 0; i < 3; i++) {
+			await seedAuditToolCall(env.DB, "low_freq");
+		}
+		for (let i = 0; i < 10; i++) {
+			await seedAuditToolCall(env.DB, "high_freq");
+		}
+
+		const patterns = await detectSchedulingPatterns(env.DB);
+		expect(patterns[0].toolName).toBe("high_freq");
+		expect(patterns[0].occurrences).toBe(10);
+		expect(patterns[1].toolName).toBe("low_freq");
+		expect(patterns[1].occurrences).toBe(3);
+	});
+
+	it("ignores non-mcp_tool_call audit entries", async () => {
+		// Seed 5 entries with a different action
+		for (let i = 0; i < 5; i++) {
+			await env.DB.prepare(
+				"INSERT INTO audit_log (request_id, timestamp, action, actor, details) VALUES (?, ?, ?, ?, ?)",
+			)
+				.bind(
+					crypto.randomUUID(),
+					new Date().toISOString(),
+					"llm_proxy_request",
+					"agent",
+					JSON.stringify({ tool: "search_jira" }),
+				)
+				.run();
+		}
+
+		const patterns = await detectSchedulingPatterns(env.DB);
+		expect(patterns.length).toBe(0);
 	});
 });

@@ -46,4 +46,17 @@ export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.fre
 	delegate_code_task: 3,
 	batch_web_action: 3,
 	propose_action_plan: 5,
+	schedule_task: 5,
 });
+
+/** Max active scheduled tasks across all sessions (global cap). */
+export const MAX_SCHEDULED_TASKS = 10;
+
+/** Max days into the future an agent can schedule a task. */
+export const SCHEDULE_HORIZON_DAYS = 7;
+
+/** Write-tier tool budget for scheduled (non-interactive) sessions. */
+export const SCHEDULED_SESSION_WRITE_BUDGET = 2;
+
+/** Total tool call cap for scheduled sessions. */
+export const SCHEDULED_SESSION_TOOL_CAP = 15;

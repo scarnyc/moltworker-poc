@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { filterCredentials } from "../security/credential-filter";
-import { type LoopGuardResult, LoopGuard } from "../security/loop-guard";
+import type { LoopGuard, LoopGuardResult } from "../security/loop-guard";
 import { validateEgressUrl } from "../security/network-policy";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
-import { SessionRateLimiter } from "../security/rate-limiter";
+import type { SessionRateLimiter } from "../security/rate-limiter";
 import { DEFAULT_TOOL_POLICY, evaluateToolPolicy } from "../security/tool-policy";
 import type { AuditLogger } from "../services/audit-logger";
 import { DEFAULT_TOOL_BUDGETS } from "../session/types";

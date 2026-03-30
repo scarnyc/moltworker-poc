@@ -27,6 +27,13 @@ const MEMORY_MD_KEY = "workspace/MEMORY.md";
 // Types
 // ---------------------------------------------------------------------------
 
+export interface SchedulingPattern {
+	readonly toolName: string;
+	/** Always >= 3 (enforced by SQL HAVING clause). */
+	readonly occurrences: number;
+	readonly lastSeen: string;
+}
+
 interface DiaryEntry {
 	readonly id: string;
 	readonly source: string;
@@ -40,6 +47,7 @@ export interface ConsolidationResult {
 	readonly processed: boolean;
 	readonly entriesLast24h: number;
 	readonly entriesLast7d: number;
+	readonly schedulingPatterns: number;
 	readonly linesWritten: number;
 	readonly error?: string;
 }
@@ -142,7 +150,23 @@ export async function handleMemoryConsolidation(
 				actor: "cron",
 				details: JSON.stringify({ reason: "no entries to consolidate" }),
 			});
-			return { processed: false, entriesLast24h: 0, entriesLast7d: 0, linesWritten: 0 };
+			return {
+				processed: false,
+				entriesLast24h: 0,
+				entriesLast7d: 0,
+				schedulingPatterns: 0,
+				linesWritten: 0,
+			};
+		}
+
+		// 2b. Detect scheduling patterns (tools called 3+ times in last 7 days)
+		let patterns: SchedulingPattern[] = [];
+		try {
+			patterns = await detectSchedulingPatterns(env.DB);
+		} catch (patternErr) {
+			console.error(
+				`[memory-consolidation] Scheduling pattern detection failed (non-fatal): ${patternErr instanceof Error ? patternErr.message : String(patternErr)}`,
+			);
 		}
 
 		// 3. Read current MEMORY.md
@@ -150,13 +174,21 @@ export async function handleMemoryConsolidation(
 		const currentMemory = currentMemoryObj ? await currentMemoryObj.text() : "";
 
 		// 4. Compose via Gemini Flash Lite
-		const updatedMemory = await composeConsolidation(env, currentMemory, last24h, last7d, deps);
+		const updatedMemory = await composeConsolidation(
+			env,
+			currentMemory,
+			last24h,
+			last7d,
+			patterns,
+			deps,
+		);
 
 		if (!updatedMemory || updatedMemory.trim().length === 0) {
 			return {
 				processed: false,
 				entriesLast24h: last24h.length,
 				entriesLast7d: last7d.length,
+				schedulingPatterns: patterns.length,
 				linesWritten: 0,
 				error: "LLM returned empty content",
 			};
@@ -181,6 +213,7 @@ export async function handleMemoryConsolidation(
 			details: JSON.stringify({
 				entriesLast24h: last24h.length,
 				entriesLast7d: last7d.length,
+				schedulingPatterns: patterns.length,
 				linesWritten: capped.split("\n").length,
 			}),
 		});
@@ -201,6 +234,7 @@ export async function handleMemoryConsolidation(
 			processed: true,
 			entriesLast24h: last24h.length,
 			entriesLast7d: last7d.length,
+			schedulingPatterns: patterns.length,
 			linesWritten: capped.split("\n").length,
 		};
 	} catch (err) {
@@ -211,9 +245,46 @@ export async function handleMemoryConsolidation(
 			processed: false,
 			entriesLast24h: 0,
 			entriesLast7d: 0,
+			schedulingPatterns: 0,
 			linesWritten: 0,
 			error: safeMessage,
 		};
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scheduling pattern detection
+// ---------------------------------------------------------------------------
+
+/** Detect tool-call patterns appearing 3+ times in the last 7 days (scheduling candidate promotion). */
+export async function detectSchedulingPatterns(db: D1Database): Promise<SchedulingPattern[]> {
+	try {
+		const result = await db
+			.prepare(
+				`SELECT
+					json_extract(details, '$.tool') as tool_name,
+					COUNT(*) as cnt,
+					MAX(timestamp) as last_seen
+				 FROM audit_log
+				 WHERE action = 'mcp_tool_call'
+					AND timestamp > datetime('now', '-7 days')
+				 GROUP BY json_extract(details, '$.tool')
+				 HAVING cnt >= 3
+				 ORDER BY cnt DESC`,
+			)
+			.bind()
+			.all<{ tool_name: string; cnt: number; last_seen: string }>();
+
+		return (result.results ?? []).map((r) => ({
+			toolName: r.tool_name,
+			occurrences: r.cnt,
+			lastSeen: r.last_seen,
+		}));
+	} catch (err) {
+		console.error(
+			`[memory-consolidation] detectSchedulingPatterns failed: ${err instanceof Error ? err.message : String(err)}`,
+		);
+		return [];
 	}
 }
 
@@ -237,6 +308,7 @@ async function composeConsolidation(
 	currentMemory: string,
 	last24h: DiaryEntry[],
 	last7d: DiaryEntry[],
+	patterns: SchedulingPattern[],
 	deps: ConsolidationDeps,
 ): Promise<string> {
 	// Wrap diary entries in structural delimiters to prevent prompt injection breakout (Invariant #13 analog)
@@ -254,7 +326,13 @@ async function composeConsolidation(
 		)
 		.join("\n\n");
 
-	const userMessage = `Current MEMORY.md:\n\`\`\`\n${currentMemory || "(empty)"}\n\`\`\`\n\nToday's session diaries (last 24 hours):\n${format24h || "(none)"}\n\nThis week's session diaries (last 7 days):\n${format7d || "(none)"}`;
+	// Format scheduling candidates (tools used 3+ times in last 7 days)
+	const schedulingSection =
+		patterns.length > 0
+			? `\n\nScheduling Candidates (tools called 3+ times in the last 7 days — consider mentioning these as automation/scheduling opportunities in Active Context):\n${patterns.map((p) => `- ${p.toolName}: ${p.occurrences} calls, last seen ${p.lastSeen}`).join("\n")}`
+			: "";
+
+	const userMessage = `Current MEMORY.md:\n\`\`\`\n${currentMemory || "(empty)"}\n\`\`\`\n\nToday's session diaries (last 24 hours):\n${format24h || "(none)"}\n\nThis week's session diaries (last 7 days):\n${format7d || "(none)"}${schedulingSection}`;
 
 	const geminiBody = {
 		contents: [{ role: "user", parts: [{ text: userMessage }] }],
