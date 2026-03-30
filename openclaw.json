@@ -44,8 +44,8 @@
 			"imageMaxDimensionPx": 1200,
 
 			"model": {
-				"primary": "moltworker/claude-opus-4-6",
-				"fallbacks": ["moltworker/gpt-5.4", "moltworker/gemini-3.1-flash-lite"]
+				"primary": "moltworker/gpt-5.4",
+				"fallbacks": ["moltworker/claude-opus-4-6", "moltworker/gemini-3.1-flash-lite"]
 			},
 
 			"thinkingDefault": "adaptive",
