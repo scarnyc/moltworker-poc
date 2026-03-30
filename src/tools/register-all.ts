@@ -32,6 +32,7 @@ import {
 	transitionJiraIssueTool,
 	updateJiraIssueTool,
 } from "./jira";
+import { proposeActionPlanTool } from "./action-plan";
 import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
 import { getRuntimeInfoTool } from "./runtime-info";
@@ -128,6 +129,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Runtime (1 tool — read-only introspection)
 	asToolDef(getRuntimeInfoTool, "runtime"),
+
+	// Action Plans (1 tool — multi-step approval bundles)
+	asToolDef(proposeActionPlanTool, "planning"),
 ];
 
 export function registerAllTools(): void {

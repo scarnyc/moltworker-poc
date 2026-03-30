@@ -213,6 +213,9 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 
 	// Runtime introspection — read-only, no credentials
 	get_runtime_info: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Action plan bundles — the plan itself sends Telegram confirmation internally
+	propose_action_plan: { approvalMode: "allow", owaspCategory: "data-write" },
 };
 
 /**

@@ -4,6 +4,7 @@ import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import { scanToolResult } from "../security/prompt-injection";
 import { AuditLogger } from "../services/audit-logger";
+import { type PlanStep, executePlan } from "./action-plan";
 
 export const CheckConfirmationSchema = z.object({
 	confirmation_id: z.string().regex(/^conf-[a-zA-Z0-9]+$/, "Invalid confirmation ID format"),
@@ -35,7 +36,7 @@ export async function checkConfirmation(
 
 	const record = await db
 		.prepare(
-			"SELECT status, tool_name, tool_args, created_at, resolved_at, result FROM pending_confirmations WHERE id = ?",
+			"SELECT status, tool_name, tool_args, created_at, resolved_at, result, plan_steps FROM pending_confirmations WHERE id = ?",
 		)
 		.bind(input.confirmation_id)
 		.first<{
@@ -45,6 +46,7 @@ export async function checkConfirmation(
 			created_at: string;
 			resolved_at: string | null;
 			result: string | null;
+			plan_steps: string | null;
 		}>();
 
 	if (!record) {
@@ -79,6 +81,46 @@ export async function checkConfirmation(
 
 	// Deferred execution: if approved, check for cached result or execute now
 	if (record.status === "approved") {
+		// Approval bundle (plan_steps present) — execute all steps sequentially
+		if (record.plan_steps && !record.result) {
+			let steps: PlanStep[];
+			try {
+				steps = JSON.parse(record.plan_steps) as PlanStep[];
+			} catch {
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					message: "Plan execution failed: stored plan_steps are corrupted.",
+				};
+			}
+
+			const auditLogger = new AuditLogger(db);
+			const planResult = await executePlan(
+				steps,
+				env,
+				auditLogger,
+				`plan-${input.confirmation_id}`,
+			);
+
+			// Cache result for idempotent re-polling
+			const sanitized = scrubPii(filterCredentials(JSON.stringify(planResult)));
+			await db
+				.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+				.bind(sanitized, input.confirmation_id)
+				.run()
+				.catch((err) => console.error(`[check_confirmation] failed to cache plan result`, err));
+
+			return {
+				status: "approved" as ConfirmationStatus,
+				tool_name: record.tool_name,
+				created_at: record.created_at,
+				resolved_at: record.resolved_at,
+				result: planResult,
+			};
+		}
+
 		// Result already cached (sanitized — credential filter + PII scrub applied at cache time)
 		if (record.result) {
 			let parsedResult: unknown;
