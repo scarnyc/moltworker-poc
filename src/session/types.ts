@@ -38,6 +38,7 @@ export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.fre
 	transition_jira_issue: 10,
 	update_jira_issue: 10,
 	rank_jira_issue: 15,
+	add_jira_comment: 15,
 	send_email: 3,
 	create_calendar_event: 3,
 	send_telegram_message: 10,
