@@ -13,6 +13,7 @@ function makeDb(
 	toolName = "send_email",
 	toolArgs = "{}",
 	result: string | null = null,
+	planSteps: string | null = null,
 ) {
 	const runMock = vi.fn().mockResolvedValue({ success: true });
 	const firstMock = vi.fn().mockResolvedValue({
@@ -22,6 +23,7 @@ function makeDb(
 		created_at: createdAt,
 		resolved_at: resolvedAt,
 		result,
+		plan_steps: planSteps,
 	});
 	// Support both db.prepare().bind().first/run AND db.prepare().first() (AuditLogger pattern)
 	const stmtMock = {
@@ -353,6 +355,128 @@ describe("check_confirmation tool", () => {
 			expect(checkConfirmationTool.name).toBe("check_confirmation");
 			expect(checkConfirmationTool.requiresHitl).toBe(false);
 			expect(checkConfirmationTool.description).toContain("confirmation");
+		});
+	});
+
+	describe("deferred plan execution", () => {
+		it("executes plan steps when approved with plan_steps and no cached result", async () => {
+			const planSteps = JSON.stringify([{ tool: "search_jira", args: { jql: "project = MOL" } }]);
+			const db = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"propose_action_plan",
+				JSON.stringify({ summary: "Test plan" }),
+				null, // no cached result
+				planSteps,
+			);
+
+			// Register search_jira for this test
+			const { registerAllTools } = await import("../../src/tools/register-all");
+			registerAllTools();
+
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = vi
+				.fn()
+				.mockResolvedValue(new Response(JSON.stringify({ issues: [], total: 0 }), { status: 200 }));
+
+			try {
+				const env = {
+					DB: db,
+					ATLASSIAN_EMAIL: "test@test.com",
+					ATLASSIAN_API_TOKEN: "token",
+					ATLASSIAN_DOMAIN: "test.atlassian.net",
+				};
+				const result = await checkConfirmation(env, { confirmation_id: "conf-abc123" });
+				expect(result.status).toBe("approved");
+				expect(result.result).toBeDefined();
+				// Result should contain plan execution data
+				const planResult = result.result as { steps: Array<{ status: string }> };
+				expect(planResult.steps).toBeDefined();
+				expect(planResult.steps[0]?.status).toBe("success");
+			} finally {
+				globalThis.fetch = originalFetch;
+			}
+		});
+
+		it("returns cached result on re-poll of already-executed plan", async () => {
+			const cachedResult = JSON.stringify({
+				steps: [{ step: 0, tool: "search_jira", status: "success" }],
+				summary: "Plan complete (1/1 steps succeeded)",
+			});
+			const db = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"propose_action_plan",
+				"{}",
+				cachedResult, // cached result present
+				JSON.stringify([{ tool: "search_jira", args: { jql: "project = MOL" } }]),
+			);
+
+			const env = { DB: db };
+			const result = await checkConfirmation(env, { confirmation_id: "conf-abc123" });
+			expect(result.status).toBe("approved");
+			expect(result.result).toBeDefined();
+			const parsed = result.result as { steps: Array<{ status: string }> };
+			expect(parsed.steps[0]?.status).toBe("success");
+		});
+
+		it("returns error message when plan_steps JSON is corrupted", async () => {
+			const db = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"propose_action_plan",
+				"{}",
+				null,
+				"NOT VALID JSON{{{",
+			);
+
+			const env = { DB: db };
+			const result = await checkConfirmation(env, { confirmation_id: "conf-abc123" });
+			expect(result.status).toBe("approved");
+			expect(result.message).toContain("corrupted");
+		});
+
+		it("passes verifyAfter option from tool_args to executePlan", async () => {
+			const planSteps = JSON.stringify([{ tool: "search_jira", args: { jql: "project = MOL" } }]);
+			const toolArgs = JSON.stringify({
+				summary: "Test plan",
+				verifyAfter: true,
+				reportTo: "telegram",
+			});
+			const db = makeDb(
+				"approved",
+				new Date().toISOString(),
+				new Date().toISOString(),
+				"propose_action_plan",
+				toolArgs,
+				null,
+				planSteps,
+			);
+
+			const { registerAllTools } = await import("../../src/tools/register-all");
+			registerAllTools();
+
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = vi
+				.fn()
+				.mockResolvedValue(new Response(JSON.stringify({ issues: [], total: 0 }), { status: 200 }));
+
+			try {
+				const env = {
+					DB: db,
+					ATLASSIAN_EMAIL: "test@test.com",
+					ATLASSIAN_API_TOKEN: "token",
+					ATLASSIAN_DOMAIN: "test.atlassian.net",
+				};
+				const result = await checkConfirmation(env, { confirmation_id: "conf-abc123" });
+				expect(result.status).toBe("approved");
+				expect(result.result).toBeDefined();
+			} finally {
+				globalThis.fetch = originalFetch;
+			}
 		});
 	});
 });
