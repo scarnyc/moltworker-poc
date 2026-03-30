@@ -27,6 +27,12 @@ const MEMORY_MD_KEY = "workspace/MEMORY.md";
 // Types
 // ---------------------------------------------------------------------------
 
+export interface SchedulingPattern {
+	readonly toolName: string;
+	readonly occurrences: number;
+	readonly lastSeen: string;
+}
+
 interface DiaryEntry {
 	readonly id: string;
 	readonly source: string;
@@ -215,6 +221,35 @@ export async function handleMemoryConsolidation(
 			error: safeMessage,
 		};
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Scheduling pattern detection
+// ---------------------------------------------------------------------------
+
+/** Detect tool-call patterns appearing 3+ times in the last 7 days (scheduling candidate promotion). */
+export async function detectSchedulingPatterns(db: D1Database): Promise<SchedulingPattern[]> {
+	const result = await db
+		.prepare(
+			`SELECT
+				json_extract(details, '$.tool') as tool_name,
+				COUNT(*) as cnt,
+				MAX(timestamp) as last_seen
+			 FROM audit_log
+			 WHERE action = 'mcp_tool_call'
+				AND timestamp > datetime('now', '-7 days')
+			 GROUP BY json_extract(details, '$.tool')
+			 HAVING cnt >= 3
+			 ORDER BY cnt DESC`,
+		)
+		.bind()
+		.all<{ tool_name: string; cnt: number; last_seen: string }>();
+
+	return (result.results ?? []).map((r) => ({
+		toolName: r.tool_name,
+		occurrences: r.cnt,
+		lastSeen: r.last_seen,
+	}));
 }
 
 // ---------------------------------------------------------------------------
