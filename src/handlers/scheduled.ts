@@ -15,6 +15,7 @@
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
+import { BEHAVIORAL_FILES } from "../handlers/workspace-validator";
 import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { updateMemoryHotCache } from "../memory/hot-cache";
 import { indexR2Files } from "../memory/indexer";
@@ -26,6 +27,26 @@ import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/
 import { loadSkillContext } from "../skills/loader";
 import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
+
+// ---------------------------------------------------------------------------
+// Pre-session workspace snapshot — saves behavioral files to R2 so the
+// delegation callback can revert suspicious edits (proactive agency).
+// ---------------------------------------------------------------------------
+
+/** Snapshot behavioral workspace files to R2 before session start (rollback target). */
+export async function snapshotBehavioralFiles(r2: R2Bucket, sessionId: string): Promise<void> {
+	for (const file of BEHAVIORAL_FILES) {
+		try {
+			const obj = await r2.get(`workspace/${file}`);
+			if (obj) {
+				const content = await obj.text();
+				await r2.put(`workspace-snapshots/${sessionId}/${file}`, content);
+			}
+		} catch {
+			// Best-effort — don't block session start
+		}
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Public handler
@@ -115,6 +136,9 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 		const sessionId = `briefing-${new Date().toISOString().slice(0, 10)}-${requestId.slice(0, 8)}`;
 		const promptKey = `sessions/${sessionId}/current/prompt.md`;
 		await env.R2_SESSIONS.put(promptKey, skill.prompt);
+
+		// 3b. Snapshot behavioral workspace files before session (rollback target for workspace validation)
+		await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
 
 		// 4. Spawn container — OpenClaw starts, finds prompt, runs autonomously
 		const containerEnv: OpenClawContainerEnv = {
