@@ -34,6 +34,7 @@ import {
 } from "./jira";
 import { proposeActionPlanTool } from "./action-plan";
 import { memObserveTool } from "./mem-observe";
+import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { memSearchTool } from "./mem-search";
 import { getRuntimeInfoTool } from "./runtime-info";
 import { sendTelegramMessageTool } from "./telegram";
@@ -132,6 +133,11 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Action Plans (1 tool — multi-step approval bundles)
 	asToolDef(proposeActionPlanTool, "planning"),
+
+	// Scheduling (3 tools — proactive agency)
+	asToolDef(scheduleTaskTool, "scheduling"),
+	asToolDef(cancelScheduledTaskTool, "scheduling"),
+	asToolDef(listScheduledTasksTool, "scheduling"),
 ];
 
 export function registerAllTools(): void {
