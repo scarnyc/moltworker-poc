@@ -757,10 +757,12 @@ async function handleToolCall(
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
 		});
-		result = await Promise.race([
-			tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>),
-			timeoutPromise,
-		]);
+		// Inject sessionId into env for tools that need it (e.g., propose_action_plan)
+		const envWithSession = { ...c.env, _sessionId: sessionId } as unknown as Record<
+			string,
+			unknown
+		>;
+		result = await Promise.race([tool.handler(inputParsed.data, envWithSession), timeoutPromise]);
 	} catch (toolErr) {
 		if (toolErr instanceof DOMException && toolErr.name === "TimeoutError") {
 			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);

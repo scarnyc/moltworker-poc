@@ -107,6 +107,10 @@ const HIGH_RISK_TOOLS = new Set([
 	"google_calendar_list",
 	"google_drive_list",
 	"batch_web_action",
+	"get_jira_board",
+	"transition_jira_issue",
+	"update_jira_issue",
+	"add_jira_comment",
 ]);
 
 /**

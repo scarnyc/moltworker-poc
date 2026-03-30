@@ -365,6 +365,12 @@ export async function verifyReceipts(
 
 	if (!domain || !email || !token) return; // No Jira credentials — skip verification
 
+	// Domain format guard — same pattern as jiraBaseUrl() in jira.ts (Invariant #8)
+	if (!/^[a-zA-Z0-9-]+\.atlassian\.net$/.test(domain)) {
+		console.warn(`[action-plan] verifyReceipts: invalid ATLASSIAN_DOMAIN "${domain}" — skipping`);
+		return;
+	}
+
 	for (const result of results) {
 		if (result.status !== "success") continue;
 		if (!result.receipt) continue;
