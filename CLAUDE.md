@@ -255,7 +255,7 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 | `scripts/verify-deployment.sh` | Post-deploy verification (health, D1 tables, R2 objects, KV access) |
 | `scripts/google-oauth-setup.ts` | Interactive OAuth consent flow — obtains read-only + full-scope refresh tokens |
 | `docs/QUICKSTART.md` | Quick start guide — prerequisites through Obsidian sync setup |
-| `docs/state-machine-v0.md` | 12-phase request pipeline state machine (Mermaid) |
+| `docs/state-machine-v1.md` | 16-phase request pipeline state machine, all flows, security invariants (Mermaid) |
 | `scripts/sync-obsidian-to-r2.sh` | Incremental Obsidian vault sync to R2 (daily via launchd) |
 | `scripts/sync-productivity-hub-to-r2.sh` | Upload productivity-hub memory/ and data/ to R2 |
 | `scripts/scan-skills.sh` | Cisco skill-scanner security gate for skill uploads |
