@@ -29,6 +29,8 @@ interface RpcRequest {
 		| "getActiveSession"
 		| "lookupTurnSession"
 		| "getContextForInjection"
+		| "checkBudget"
+		| "consumeBudget"
 		| "_triggerAlarm";
 	params: Record<string, unknown>;
 }
@@ -71,6 +73,15 @@ export class SessionDO extends DurableObject<Env> {
 				turn_count INTEGER DEFAULT 0
 			)`,
 		);
+		sql.exec(
+			`CREATE TABLE IF NOT EXISTS tool_budgets (
+				session_id TEXT NOT NULL,
+				tool_name TEXT NOT NULL,
+				used INTEGER NOT NULL DEFAULT 0,
+				budget_limit INTEGER NOT NULL,
+				PRIMARY KEY (session_id, tool_name)
+			)`,
+		);
 	}
 
 	// -----------------------------------------------------------------------
@@ -90,6 +101,10 @@ export class SessionDO extends DurableObject<Env> {
 					return json(await this.#lookupTurnSession(body.params));
 				case "getContextForInjection":
 					return json(await this.#getContextForInjection(body.params));
+				case "checkBudget":
+					return json(this.#checkBudget(body.params));
+				case "consumeBudget":
+					return json(this.#consumeBudget(body.params));
 				case "_triggerAlarm":
 					return json(await this.#triggerAlarm(body.params));
 				default:
@@ -227,6 +242,56 @@ export class SessionDO extends DurableObject<Env> {
 		return {
 			sessionId: rows.length > 0 ? (rows[0]?.session_id ?? null) : null,
 		};
+	}
+
+	#checkBudget(params: Record<string, unknown>): {
+		allowed: boolean;
+		remaining: number;
+		limit: number;
+	} {
+		const sessionId = String(params.sessionId);
+		const toolName = String(params.toolName);
+		const budgetLimit = typeof params.budgetLimit === "number" ? params.budgetLimit : 0;
+
+		if (budgetLimit <= 0) return { allowed: true, remaining: -1, limit: -1 }; // unlimited
+
+		const row = this.ctx.storage.sql
+			.exec<{ used: number }>(
+				"SELECT used FROM tool_budgets WHERE session_id = ? AND tool_name = ?",
+				sessionId,
+				toolName,
+			)
+			.toArray()[0] as { used: number } | undefined;
+
+		const used = row?.used ?? 0;
+		return { allowed: used < budgetLimit, remaining: budgetLimit - used, limit: budgetLimit };
+	}
+
+	#consumeBudget(params: Record<string, unknown>): { used: number; remaining: number } {
+		const sessionId = String(params.sessionId);
+		const toolName = String(params.toolName);
+		const budgetLimit = typeof params.budgetLimit === "number" ? params.budgetLimit : 0;
+
+		if (budgetLimit <= 0) return { used: 0, remaining: -1 }; // unlimited, nothing to track
+
+		this.ctx.storage.sql.exec(
+			`INSERT INTO tool_budgets (session_id, tool_name, used, budget_limit)
+			 VALUES (?, ?, 1, ?)
+			 ON CONFLICT(session_id, tool_name) DO UPDATE SET used = used + 1`,
+			sessionId,
+			toolName,
+			budgetLimit,
+		);
+
+		const row = this.ctx.storage.sql
+			.exec<{ used: number }>(
+				"SELECT used FROM tool_budgets WHERE session_id = ? AND tool_name = ?",
+				sessionId,
+				toolName,
+			)
+			.toArray()[0] as { used: number };
+
+		return { used: row.used, remaining: budgetLimit - row.used };
 	}
 
 	async #getContextForInjection(params: Record<string, unknown>): Promise<{ context: string }> {

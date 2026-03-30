@@ -31,3 +31,19 @@ export const CONTEXT_WINDOW_TOKENS = 200_000;
 /** Summarization threshold in characters (~4K tokens at ~4 chars/token) */
 export const SUMMARIZE_THRESHOLD_CHARS = 16_000;
 export const SUMMARIZE_MAX_OUTPUT_CHARS = 4_000;
+
+/** Per-session tool call budgets for write tools. No entry = unlimited. Frozen at startup (Invariant #6). */
+export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.freeze({
+	create_jira_issue: 5,
+	transition_jira_issue: 10,
+	update_jira_issue: 10,
+	rank_jira_issue: 15,
+	add_jira_comment: 15,
+	send_email: 3,
+	create_calendar_event: 3,
+	send_telegram_message: 10,
+	git_push: 2,
+	delegate_code_task: 3,
+	batch_web_action: 3,
+	propose_action_plan: 5,
+});

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { validateEgressUrl } from "../security/network-policy";
 import { refreshFullScopeToken } from "../services/google-oauth";
 import type { Env } from "../types";
+import type { ActionReceipt } from "./registry";
 
 export const SendEmailSchema = z.object({
 	to: z.string().email("Invalid email address"),
@@ -52,7 +53,7 @@ async function getWriteToken(env: GoogleWriteEnv): Promise<string> {
 async function sendEmailHandler(
 	args: z.infer<typeof SendEmailSchema>,
 	env: GoogleWriteEnv,
-): Promise<{ content: string }> {
+): Promise<{ content: string; receipt: ActionReceipt }> {
 	const input = SendEmailSchema.parse(args);
 	const token = await getWriteToken(env);
 
@@ -86,14 +87,23 @@ async function sendEmailHandler(
 	if (!res.ok) {
 		throw new Error(`Gmail send failed: ${res.status} ${res.statusText}`);
 	}
-	const data = await res.json();
-	return { content: JSON.stringify(data) };
+	const data = (await res.json()) as Record<string, unknown>;
+	const messageId = typeof data.id === "string" ? data.id : undefined;
+	const receipt: ActionReceipt = {
+		action: "sent",
+		resourceId: messageId,
+		verified: !!messageId,
+		verificationNote: messageId
+			? `email sent (id: ${messageId})`
+			: "sent but message ID not returned",
+	};
+	return { content: JSON.stringify(data), receipt };
 }
 
 async function createCalendarEventHandler(
 	args: z.infer<typeof CreateCalendarEventSchema>,
 	env: GoogleWriteEnv,
-): Promise<{ content: string }> {
+): Promise<{ content: string; receipt: ActionReceipt }> {
 	const input = CreateCalendarEventSchema.parse(args);
 	const token = await getWriteToken(env);
 
@@ -129,8 +139,17 @@ async function createCalendarEventHandler(
 			`Calendar create failed for "${input.calendarId}": ${res.status} ${res.statusText}${detail}`,
 		);
 	}
-	const data = await res.json();
-	return { content: JSON.stringify(data) };
+	const data = (await res.json()) as Record<string, unknown>;
+	const eventId = typeof data.id === "string" ? data.id : undefined;
+	const htmlLink = typeof data.htmlLink === "string" ? data.htmlLink : undefined;
+	const receipt: ActionReceipt = {
+		action: "created",
+		resourceId: eventId,
+		resourceUrl: htmlLink,
+		verified: !!eventId,
+		verificationNote: eventId ? "calendar event created" : "created but event ID not returned",
+	};
+	return { content: JSON.stringify(data), receipt };
 }
 
 export const sendEmail = {

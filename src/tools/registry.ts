@@ -1,8 +1,21 @@
-import type { z } from "zod";
+import { z } from "zod";
+
+/** Zod schema for ActionReceipt — validated at serialization boundaries. */
+export const ActionReceiptSchema = z.object({
+	action: z.string().min(1),
+	resourceId: z.string().min(1).optional(),
+	resourceUrl: z.string().url().optional(),
+	verified: z.boolean(),
+	verificationNote: z.string().optional(),
+});
+
+/** Postcondition receipt — returned by write tools to confirm what was done. */
+export type ActionReceipt = z.infer<typeof ActionReceiptSchema>;
 
 export interface ToolResult {
 	content: string;
 	isError?: boolean;
+	receipt?: ActionReceipt;
 }
 
 export interface ToolDefinition {

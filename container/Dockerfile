@@ -22,7 +22,7 @@ ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
-RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-29-workspace-skills" > /dev/null
+RUN mkdir -p /root/.openclaw && echo "rebuild-2026-03-30-claude-primary" > /dev/null
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint

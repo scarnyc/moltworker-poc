@@ -14,9 +14,9 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI01 — Input validation (every tool has Zod schema)", () => {
-		it("all 28 registered tools have Zod input schemas", () => {
+		it("all 35 registered tools have Zod input schemas", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
-			expect(tools.length).toBe(28);
+			expect(tools.length).toBe(35);
 			for (const tool of tools) {
 				expect(tool.inputSchema, `Tool "${tool.name}" missing inputSchema`).toBeDefined();
 				// Verify it's a Zod schema (has safeParse method)
@@ -29,7 +29,7 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI02 — Data exposure (every tool has policy entry)", () => {
-		it("all 27 registered tools have explicit policy entries (no default-deny gap)", () => {
+		it("all 35 registered tools have explicit policy entries (no default-deny gap)", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
 			for (const tool of tools) {
 				const policy = DEFAULT_TOOL_POLICY[tool.name];

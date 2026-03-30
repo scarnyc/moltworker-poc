@@ -56,9 +56,11 @@ function createTestEnv(r2Override?: ReturnType<typeof createMockR2>): TestEnv {
 }
 
 function createMockDeps(): CallbackDeps {
+	const sendMessage = vi.fn().mockResolvedValue({ content: '{"ok":true}' });
 	return {
-		sendMessage: vi.fn().mockResolvedValue({ content: '{"ok":true}' }),
+		sendMessage,
 		sendChatAction: vi.fn().mockResolvedValue(undefined),
+		splitAndSendFn: vi.fn().mockResolvedValue({ chunks: 1, results: [{ content: '{"ok":true}' }] }),
 	};
 }
 
@@ -117,9 +119,10 @@ describe("handleDelegationCallback", () => {
 		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
 
 		expect(res.status).toBe(200);
-		expect(deps.sendMessage).toHaveBeenCalledWith(
+		expect(deps.splitAndSendFn).toHaveBeenCalledWith(
 			expect.objectContaining({ text: "Here is your briefing." }),
 			expect.anything(),
+			deps.sendMessage,
 		);
 	});
 
@@ -218,8 +221,9 @@ describe("handleDelegationCallback", () => {
 
 		await postCallback(app, env, { sessionId: "tg-12345-100" });
 
+		// splitAndSendFn receives the pre-filtered text (credential filter + PII scrub applied before step 8)
 		const sentText = (
-			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
+			(deps.splitAndSendFn as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
 		).text;
 		expect(sentText).not.toContain(fakeKey);
 	});
@@ -236,7 +240,7 @@ describe("handleDelegationCallback", () => {
 		await postCallback(app, env, { sessionId: "tg-12345-100" });
 
 		const sentText = (
-			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
+			(deps.splitAndSendFn as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
 		).text;
 		expect(sentText).not.toContain("(555) 123-4567");
 		expect(sentText).toContain("[PII_REDACTED]");
@@ -261,7 +265,7 @@ describe("handleDelegationCallback", () => {
 		await postCallback(app, env, { sessionId: "tg-12345-100" });
 
 		const sentText = (
-			(deps.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
+			(deps.splitAndSendFn as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { text: string }
 		).text;
 		expect(sentText).not.toContain('"subsystem"');
 		expect(sentText).toContain("Actual response here.");
@@ -419,9 +423,9 @@ describe("handleDelegationCallback", () => {
 		(deps.sendChatAction as ReturnType<typeof vi.fn>).mockImplementation(async () => {
 			callOrder.push("chatAction");
 		});
-		(deps.sendMessage as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-			callOrder.push("sendMessage");
-			return { content: '{"ok":true}' };
+		(deps.splitAndSendFn as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+			callOrder.push("splitAndSend");
+			return { chunks: 1, results: [{ content: '{"ok":true}' }] };
 		});
 
 		const app = makeApp(env, deps);
@@ -429,8 +433,8 @@ describe("handleDelegationCallback", () => {
 
 		expect(res.status).toBe(200);
 		expect(deps.sendChatAction).toHaveBeenCalled();
-		expect(deps.sendMessage).toHaveBeenCalled();
-		expect(callOrder).toEqual(["chatAction", "sendMessage"]);
+		expect(deps.splitAndSendFn).toHaveBeenCalled();
+		expect(callOrder).toEqual(["chatAction", "splitAndSend"]);
 	});
 
 	it("still sends response even if typing indicator rejects", async () => {
@@ -447,7 +451,7 @@ describe("handleDelegationCallback", () => {
 		const res = await postCallback(app, env, { sessionId: "tg-12345-100" });
 
 		expect(res.status).toBe(200);
-		expect(deps.sendMessage).toHaveBeenCalled();
+		expect(deps.splitAndSendFn).toHaveBeenCalled();
 	});
 
 	it("does not send typing indicator on empty-response timeout path", async () => {

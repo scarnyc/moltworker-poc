@@ -101,6 +101,34 @@ export async function handleMemoryConsolidation(
 		);
 	}
 
+	// Delete expired memory entries (TTL cleanup, best-effort, non-fatal)
+	try {
+		const ttlResult = await env.DB.prepare(
+			"DELETE FROM memory_entries WHERE expires_at IS NOT NULL AND expires_at < datetime('now')",
+		).run();
+		if (ttlResult.meta.changes > 0) {
+			console.log(
+				`[memory-consolidation] TTL cleanup: deleted ${ttlResult.meta.changes} expired memory entries`,
+			);
+			await logger.logBestEffort({
+				request_id: requestId,
+				action: "memory_ttl_cleanup",
+				actor: "cron",
+				details: JSON.stringify({ deleted: ttlResult.meta.changes }),
+			});
+		}
+	} catch (ttlErr) {
+		console.error(
+			`[memory-consolidation] TTL cleanup failed (non-fatal): ${ttlErr instanceof Error ? ttlErr.message : String(ttlErr)}`,
+		);
+		await logger.logBestEffort({
+			request_id: requestId,
+			action: "memory_ttl_cleanup_failed",
+			actor: "cron",
+			details: JSON.stringify({ error: ttlErr instanceof Error ? ttlErr.message : String(ttlErr) }),
+		});
+	}
+
 	try {
 		// 1. Query last 24h entries
 		const last24h = await queryEntries(env.DB, "-24 hours");

@@ -61,7 +61,7 @@ export interface AgentLoopResult {
 export interface AgentLoopConfig {
 	/** Maximum number of loop iterations (default: 15) */
 	maxIterations?: number;
-	/** Model to use (default: gpt-4.5-preview) */
+	/** Model to use (default: gpt-5.4) */
 	model?: string;
 }
 
@@ -98,7 +98,7 @@ interface ChatCompletionResponse {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_MAX_ITERATIONS = 15;
-const DEFAULT_MODEL = "gpt-4.5-preview";
+const DEFAULT_MODEL = "gpt-5.4";
 
 /** Rough chars-per-token ratio for estimating context usage */
 const CHARS_PER_TOKEN = 4;

@@ -11,7 +11,8 @@ import { SessionRateLimiter } from "../security/rate-limiter";
 import { evaluateToolPolicy } from "../security/tool-policy";
 import { AuditLogger } from "../services/audit-logger";
 import { type SummarizerDeps, maybeSummarize } from "../services/tool-summarizer";
-import { getTool, mcpToolsList } from "../tools/registry";
+import { DEFAULT_TOOL_BUDGETS } from "../session/types";
+import { type ActionReceipt, getTool, mcpToolsList } from "../tools/registry";
 import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
 /** Per-tool timeout overrides (milliseconds) */
@@ -670,19 +671,98 @@ async function handleToolCall(
 		}
 	}
 
+	// Per-session tool budget check — blocks write tools that have exhausted their budget
+	const budgetLimit = DEFAULT_TOOL_BUDGETS[toolName];
+	if (budgetLimit != null && c.env.SESSIONS_DO) {
+		try {
+			// Extract chatId from sessionId format: "tg-{chatId}-{timestamp}" or "briefing-{date}-{random}"
+			const chatId = sessionId.startsWith("tg-")
+				? sessionId.split("-").slice(1, -1).join("-")
+				: sessionId;
+			const doId = c.env.SESSIONS_DO.idFromName(chatId);
+			const doStub = c.env.SESSIONS_DO.get(doId);
+			const budgetRes = await doStub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "checkBudget",
+						params: { sessionId, toolName, budgetLimit },
+					}),
+				}),
+			);
+			const budgetCheck = (await budgetRes.json()) as {
+				allowed: boolean;
+				remaining: number;
+				limit: number;
+			};
+			if (!budgetCheck.allowed) {
+				try {
+					await auditLogger.log({
+						request_id: requestId,
+						action: "budget_exhausted",
+						actor: "sandbox",
+						details: JSON.stringify({
+							tool: toolName,
+							sessionId,
+							limit: budgetCheck.limit,
+							remaining: budgetCheck.remaining,
+						}),
+					});
+				} catch (auditErr) {
+					console.error(
+						`[${requestId}] SECURITY: failed to audit budget_exhausted`,
+						auditErr instanceof Error ? auditErr.message : auditErr,
+					);
+				}
+				return c.json(
+					{
+						jsonrpc: "2.0",
+						id: request.id,
+						error: {
+							code: -32000,
+							message: `Tool "${toolName}" budget exhausted for this session (limit: ${budgetCheck.limit}). Wait for a new session or ask the operator to reset.`,
+						},
+					},
+					429,
+				);
+			}
+		} catch (budgetErr) {
+			// Fail-CLOSED: this catch is only reachable when budgetLimit != null (outer guard),
+			// meaning the tool has a budget entry (write tool). Block execution on DO failure.
+			console.error(
+				`[${requestId}] budget_check_failed: tool="${toolName}" — BLOCKED (fail-closed)`,
+				budgetErr instanceof Error ? budgetErr.message : budgetErr,
+			);
+			return c.json(
+				{
+					jsonrpc: "2.0",
+					id: request.id,
+					error: {
+						code: -32000,
+						message: `Budget system unavailable — write tool "${toolName}" blocked for safety. Retry shortly.`,
+					},
+				},
+				503,
+			);
+		}
+	}
+
 	// Execute tool with per-tool timeout via Promise.race (Invariant #11)
 	// Note: Promise.race stops *waiting* but the handler may still complete in the background.
 	// True cancellation requires passing AbortSignal through the handler chain (future work).
 	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
-	let result: { content: string; isError?: boolean };
+	let result: { content: string; isError?: boolean; receipt?: ActionReceipt };
 	try {
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
 		});
-		result = await Promise.race([
-			tool.handler(inputParsed.data, c.env as unknown as Record<string, unknown>),
-			timeoutPromise,
-		]);
+		// Inject sessionId into env for tools that need it (e.g., propose_action_plan)
+		const envWithSession = { ...c.env, _sessionId: sessionId } as unknown as Record<
+			string,
+			unknown
+		>;
+		result = await Promise.race([tool.handler(inputParsed.data, envWithSession), timeoutPromise]);
 	} catch (toolErr) {
 		if (toolErr instanceof DOMException && toolErr.name === "TimeoutError") {
 			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);
@@ -708,6 +788,27 @@ async function handleToolCall(
 			},
 			500,
 		);
+	}
+
+	// Audit receipt metadata when present (best-effort — does not block delivery)
+	if (result.receipt) {
+		try {
+			await auditLogger.logBestEffort({
+				request_id: requestId,
+				action: "tool_result_receipt",
+				actor: "system",
+				details: JSON.stringify({
+					tool: toolName,
+					receipt: result.receipt,
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] SECURITY: failed to audit tool_result_receipt`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
 	}
 
 	// Scan tool result for injection patterns (Invariant #13 — defense-in-depth)
@@ -781,6 +882,44 @@ async function handleToolCall(
 			);
 		}
 		// Continue delivery — delimiter wrapping provides structural defense
+	}
+
+	// Per-session tool budget consumption — only on successful execution (errors don't count)
+	if (budgetLimit != null && !result.isError && c.env.SESSIONS_DO) {
+		try {
+			const chatId = sessionId.startsWith("tg-")
+				? sessionId.split("-").slice(1, -1).join("-")
+				: sessionId;
+			const doId = c.env.SESSIONS_DO.idFromName(chatId);
+			const doStub = c.env.SESSIONS_DO.get(doId);
+			await doStub.fetch(
+				new Request("https://do/rpc", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						method: "consumeBudget",
+						params: { sessionId, toolName, budgetLimit },
+					}),
+				}),
+			);
+		} catch (consumeErr) {
+			// WARNING: Tool already executed — budget NOT decremented. Persistent failures here
+			// mean the budget system under-counts, allowing more calls than the limit.
+			console.error(
+				`[${requestId}] BUDGET_CONSUME_FAILED: tool="${toolName}" — budget NOT decremented, may allow over-limit calls`,
+				consumeErr instanceof Error ? consumeErr.message : consumeErr,
+			);
+			await auditLogger.logBestEffort({
+				request_id: requestId,
+				action: "budget_consume_failed",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					sessionId,
+					error: consumeErr instanceof Error ? consumeErr.message : String(consumeErr),
+				}),
+			});
+		}
 	}
 
 	// Apply credential filter to response (Invariant #1)
@@ -882,6 +1021,27 @@ async function handleToolCall(
 			`[${requestId}] tool_result_json_broken: tool="${toolName}" error="${parseErr instanceof Error ? parseErr.message : parseErr}" — wrapping as raw content`,
 		);
 		filteredResult = { content: finalOutput, isError: false };
+	}
+
+	// Append receipt summary to content string (structured metadata for agent context)
+	// Receipt fields have already passed through credential filter + PII scrub via the stringify pipeline.
+	// Strip the receipt from the object after appending to content — MCP protocol only delivers text.
+	if (
+		filteredResult &&
+		typeof filteredResult === "object" &&
+		"content" in filteredResult &&
+		typeof (filteredResult as { content: unknown }).content === "string" &&
+		"receipt" in filteredResult &&
+		(filteredResult as { receipt?: unknown }).receipt
+	) {
+		const receipt = (filteredResult as { receipt: ActionReceipt }).receipt;
+		const parts = [`${receipt.action}`];
+		if (receipt.resourceId) parts.push(receipt.resourceId);
+		parts.push(`| verified: ${receipt.verified}`);
+		if (receipt.verificationNote) parts.push(`| note: ${receipt.verificationNote}`);
+		(filteredResult as { content: string }).content += `\n\n[Receipt: ${parts.join(" ")}]`;
+		// Remove receipt from the serialized result — MCP protocol is text-only
+		(filteredResult as Record<string, unknown>).receipt = undefined;
 	}
 
 	// Wrap tool result with trust-level delimiters (Command Channel Isolation — Invariant #13)
@@ -999,11 +1159,7 @@ function extractTargetDomain(
 	) {
 		return "googleapis.com";
 	}
-	if (
-		toolName.startsWith("search_jira") ||
-		toolName.startsWith("get_jira") ||
-		toolName.startsWith("create_jira")
-	) {
+	if (toolName.includes("jira")) {
 		return envRecord.ATLASSIAN_DOMAIN ?? "atlassian.net";
 	}
 	if (
