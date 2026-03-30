@@ -79,6 +79,23 @@ app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
 export default {
 	fetch: app.fetch,
 	scheduled: async (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+		// Log every cron invocation to D1 before dispatching — proves cron delivery
+		console.log(`[worker] Cron fired: "${event.cron}" at ${new Date().toISOString()}`);
+		try {
+			await env.DB.prepare(
+				"INSERT INTO audit_log (request_id, action, actor, details, timestamp) VALUES (?, ?, ?, ?, datetime('now'))",
+			)
+				.bind(
+					crypto.randomUUID(),
+					"cron_dispatch",
+					"cron",
+					JSON.stringify({ cron: event.cron }),
+				)
+				.run();
+		} catch {
+			/* best-effort — don't block cron dispatch on audit failure */
+		}
+
 		// Dispatch based on cron schedule:
 		//   "30 11 * * *" → daily briefing pipeline
 		//   "0 4 * * *"   → midnight memory consolidation (EDT)
