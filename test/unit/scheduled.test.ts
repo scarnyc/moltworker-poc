@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleScheduled } from "../../src/handlers/scheduled";
+import { handleScheduled, handleScheduledTasks } from "../../src/handlers/scheduled";
 import type { Env } from "../../src/types";
 
 // ---------------------------------------------------------------------------
@@ -262,16 +262,39 @@ describe("handleScheduled", () => {
 
 		await handleScheduled(env, ctx);
 
-		// Verify prompt was written to R2
+		// Verify prompt was written to R2 with session-type marker prepended
 		expect(r2.put).toHaveBeenCalledWith(
 			expect.stringMatching(/^sessions\/briefing-.*\/current\/prompt\.md$/),
-			mockSkillContext.prompt,
+			expect.stringContaining(mockSkillContext.prompt),
 		);
 
 		// Verify prompt was written BEFORE container was spawned
 		const putCallOrder = r2.put.mock.invocationCallOrder[0] ?? 0;
 		const createCallOrder = vi.mocked(createOpenClawContainer).mock.invocationCallOrder[0] ?? 0;
 		expect(putCallOrder).toBeLessThan(createCallOrder);
+	});
+
+	// -------------------------------------------------------------------------
+	// Session-type marker
+	// -------------------------------------------------------------------------
+
+	it("writes prompt to R2 with briefing session-type marker", async () => {
+		const env = makeMockEnv();
+		const ctx = makeMockCtx();
+		const r2 = env.R2_SESSIONS as unknown as ReturnType<typeof makeMockR2Sessions>;
+
+		vi.mocked(createOpenClawContainer).mockImplementation(async (_env, params) => {
+			await r2.put(`sessions/${params.sessionId}/current/response.md`, "Done");
+			return mockContainer;
+		});
+
+		await handleScheduled(env, ctx);
+
+		const promptPut = r2.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		expect(promptPut).toBeDefined();
+		const written = promptPut?.[1] as string;
+		expect(written).toMatch(/^## Session type\nbriefing/);
+		expect(written).toContain(mockSkillContext.prompt);
 	});
 
 	// -------------------------------------------------------------------------
@@ -535,5 +558,93 @@ describe("handleScheduled", () => {
 		const details = JSON.parse(completionCall?.[3] as string);
 		expect(details).toHaveProperty("timedOut", false);
 		expect(details).toHaveProperty("outputLength");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// handleScheduledTasks — session-type marker
+// ---------------------------------------------------------------------------
+
+describe("handleScheduledTasks — session-type marker", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+
+		vi.mocked(loadSkillContext).mockResolvedValue({
+			metadata: {
+				name: "test-skill",
+				description: "Test",
+				containerPath: "/root/skills/test",
+				r2PromptKey: "skills/test/SKILL.md",
+				tools: [],
+			},
+			prompt: "Do the task",
+			availableTools: [],
+		});
+
+		vi.mocked(refreshReadOnlyToken).mockResolvedValue({
+			accessToken: "ya29.mock-token",
+			expiresIn: 3600,
+		});
+
+		vi.mocked(createOpenClawContainer).mockResolvedValue(mockContainer);
+	});
+
+	it("writes prompt to R2 with scheduled-task session-type marker", async () => {
+		const r2Sessions = makeMockR2Sessions();
+		const r2Workspace = {
+			get: vi.fn().mockResolvedValue(null),
+			put: vi.fn().mockResolvedValue(undefined),
+		};
+
+		// DB mock that returns one due task from queryDueTasks
+		const dueTask = {
+			id: "sched-marker-1",
+			summary: "Test scheduled task",
+			trigger_at: new Date(Date.now() - 60_000).toISOString(),
+			recurrence: null,
+			skill: null,
+			tools: null,
+			status: "approved",
+			created_by_session: "sess-1",
+			created_at: new Date().toISOString(),
+		};
+
+		const db = {
+			prepare: vi.fn().mockImplementation((sql: string) => {
+				if (sql.includes("SELECT * FROM scheduled_tasks")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							all: vi.fn().mockResolvedValue({ results: [dueTask] }),
+							run: vi.fn().mockResolvedValue({ success: true }),
+							first: vi.fn().mockResolvedValue(null),
+						}),
+						first: vi.fn().mockResolvedValue(null),
+					};
+				}
+				return {
+					bind: vi.fn().mockReturnValue({
+						run: vi.fn().mockResolvedValue({ success: true }),
+						first: vi.fn().mockResolvedValue(null),
+					}),
+					first: vi.fn().mockResolvedValue(null),
+				};
+			}),
+			batch: vi.fn().mockResolvedValue([{ success: true }]),
+		};
+
+		const env = makeMockEnv({
+			DB: db as unknown as D1Database,
+			R2_SESSIONS: r2Sessions as unknown as R2Bucket,
+			R2_WORKSPACE: r2Workspace as unknown as R2Bucket,
+		});
+		const ctx = makeMockCtx();
+
+		await handleScheduledTasks(env, ctx);
+
+		const promptPut = r2Sessions.put.mock.calls.find((c: string[]) => c[0].endsWith("prompt.md"));
+		expect(promptPut).toBeDefined();
+		const written = promptPut?.[1] as string;
+		expect(written).toMatch(/^## Session type\nscheduled-task/);
+		expect(written).toContain("Test scheduled task");
 	});
 });

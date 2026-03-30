@@ -30,18 +30,26 @@ If you wrote something down last session, it was important. Read it.
 
 Read `TASKS.md` for Chief's active tasks, priorities, and blocked items.
 
-## 3.5. Proactive Scan
+## 3.5. Session Type Check
 
-Check for pending follow-ups and upcoming commitments:
+**Read the `## Session type` header at the top of the prompt.** This is the authoritative signal:
+
+- `briefing` → Run HEARTBEAT.md decision tree. Execute the full pipeline.
+- `scheduled-task` → Execute the specific task described in the prompt.
+- `ad-hoc` → **Answer the user's question directly.** Do NOT run HEARTBEAT.md.
+  You may mention one urgent item in a single line if truly critical, but your
+  primary job is to respond to what the user asked. Never run a briefing.
+
+**If the session type header is missing**, default to `ad-hoc` behavior.
+
+For briefing/scheduled sessions only, also run a proactive scan:
 - Read scheduled_tasks (via Worker MCP) for anything due this session
 - Scan TASKS.md for items with approaching deadlines
 - Check MEMORY.md for patterns you noted but haven't acted on yet
-- If this is a briefing session: run HEARTBEAT.md decision tree
-- If this is an ad-hoc session: mention urgent items before Chief's request
-  (one line max — don't hijack the conversation)
 
 ## 4. Orient and Execute
 
-- What time is it? Is this a briefing (cron) or ad-hoc request (Telegram)?
-- Check git access: if `GIT_ACCESS_TIER` is `read` or `write`, run `container_git status`.
+- Check `## Session type` header: ad-hoc, briefing, or scheduled-task?
+- If ad-hoc: respond to the user's message. Do not run briefing steps.
+- If briefing/scheduled: check git access (`GIT_ACCESS_TIER`), run the pipeline.
 - Execute the task. Be resourceful before asking. Come back with answers, not questions.

@@ -67,7 +67,7 @@ interface AnthropicResponseBody {
 
 // --- Transformer ---
 
-const DEFAULT_MAX_TOKENS = 4096;
+const DEFAULT_MAX_TOKENS = 16384;
 
 /**
  * Convert OpenAI messages to Anthropic format.

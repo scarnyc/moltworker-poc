@@ -208,6 +208,8 @@ export class SessionDO extends DurableObject<Env> {
 			.exec<{ session_id: string }>(
 				`SELECT session_id FROM sessions
 				 WHERE last_activity_at > datetime('now', '-${SESSION_IDLE_MS / 60000} minutes')
+				   AND session_id NOT LIKE 'briefing-%'
+				   AND session_id NOT LIKE 'scheduled-%'
 				 ORDER BY last_activity_at DESC, rowid DESC LIMIT 1`,
 			)
 			.toArray();
