@@ -10,6 +10,8 @@
 
 Moltworker is a security-hardened OpenClaw agent runtime on Cloudflare. The Worker acts as the trust boundary — all credentials, policy enforcement, and audit logging live here. The container (OpenClaw) drives the agent loop but reaches the Worker for every external action.
 
+Cloudflare platform services provide the outer security perimeter — Zero Trust Access, AI Gateway with Guardrails, and the container sandbox. The Worker's 16-phase pipeline is the inner perimeter.
+
 Three entry points feed into a unified MCP tool execution pipeline:
 
 ```
@@ -28,6 +30,210 @@ Admin API ────────────> Worker directly                �
                                                        ├── Planning (1 tool)
                                                        └── Confirmation (1 tool)
 ```
+
+---
+
+## 0. Full Platform Architecture (Cloudflare + Worker + Container)
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         CLOUDFLARE EDGE NETWORK                                │
+│                                                                                 │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │                    ZERO TRUST ACCESS (Outer Perimeter)                   │   │
+│  │                                                                          │   │
+│  │  • JWT validation on admin routes (CF-Access-Jwt-Assertion header)      │   │
+│  │  • JWKS fetched from {team}.cloudflareaccess.com/cdn-cgi/access/certs   │   │
+│  │  • RS256 signature verification + audience + expiry checks              │   │
+│  │  • Protects: /api/admin/* (audit export, memory observe/search)         │   │
+│  │  • NOT on: /api/health (public), /api/telegram/webhook (secret-based),  │   │
+│  │    /api/mcp, /api/sandbox/* (sandbox-auth token-based)                  │   │
+│  │                                                                          │   │
+│  │  Status: Middleware implemented (jwt-validation.ts), CF Access app       │   │
+│  │  pending configuration for human-facing dashboard routes                 │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │                    AI GATEWAY (LLM Traffic Control)                      │   │
+│  │                                                                          │   │
+│  │  Gateway: moltworker (account a75a8f26...)                              │   │
+│  │  Base URL: gateway.ai.cloudflare.com/v1/{account}/moltworker            │   │
+│  │                                                                          │   │
+│  │  ┌─────────────────────────────────────────────────────────────────┐    │   │
+│  │  │  GUARDRAILS (Firewall section of AI Gateway dashboard)         │    │   │
+│  │  │                                                                 │    │   │
+│  │  │  • Prompt blocking (error code 2016) — blocks harmful prompts  │    │   │
+│  │  │  • Response blocking (error code 2017) — blocks harmful output │    │   │
+│  │  │  • Worker handles both: llm-proxy.ts returns 403 with          │    │   │
+│  │  │    guardrails_prompt_blocked / guardrails_response_blocked      │    │   │
+│  │  │  • All blocks audit-logged in D1 (Invariant #2)                │    │   │
+│  │  └─────────────────────────────────────────────────────────────────┘    │   │
+│  │                                                                          │   │
+│  │  Features:                                                              │   │
+│  │  • Rate limiting (primary Invariant #9 enforcement)                     │   │
+│  │  • Request/response logging                                             │   │
+│  │  • Caching (semantic deduplication)                                     │   │
+│  │  • Multi-provider routing (OpenAI, Anthropic, Google via gateway)       │   │
+│  │  • DLP (Data Loss Prevention) — available under Firewall, no policies   │   │
+│  │    configured yet                                                        │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │                    WORKER (Inner Trust Boundary)                         │   │
+│  │                                                                          │   │
+│  │  Auth layers:                                                           │   │
+│  │  • Telegram webhook → webhook secret (timing-safe) + user allowlist     │   │
+│  │  • Container routes → SANDBOX_AUTH_TOKEN Bearer token (timing-safe)     │   │
+│  │  • Admin routes → CF Access JWT + ADMIN_API_KEY (double auth)           │   │
+│  │                                                                          │   │
+│  │  16-phase MCP pipeline (see Section 6)                                  │   │
+│  │  LLM proxy → AI Gateway → OpenAI / Anthropic / Google                  │   │
+│  │  14 Workers Secrets (credentials never in container env)                │   │
+│  │                                                                          │   │
+│  │  Storage:                                                               │   │
+│  │  • D1 — audit log (SHA-256 chain), memory (FTS5), confirmations        │   │
+│  │  • R2 — sessions, workspace, skills, audit-logs                        │   │
+│  │  • KV — skill metadata, config                                         │   │
+│  │  • Durable Objects — SessionDO (turns, budgets, alarms)                │   │
+│  │  • Vectorize — memory embeddings (384-dim, cosine similarity)          │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │                    CONTAINER SANDBOX (Firecracker VM)                    │   │
+│  │                                                                          │   │
+│  │  OpenClaw agent runtime:                                                │   │
+│  │  • enableInternet: true (can reach internet)                            │   │
+│  │  • BUT: no real API keys (OPENAI_API_KEY = "placeholder")              │   │
+│  │  • All external actions go through Worker MCP server                    │   │
+│  │  • R2 FUSE mounts: skills (ro), sessions (rw), workspace (rw)          │   │
+│  │  • sleepAfter: 10m (auto-destroy after inactivity)                     │   │
+│  │  • Local MCP: container_shell (stripped env), container_git (tiered)    │   │
+│  │                                                                          │   │
+│  │  Security:                                                              │   │
+│  │  • fs.workspaceOnly: true — file ops confined to /root/.openclaw/       │   │
+│  │  • exec.security: "deny" — no shell commands                           │   │
+│  │  • browser.enabled: false — browser via Worker MCP only (audited)       │   │
+│  │  • Skill tools array = runtime permission boundary                      │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Request Flow Through All Layers
+
+```
+Human (Telegram)
+    │
+    ▼
+┌─ Telegram Bot API ─────────────────────────────────────────────────────────────┐
+│  Delivers update to webhook URL                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+┌─ Cloudflare Edge ──────────────────────────────────────────────────────────────┐
+│  DDoS protection, TLS termination, geographic routing                          │
+│  (No Zero Trust here — webhook uses secret-based auth, not JWT)                │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+┌─ Worker: Telegram Webhook Handler ─────────────────────────────────────────────┐
+│  1. Webhook secret validation (timing-safe compare)                            │
+│  2. Multi-user allowlist check (TELEGRAM_ALLOWED_USER_IDS)                     │
+│  3. Per-user rate limiting (in-memory sliding window)                          │
+│  4. Optional passphrase gate (KV-backed)                                       │
+│  5. Route: callback_query → HITL resolution, message → delegation              │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+┌─ Worker: Delegation ───────────────────────────────────────────────────────────┐
+│  1. Audit log delegation request                                               │
+│  2. Refresh MEMORY.md hot cache (Gemini Flash via AI Gateway)                  │
+│  3. Inject conversation context from SessionDO                                 │
+│  4. Write prompt + metadata to R2                                              │
+│  5. Spawn container (Durable Object → Firecracker VM)                          │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+┌─ Container: OpenClaw Agent Loop ───────────────────────────────────────────────┐
+│  Reads prompt.md from R2 FUSE → enters reasoning loop:                         │
+│                                                                                │
+│  ┌─ LLM Call ──────────────────────────────────────────────────────────────┐   │
+│  │  Container → Worker LLM Proxy → AI Gateway → Provider (OpenAI/Claude)   │   │
+│  │                                                                          │   │
+│  │  AI Gateway Guardrails check:                                           │   │
+│  │  • Prompt scan → 2016 block if harmful                                  │   │
+│  │  • Response scan → 2017 block if harmful                                │   │
+│  │  • Rate limiting enforced at gateway level                              │   │
+│  │  • Request/response logged for observability                            │   │
+│  │                                                                          │   │
+│  │  Worker LLM Proxy:                                                      │   │
+│  │  • Injects real API key (container has "placeholder")                   │   │
+│  │  • Transforms request format (OpenAI ↔ Anthropic ↔ Google)             │   │
+│  │  • Handles guardrails blocks (403 + audit log)                          │   │
+│  │  • Tracks token usage for context pressure signaling                    │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                │
+│  ┌─ Tool Call ─────────────────────────────────────────────────────────────┐   │
+│  │  Container → Worker MCP Server → 16-phase security pipeline             │   │
+│  │                                                                          │   │
+│  │  [See Section 6 for full 16-phase breakdown]                            │   │
+│  │                                                                          │   │
+│  │  Key phases:                                                            │   │
+│  │  • Injection scan (args) → audit → rate limit → loop guard             │   │
+│  │  • Policy gate (deny/ask/allow) → HITL if ask                          │   │
+│  │  • Budget check → credential scope → EXECUTE                           │   │
+│  │  • Injection scan (result) → credential filter → PII scrub             │   │
+│  │  • Size cap → trust-level delimiters → MCP response                    │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                │
+│  Agent writes response.md to R2 FUSE mount                                     │
+│  Container POSTs /api/sandbox/delegation-callback                              │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+┌─ Worker: Delegation Callback ──────────────────────────────────────────────────┐
+│  1. Read response from R2                                                      │
+│  2. Filter credentials (Invariant #1) + scrub PII (Invariant #10)              │
+│  3. Pre-filter full response before chunking                                   │
+│  4. splitAndSend (max 5 × 4096 chars, per-chunk re-filter)                     │
+│  5. Store turn in SessionDO, persist context to R2                             │
+│  6. Generate fallback diary entry if OC didn't mem_observe                     │
+│  7. Audit completion                                                           │
+└────────────────────────────────────────────────────────────────────────────────┘
+    │
+    ▼
+Human receives 1-5 Telegram messages
+```
+
+### Auth Matrix
+
+| Route | Layer 1 (CF Platform) | Layer 2 (Worker Auth) | Layer 3 (Worker Logic) |
+|-------|----------------------|----------------------|------------------------|
+| `GET /api/health` | Edge (DDoS only) | None (public) | — |
+| `POST /api/telegram/webhook` | Edge | Webhook secret (timing-safe) | Allowlist + rate limit + passphrase |
+| `POST /api/mcp` | Edge | SANDBOX_AUTH_TOKEN Bearer | 16-phase pipeline |
+| `POST /api/sandbox/llm` | Edge + **AI Gateway** | SANDBOX_AUTH_TOKEN Bearer | Guardrails (2016/2017) |
+| `POST /api/sandbox/*` | Edge | SANDBOX_AUTH_TOKEN Bearer | Per-route handler |
+| `GET/POST /api/admin/*` | Edge + **Zero Trust JWT** | CF-Access-Jwt-Assertion | ADMIN_API_KEY |
+| `Cron triggers` | Internal (CF scheduler) | N/A | Audit + pipeline |
+
+### Cloudflare Services Used
+
+| Service | Purpose | Config Location |
+|---------|---------|-----------------|
+| **Workers** | Application runtime | `wrangler.toml` |
+| **Containers** (Firecracker) | OpenClaw sandbox | `wrangler.toml [[containers]]` |
+| **AI Gateway** | LLM rate limiting, logging, guardrails, caching | Dashboard: AI > AI Gateway > moltworker |
+| **AI Gateway Guardrails** | Prompt/response content filtering | Dashboard: AI Gateway > Firewall > Guardrails |
+| **AI Gateway DLP** | Data loss prevention (not yet configured) | Dashboard: AI Gateway > Firewall > DLP |
+| **Zero Trust Access** | JWT-based admin route protection | Dashboard: Zero Trust > Access > Applications |
+| **D1** | Structured data (audit, memory, confirmations) | `wrangler.toml [[d1_databases]]` |
+| **R2** | Object storage (sessions, workspace, skills, audit) | `wrangler.toml [[r2_buckets]]` |
+| **KV** | Key-value config (skill metadata) | `wrangler.toml [[kv_namespaces]]` |
+| **Durable Objects** | Stateful session management + container lifecycle | `wrangler.toml [[durable_objects]]` |
+| **Vectorize** | Memory embeddings (384-dim cosine) | `wrangler.toml [[vectorize]]` |
+| **Workers Secrets** | Credential storage (14 secrets) | `wrangler secret put` |
+| **Cron Triggers** | Scheduled briefing + consolidation | `wrangler.toml [triggers]` |
 
 ---
 
