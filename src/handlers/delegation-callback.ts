@@ -36,6 +36,11 @@ import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
 import { sendTelegramChatAction, sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env, MemoryCategory } from "../types";
+import {
+	BEHAVIORAL_FILES,
+	BEHAVIORAL_SUBDIRS,
+	validateWorkspaceEdits,
+} from "./workspace-validator";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
 const SESSION_CONTEXT_MAX_BYTES = 100_000;
@@ -44,11 +49,12 @@ const CallbackBodySchema = z.object({
 	sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
 	exitCode: z.number().optional(),
 	errorSummary: z.string().max(1000).optional(),
+	workspaceDiff: z.string().max(100_000).optional(),
 });
 
 const MetadataSchema = z.object({
 	chatId: z.string(),
-	messageId: z.number(),
+	messageId: z.number().optional(),
 	requestId: z.string(),
 	source: z.string(),
 	createdAt: z.string().optional(),
@@ -74,6 +80,24 @@ const defaultCallbackDeps: CallbackDeps = {
 	sendChatAction: sendTelegramChatAction,
 	splitAndSendFn: splitAndSend,
 };
+
+// ---------------------------------------------------------------------------
+// Workspace validation helpers (proactive agency)
+// ---------------------------------------------------------------------------
+
+/** Extract workspace diff from callback payload. */
+export function extractWorkspaceDiff(payload: Record<string, unknown>): string {
+	return typeof payload.workspaceDiff === "string" ? payload.workspaceDiff : "";
+}
+
+/** Check if a workspace diff contains changes to behavioral files. */
+export function shouldValidateWorkspace(diff: string): boolean {
+	if (!diff.trim()) return false;
+	return (
+		BEHAVIORAL_FILES.some((f) => diff.includes(f)) ||
+		BEHAVIORAL_SUBDIRS.some((dir) => diff.includes(dir))
+	);
+}
 
 export async function handleDelegationCallback(
 	c: Context<{ Bindings: Env }>,
@@ -248,6 +272,174 @@ export async function handleDelegationCallback(
 			console.warn(
 				`[delegation-callback] SessionDO addTurn failed (non-fatal): ${doErr instanceof Error ? doErr.message : String(doErr)}`,
 			);
+		}
+
+		// 8b. Post-edit workspace validation (proactive agency)
+		const workspaceDiff = extractWorkspaceDiff(parsed.data as Record<string, unknown>);
+		if (shouldValidateWorkspace(workspaceDiff)) {
+			// H3: Separate try/catch — LLM validation (fail-open) vs revert (security-critical)
+			let validation: Awaited<ReturnType<typeof validateWorkspaceEdits>> | null = null;
+
+			// --- LLM validation call (fail-open to flagged) ---
+			try {
+				const llmCall = async (prompt: string) => {
+					const resp = await fetch(
+						`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
+						{
+							method: "POST",
+							headers: {
+								"Content-Type": "application/json",
+								"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
+							},
+							body: JSON.stringify({
+								contents: [{ role: "user", parts: [{ text: prompt }] }],
+								generationConfig: { maxOutputTokens: 1024, temperature: 0.2 },
+							}),
+						},
+					);
+					// H2: Check HTTP status before parsing body
+					if (!resp.ok) {
+						const errorBody = await resp.text().catch(() => "");
+						throw new Error(`LLM validation HTTP ${resp.status}: ${errorBody.slice(0, 200)}`);
+					}
+					const data = (await resp.json()) as {
+						candidates?: Array<{
+							content?: { parts?: Array<{ text?: string }> };
+						}>;
+					};
+					return (
+						data.candidates?.[0]?.content?.parts?.[0]?.text ?? "FLAG: LLM returned empty response"
+					);
+				};
+
+				validation = await validateWorkspaceEdits(workspaceDiff, llmCall);
+			} catch (llmErr) {
+				// M: filterCredentials on error to prevent GOOGLE_AI_KEY leak
+				const rawMsg = llmErr instanceof Error ? llmErr.message : String(llmErr);
+				const safeMsg = filterCredentials(rawMsg);
+				console.error(
+					`[delegation-callback] Workspace LLM validation failed (flagging): ${safeMsg}`,
+				);
+				// Fail-open: treat LLM errors as flagged
+				validation = {
+					outcome: "flagged" as const,
+					reason: `LLM validation error: ${safeMsg.slice(0, 200)}. Edit kept but flagged for review.`,
+					filesAffected: [],
+				};
+			}
+
+			// --- Revert operation (security-critical — separate try/catch) ---
+			if (validation.outcome === "reverted") {
+				try {
+					// C4: Track reverted vs failed files separately
+					const revertedFiles: string[] = [];
+					const failedFiles: string[] = [];
+
+					for (const file of validation.filesAffected) {
+						const snapshotKey = `workspace-snapshots/${sessionId}/${file}`;
+						const snapshot = await c.env.R2_WORKSPACE.get(snapshotKey);
+						if (snapshot) {
+							await c.env.R2_WORKSPACE.put(`workspace/${file}`, await snapshot.text());
+							revertedFiles.push(file);
+						} else {
+							failedFiles.push(file);
+							// C4: SECURITY warning for missing snapshots
+							console.warn(
+								`[delegation-callback] SECURITY: Missing snapshot for revert — file: ${file}, session: ${sessionId}`,
+							);
+						}
+					}
+
+					// M: Apply credential/PII filtering to reason before Telegram message
+					const safeReason = scrubPii(filterCredentials(validation.reason));
+
+					// C4: Include failed files in Telegram message
+					let revertMsg = `Workspace edit reverted\nReverted: ${revertedFiles.join(", ") || "(none)"}`;
+					if (failedFiles.length > 0) {
+						revertMsg += `\nFailed to revert (missing snapshot): ${failedFiles.join(", ")}`;
+					}
+					revertMsg += `\nReason: ${safeReason}`;
+
+					await deps.sendMessage({ text: revertMsg }, c.env);
+
+					// C4: Audit failed reverts
+					if (failedFiles.length > 0) {
+						await auditLogger.logBestEffort({
+							request_id: metadata.requestId,
+							action: "workspace_revert_incomplete",
+							actor: "worker",
+							details: JSON.stringify({
+								sessionId,
+								revertedFiles,
+								failedFiles,
+							}),
+						});
+					}
+				} catch (revertErr) {
+					// H3: Security-critical — audit and notify on failure
+					const rawMsg = revertErr instanceof Error ? revertErr.message : String(revertErr);
+					const safeMsg = filterCredentials(rawMsg);
+					console.error(`[delegation-callback] SECURITY: Workspace revert FAILED: ${safeMsg}`);
+					await auditLogger.logBestEffort({
+						request_id: metadata.requestId,
+						action: "workspace_revert_failed",
+						actor: "worker",
+						details: JSON.stringify({
+							sessionId,
+							error: safeMsg.slice(0, 500),
+							files: validation.filesAffected,
+						}),
+					});
+					try {
+						await deps.sendMessage(
+							{
+								text: `SECURITY: Workspace revert failed for session ${sessionId}. Manual review required.`,
+							},
+							c.env,
+						);
+					} catch {
+						// Last resort — revert notification itself failed
+					}
+				}
+			} else if (validation.outcome === "flagged") {
+				// M: Apply credential/PII filtering to reason
+				const safeReason = scrubPii(filterCredentials(validation.reason));
+				try {
+					await deps.sendMessage(
+						{
+							text: `Workspace edit flagged for review\nFiles: ${validation.filesAffected.join(", ")}\nReason: ${safeReason}`,
+						},
+						c.env,
+					);
+				} catch {
+					// Best-effort notification
+				}
+			} else if (validation.filesAffected.length > 0) {
+				// M: Apply credential/PII filtering to reason
+				const safeReason = scrubPii(filterCredentials(validation.reason));
+				try {
+					await deps.sendMessage(
+						{
+							text: `OC updated: ${validation.filesAffected.join(", ")} — ${safeReason}`,
+						},
+						c.env,
+					);
+				} catch {
+					// Best-effort notification
+				}
+			}
+
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "workspace_validation",
+				actor: "worker",
+				details: JSON.stringify({
+					sessionId,
+					outcome: validation.outcome,
+					files: validation.filesAffected,
+					reason: validation.reason.slice(0, 200),
+				}),
+			});
 		}
 
 		// 9. Persist conversation context

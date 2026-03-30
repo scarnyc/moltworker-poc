@@ -219,6 +219,15 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// approval happens at the Telegram button level, not the MCP policy level. The tool's
 	// own handler manages the confirmation flow.
 	propose_action_plan: { approvalMode: "allow", owaspCategory: "data-write" },
+
+	// Scheduling (3 tools — proactive agency)
+	schedule_task: {
+		approvalMode: "ask",
+		owaspCategory: "data-write",
+		conditionalRules: [{ field: "tools", pattern: "schedule_task", action: "deny" }],
+	},
+	cancel_scheduled_task: { approvalMode: "allow", owaspCategory: "data-write" },
+	list_scheduled_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
 };
 
 /**

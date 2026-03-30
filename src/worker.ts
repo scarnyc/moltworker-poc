@@ -85,12 +85,7 @@ export default {
 			await env.DB.prepare(
 				"INSERT INTO audit_log (request_id, action, actor, details, timestamp) VALUES (?, ?, ?, ?, datetime('now'))",
 			)
-				.bind(
-					crypto.randomUUID(),
-					"cron_dispatch",
-					"cron",
-					JSON.stringify({ cron: event.cron }),
-				)
+				.bind(crypto.randomUUID(), "cron_dispatch", "cron", JSON.stringify({ cron: event.cron }))
 				.run();
 		} catch {
 			/* best-effort — don't block cron dispatch on audit failure */
@@ -99,6 +94,7 @@ export default {
 		// Dispatch based on cron schedule:
 		//   "30 11 * * *" → daily briefing pipeline
 		//   "0 4 * * *"   → midnight memory consolidation (EDT)
+		//   "0 * * * *"   → hourly scheduled task dispatch (proactive agency)
 		if (event.cron === "0 4 * * *") {
 			const { handleMemoryConsolidation } = await import("./handlers/memory-consolidation");
 			const result = await handleMemoryConsolidation(env);
@@ -114,6 +110,11 @@ export default {
 					/* best-effort notification */
 				}
 			}
+			return;
+		}
+		if (event.cron === "0 * * * *") {
+			const { handleScheduledTasks } = await import("./handlers/scheduled");
+			await handleScheduledTasks(env, ctx);
 			return;
 		}
 		// Default: daily briefing pipeline

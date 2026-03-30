@@ -30,6 +30,16 @@ If you wrote something down last session, it was important. Read it.
 
 Read `TASKS.md` for Chief's active tasks, priorities, and blocked items.
 
+## 3.5. Proactive Scan
+
+Check for pending follow-ups and upcoming commitments:
+- Read scheduled_tasks (via Worker MCP) for anything due this session
+- Scan TASKS.md for items with approaching deadlines
+- Check MEMORY.md for patterns you noted but haven't acted on yet
+- If this is a briefing session: run HEARTBEAT.md decision tree
+- If this is an ad-hoc session: mention urgent items before Chief's request
+  (one line max — don't hijack the conversation)
+
 ## 4. Orient and Execute
 
 - What time is it? Is this a briefing (cron) or ad-hoc request (Telegram)?

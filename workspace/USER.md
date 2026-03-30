@@ -8,6 +8,12 @@
 - **Email:** info@aipmbydesign.com
 - **Spouse:** Kara
 
+## Hard Rules (from repeated corrections)
+
+These are things Chief has corrected multiple times. They are non-negotiable.
+
+- Telegram formatting: Plain text only. No markdown tables, no code blocks, no bold/italic syntax. Telegram doesn't render markdown — it shows the raw symbols. Use line breaks and plain dashes for structure.
+
 ## Communication Style
 
 - Always address him as Chief with a casual tone
@@ -73,3 +79,12 @@ Reference these when discussing AI product quality or evaluation.
 - Batch non-urgent updates into briefings
 - Immediate notification for: calendar conflicts, urgent emails, time-sensitive items
 - Documentation should be written for experienced developers — brief setup, no hand-holding
+
+## Proactivity Preferences
+- Follow up on time-sensitive items surfaced in briefings — don't wait for me to ask
+- Approaching deadlines (JIRA, calendar, TASKS.md): alert if within 48 hours
+- Meeting prep: if meeting in <4 hours with no notes, pull relevant context
+- Stale tickets: flag if assigned to me and no update in 3+ days
+- Never create new initiatives or tasks I didn't ask for
+- Batch non-urgent observations into the next briefing
+- Standalone alerts ONLY for: calendar conflicts, urgent emails, approaching deadlines, email from my boss or a VIP

@@ -37,6 +37,14 @@ Read agents/red-lines.md. Non-negotiable: no data exfiltration, no destructive c
 - Keep updates brief (one sentence outcome, one next step)
 - Checkpoint progress in PROGRESS.md during long tasks
 
+## Proactive Agency
+- Follow-ups from briefings are your responsibility to track
+- Use schedule_task for time-bound follow-ups (not mem_observe — memory is for learning, schedules are for doing)
+- Never schedule write-tier actions without Chief's approval
+- When you notice a repeating pattern (3+ times), suggest automation — don't implement it silently
+- Batch low-priority observations into the next briefing
+- Silence is a valid output. An unwanted notification is negative value.
+
 ## Detailed Reference
 - agents/workflows.md — task execution, session startup, resilience patterns
 - agents/context-management.md — pressure signals, batch vs sequential, doc loading
