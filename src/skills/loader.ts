@@ -72,6 +72,11 @@ const DEFAULT_SKILLS: SkillMetadata[] = [
 			"search_jira",
 			"get_jira_issue",
 			"send_telegram_message",
+			"transition_jira_issue",
+			"update_jira_issue",
+			"add_jira_comment",
+			"rank_jira_issue",
+			"get_jira_board",
 		],
 	},
 	{
@@ -88,6 +93,7 @@ const DEFAULT_SKILLS: SkillMetadata[] = [
 			"brave_search",
 			"search_jira",
 			"send_telegram_message",
+			"get_jira_board",
 		],
 	},
 ];

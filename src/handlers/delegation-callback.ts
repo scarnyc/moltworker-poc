@@ -34,7 +34,7 @@ import { containsCredential, filterCredentials } from "../security/credential-fi
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
-import { sendTelegramChatAction, sendTelegramMessage } from "../tools/telegram";
+import { sendTelegramChatAction, sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env, MemoryCategory } from "../types";
 
 /** Maximum bytes for persisted session context — Invariant #4 */
@@ -66,11 +66,13 @@ interface ConversationEntry {
 export interface CallbackDeps {
 	sendMessage: typeof sendTelegramMessage.handler;
 	sendChatAction: typeof sendTelegramChatAction;
+	splitAndSendFn: typeof splitAndSend;
 }
 
 const defaultCallbackDeps: CallbackDeps = {
 	sendMessage: sendTelegramMessage.handler,
 	sendChatAction: sendTelegramChatAction,
+	splitAndSendFn: splitAndSend,
 };
 
 export async function handleDelegationCallback(
@@ -149,17 +151,10 @@ export async function handleDelegationCallback(
 			trimmedResponse.length < 50 && TIMEOUT_MARKERS.some((m) => trimmedResponse.startsWith(m));
 
 		if (isTimeoutMarker) {
-			let fallbackText = await buildTimeoutSummary(c.env);
-
-			// Apply Telegram 4096-char truncation (same guard as step 8)
-			const TELEGRAM_MAX_CHARS = 4096;
-			if (fallbackText.length > TELEGRAM_MAX_CHARS) {
-				const suffix = `\n\n[Truncated — ${fallbackText.length} chars]`;
-				fallbackText = fallbackText.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
-			}
+			const fallbackText = await buildTimeoutSummary(c.env);
 
 			try {
-				await deps.sendMessage({ text: fallbackText }, c.env);
+				await deps.splitAndSendFn({ text: fallbackText }, c.env, deps.sendMessage);
 			} catch (sendErr) {
 				console.error(
 					`[delegation-callback] Failed to send timeout marker notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
@@ -219,16 +214,10 @@ export async function handleDelegationCallback(
 			);
 		});
 
-		// 8. Send filtered response to Telegram
+		// 8. Send filtered response to Telegram as multi-message (up to 5 x 4096 chars)
 		// No parseMode — agent responses may contain Markdown-conflicting chars
-		// Telegram sendMessage limit: 4096 chars. Truncate with continuation note if over.
-		const TELEGRAM_MAX_CHARS = 4096;
-		let telegramText = safeResponse;
-		if (safeResponse.length > TELEGRAM_MAX_CHARS) {
-			const suffix = `\n\n[Truncated — ${safeResponse.length} chars]`;
-			telegramText = safeResponse.slice(0, TELEGRAM_MAX_CHARS - suffix.length) + suffix;
-		}
-		await deps.sendMessage({ text: telegramText }, c.env);
+		// splitAndSend handles chunking, per-chunk credential/PII filtering, and 200ms delay
+		await deps.splitAndSendFn({ text: safeResponse }, c.env, deps.sendMessage);
 
 		// Store assistant turn in SessionDO (best-effort, non-fatal)
 		try {

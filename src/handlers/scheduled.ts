@@ -24,7 +24,7 @@ import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/poll-response";
 import { loadSkillContext } from "../skills/loader";
-import { sendTelegramMessage } from "../tools/telegram";
+import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
 
 // ---------------------------------------------------------------------------
@@ -152,9 +152,9 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 				env,
 			);
 		} else {
-			const briefing = scrubPii(filterCredentials(rawResponse));
 			// No parseMode — agent responses may contain Markdown-conflicting chars
-			await sendTelegramMessage.handler({ text: briefing }, env);
+			// splitAndSend handles chunking + per-chunk credential/PII filtering
+			await splitAndSend({ text: rawResponse }, env);
 		}
 
 		try {

@@ -21,6 +21,11 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	search_jira: { approvalMode: "allow", owaspCategory: "data-read" },
 	get_jira_issue: { approvalMode: "allow", owaspCategory: "data-read" },
 	create_jira_issue: { approvalMode: "ask", owaspCategory: "data-write" },
+	transition_jira_issue: { approvalMode: "ask", owaspCategory: "data-write" },
+	update_jira_issue: { approvalMode: "ask", owaspCategory: "data-write" },
+	add_jira_comment: { approvalMode: "allow", owaspCategory: "data-write" },
+	rank_jira_issue: { approvalMode: "allow", owaspCategory: "data-write" },
+	get_jira_board: { approvalMode: "allow", owaspCategory: "data-read" },
 
 	// Granola
 	list_granola_meetings: { approvalMode: "allow", owaspCategory: "data-read" },
@@ -205,6 +210,9 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Deferred execution may trigger write-category tools, but only for previously approved actions.
 	// The deferred path applies the full security pipeline (audit, credential filter, PII scrub, injection scan).
 	check_confirmation: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Runtime introspection — read-only, no credentials
+	get_runtime_info: { approvalMode: "allow", owaspCategory: "data-read" },
 };
 
 /**

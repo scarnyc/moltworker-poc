@@ -3,6 +3,16 @@ import type { z } from "zod";
 export interface ToolResult {
 	content: string;
 	isError?: boolean;
+	receipt?: ActionReceipt;
+}
+
+/** Postcondition receipt — returned by write tools to confirm what was done. */
+export interface ActionReceipt {
+	action: string;
+	resourceId?: string;
+	resourceUrl?: string;
+	verified: boolean;
+	verificationNote?: string;
 }
 
 export interface ToolDefinition {

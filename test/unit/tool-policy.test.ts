@@ -247,11 +247,16 @@ describe("Tool Policy Engine", () => {
 	});
 
 	describe("DEFAULT_TOOL_POLICY completeness", () => {
-		it("should have entries for all 28 registered tools", () => {
+		it("should have entries for all 34 registered tools", () => {
 			const expectedTools = [
 				"search_jira",
 				"get_jira_issue",
 				"create_jira_issue",
+				"transition_jira_issue",
+				"update_jira_issue",
+				"add_jira_comment",
+				"rank_jira_issue",
+				"get_jira_board",
 				"list_granola_meetings",
 				"get_granola_meeting",
 				"query_granola_meetings",
@@ -277,6 +282,7 @@ describe("Tool Policy Engine", () => {
 				"mem_observe",
 				"workspace_ls",
 				"check_confirmation",
+				"get_runtime_info",
 			];
 			for (const tool of expectedTools) {
 				expect(DEFAULT_TOOL_POLICY[tool]).toBeDefined();
