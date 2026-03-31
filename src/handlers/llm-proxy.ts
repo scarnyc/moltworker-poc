@@ -154,6 +154,16 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	}
 
 	// 4. Transform request to provider-native format
+	// Force non-streaming for providers that need response normalization — SSE stream
+	// normalization (Anthropic SSE → OpenAI SSE) is not yet implemented. Without this,
+	// Anthropic/Google streaming responses pass through in their native SSE format, which
+	// OpenClaw cannot parse (expects OpenAI SSE format).
+	// TODO: implement SSE stream normalization for Anthropic/Google to restore streaming
+	const originalStream = !!body.stream;
+	if (transformer.needsNormalization && body.stream) {
+		body.stream = false;
+	}
+
 	// Pre-transform: if this is a Responses API request (input, not messages) and
 	// the provider is NOT OpenAI, convert to Chat Completions format first.
 	// Non-OpenAI transformers (Anthropic, Google) expect the messages array.
@@ -196,6 +206,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 				provider: provider.name,
 				path: pathSuffix,
 				stream: !!body.stream,
+				streamOverridden: originalStream && !body.stream,
 				reasoningEffort:
 					(body.reasoning as Record<string, unknown> | undefined)?.effort ??
 					(body.thinking as Record<string, unknown> | undefined)?.type ??
