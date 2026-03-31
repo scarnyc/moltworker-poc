@@ -22,9 +22,12 @@ import type {
 // --- Anthropic-native types ---
 
 interface AnthropicContentBlock {
-	type: "text";
-	text: string;
+	type: "text" | "tool_use" | "tool_result";
+	text?: string;
 	cache_control?: { type: "ephemeral" };
+	// tool_result fields (role: "user" content block for tool results)
+	tool_use_id?: string;
+	content?: string;
 }
 
 interface AnthropicMessage {
@@ -41,6 +44,8 @@ interface AnthropicRequestBody {
 	stream?: boolean;
 	thinking?: unknown;
 	output_config?: unknown;
+	tools?: Array<{ name: string; description: string; input_schema: unknown }>;
+	tool_choice?: { type: string; name?: string };
 }
 
 interface AnthropicResponseContentBlock {
@@ -48,6 +53,10 @@ interface AnthropicResponseContentBlock {
 	text?: string;
 	thinking?: string;
 	signature?: string;
+	// tool_use fields
+	id?: string;
+	name?: string;
+	input?: unknown;
 }
 
 interface AnthropicResponseBody {
@@ -87,12 +96,61 @@ function convertMessages(messages: OpenAIMessage[]): {
 			continue;
 		}
 
-		// Map "tool" role to "user" with tool result prefix (Anthropic expects user/assistant alternation)
+		// Handle tool result messages with proper tool_result content blocks
+		if (msg.role === "tool") {
+			const toolCallId = msg.tool_call_id ?? "unknown";
+			const resultText = extractTextContent(msg.content) ?? "";
+			anthropicMessages.push({
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: toolCallId, content: resultText },
+				] as unknown as AnthropicContentBlock[],
+			});
+			continue;
+		}
+
+		// Handle assistant messages with tool_calls → Anthropic tool_use content blocks
+		if (msg.role === "assistant") {
+			const oaiMsg = msg as OpenAIMessage & {
+				tool_calls?: Array<{
+					id: string;
+					type: string;
+					function: { name: string; arguments: string };
+				}>;
+			};
+			if (oaiMsg.tool_calls && oaiMsg.tool_calls.length > 0) {
+				const contentBlocks: unknown[] = [];
+				const text = extractTextContent(msg.content);
+				if (text) {
+					contentBlocks.push({ type: "text", text });
+				}
+				for (const tc of oaiMsg.tool_calls) {
+					let parsedInput: unknown = {};
+					try {
+						parsedInput = JSON.parse(tc.function.arguments);
+					} catch {
+						parsedInput = {};
+					}
+					contentBlocks.push({
+						type: "tool_use",
+						id: tc.id,
+						name: tc.function.name,
+						input: parsedInput,
+					});
+				}
+				anthropicMessages.push({
+					role: "assistant",
+					content: contentBlocks as unknown as AnthropicContentBlock[],
+				});
+				continue;
+			}
+		}
+
 		const role: "user" | "assistant" = msg.role === "assistant" ? "assistant" : "user";
 		const text = extractTextContent(msg.content);
 		if (text === null) continue;
 
-		const content = msg.role === "tool" ? `[Tool result: ${msg.name ?? "unknown"}]\n${text}` : text;
+		const content = text;
 
 		// Merge consecutive same-role messages (Anthropic requires strict alternation)
 		const lastMsg = anthropicMessages[anthropicMessages.length - 1];
@@ -184,6 +242,44 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 			anthropicBody.output_config = body.output_config;
 		}
 
+		// Map OpenAI tools format to Anthropic tools format
+		if (body.tools && Array.isArray(body.tools)) {
+			const anthropicTools = body.tools
+				.filter((t: Record<string, unknown>) => t.type === "function" && t.function)
+				.map((t: Record<string, unknown>) => {
+					const fn = t.function as Record<string, unknown>;
+					return {
+						name: fn.name as string,
+						description: (fn.description as string) || "",
+						input_schema: fn.parameters ?? { type: "object", properties: {} },
+					};
+				});
+			if (anthropicTools.length > 0) {
+				anthropicBody.tools = anthropicTools;
+			}
+		}
+
+		// Map OpenAI tool_choice to Anthropic format
+		if (body.tool_choice !== undefined) {
+			if (body.tool_choice === "auto") {
+				anthropicBody.tool_choice = { type: "auto" };
+			} else if (body.tool_choice === "none") {
+				// Omit tools entirely for "none"
+				anthropicBody.tools = undefined;
+			} else if (body.tool_choice === "required") {
+				anthropicBody.tool_choice = { type: "any" };
+			} else if (typeof body.tool_choice === "object" && body.tool_choice !== null) {
+				const tc = body.tool_choice as Record<string, unknown>;
+				const fn = tc.function as Record<string, unknown> | undefined;
+				if (fn?.name) {
+					anthropicBody.tool_choice = {
+						type: "tool",
+						name: fn.name as string,
+					};
+				}
+			}
+		}
+
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			"x-api-key": env.ANTHROPIC_API_KEY,
@@ -210,11 +306,12 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 		}
 		const typedResp = responseBody as AnthropicResponseBody;
 
-		// Extract text content — strip thinking blocks, log unexpected types, keep only text
+		// Extract text content — strip thinking blocks, keep text, pass through tool_use separately
 		const textContent = typedResp.content
 			.filter((block): block is AnthropicResponseContentBlock & { text: string } => {
 				if (block.type === "thinking") return false;
 				if (block.type === "text" && typeof block.text === "string") return true;
+				if (block.type === "tool_use") return false; // handled below
 				console.warn(
 					`Anthropic response contains unexpected content block: type="${block.type}" (dropped)`,
 				);
@@ -222,6 +319,26 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 			})
 			.map((block) => block.text)
 			.join("");
+
+		// Extract tool_use blocks → OpenAI-format tool_calls
+		const toolCalls = typedResp.content
+			.filter(
+				(
+					block,
+				): block is AnthropicResponseContentBlock & {
+					id: string;
+					name: string;
+					input: unknown;
+				} => block.type === "tool_use" && typeof block.id === "string",
+			)
+			.map((block) => ({
+				id: block.id,
+				type: "function" as const,
+				function: {
+					name: block.name,
+					arguments: JSON.stringify(block.input ?? {}),
+				},
+			}));
 
 		const cachedTokens =
 			(typedResp.usage.cache_read_input_tokens ?? 0) +
@@ -238,6 +355,7 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 					message: {
 						role: "assistant",
 						content: textContent || null,
+						...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
 					},
 					finish_reason: mapStopReason(typedResp.stop_reason),
 				},

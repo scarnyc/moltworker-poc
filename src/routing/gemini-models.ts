@@ -6,4 +6,4 @@
  */
 
 /** Cost-efficient model for summarization, memory composition, and session summaries */
-export const GEMINI_SUMMARIZATION_MODEL = "gemini-3.1-flash-lite";
+export const GEMINI_SUMMARIZATION_MODEL = "gemini-3.1-flash-lite-preview";

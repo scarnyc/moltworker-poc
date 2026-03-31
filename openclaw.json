@@ -24,7 +24,7 @@
 						"maxTokens": 16384
 					},
 					{
-						"id": "gemini-3.1-flash-lite",
+						"id": "gemini-3.1-flash-lite-preview",
 						"name": "Gemini 3.1 Flash Lite",
 						"api": "openai-completions",
 						"reasoning": true,
@@ -45,7 +45,7 @@
 
 			"model": {
 				"primary": "moltworker/gpt-5.4",
-				"fallbacks": ["moltworker/claude-opus-4-6", "moltworker/gemini-3.1-flash-lite"]
+				"fallbacks": ["moltworker/claude-opus-4-6", "moltworker/gemini-3.1-flash-lite-preview"]
 			},
 
 			"thinkingDefault": "adaptive",
@@ -72,7 +72,7 @@
 					"Task Context",
 					"Identity"
 				],
-				"model": "moltworker/gemini-3.1-flash-lite",
+				"model": "moltworker/gemini-3.1-flash-lite-preview",
 				"memoryFlush": {
 					"enabled": true,
 					"softThresholdTokens": 6000,

@@ -28,6 +28,7 @@
 
 import type { Context } from "hono";
 import { z } from "zod";
+import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { indexEntry } from "../memory/indexer";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
@@ -278,7 +279,7 @@ export async function handleDelegationCallback(
 			try {
 				const llmCall = async (prompt: string) => {
 					const resp = await fetch(
-						`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
+						`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(GEMINI_SUMMARIZATION_MODEL)}:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
 						{
 							method: "POST",
 							headers: {
