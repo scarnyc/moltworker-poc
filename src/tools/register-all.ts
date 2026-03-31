@@ -39,6 +39,7 @@ import { getRuntimeInfoTool } from "./runtime-info";
 import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { sendTelegramMessageTool } from "./telegram";
 import { workspaceLsTool } from "./workspace-ls";
+import { queryLibraryDocsTool, resolveLibraryIdTool } from "./context7";
 
 /**
  * Adapts a strongly-typed tool handler to the generic ToolDefinition handler signature.
@@ -138,6 +139,10 @@ const ALL_TOOLS: ToolDefinition[] = [
 	asToolDef(scheduleTaskTool, "scheduling"),
 	asToolDef(cancelScheduledTaskTool, "scheduling"),
 	asToolDef(listScheduledTasksTool, "scheduling"),
+
+	// Context7 Documentation (2 tools — external MCP, read-only)
+	asToolDef(resolveLibraryIdTool, "external:context7"),
+	asToolDef(queryLibraryDocsTool, "external:context7"),
 ];
 
 export function registerAllTools(): void {
