@@ -179,9 +179,20 @@ export async function handleDelegationCallback(
 			try {
 				await deps.splitAndSendFn({ text: fallbackText }, c.env, deps.sendMessage);
 			} catch (sendErr) {
+				const sendErrMsg = sendErr instanceof Error ? sendErr.message : String(sendErr);
 				console.error(
-					`[delegation-callback] Failed to send timeout marker notification: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
+					`[delegation-callback] Failed to send timeout marker notification: ${sendErrMsg}`,
 				);
+				await auditLogger.logBestEffort({
+					request_id: metadata.requestId,
+					action: "telegram_delivery_failed",
+					actor: `telegram:${metadata.chatId}`,
+					details: JSON.stringify({
+						sessionId,
+						error: filterCredentials(sendErrMsg.slice(0, 500)),
+						context: "timeout_marker",
+					}),
+				});
 			}
 
 			// Store timeout summary in SessionDO for session continuity
@@ -243,9 +254,18 @@ export async function handleDelegationCallback(
 		try {
 			await deps.splitAndSendFn({ text: safeResponse }, c.env, deps.sendMessage);
 		} catch (sendErr) {
-			console.error(
-				`[delegation-callback] Telegram delivery failed: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}`,
-			);
+			const sendErrMsg = sendErr instanceof Error ? sendErr.message : String(sendErr);
+			console.error(`[delegation-callback] Telegram delivery failed: ${sendErrMsg}`);
+			await auditLogger.logBestEffort({
+				request_id: metadata.requestId,
+				action: "telegram_delivery_failed",
+				actor: `telegram:${metadata.chatId}`,
+				details: JSON.stringify({
+					sessionId,
+					error: filterCredentials(sendErrMsg.slice(0, 500)),
+					responseLength: safeResponse.length,
+				}),
+			});
 			// Continue to persist context + diary even if Telegram delivery fails
 		}
 
