@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type HotCacheDeps, MEMORY_MD_KEY, updateMemoryHotCache } from "../../src/memory/hot-cache";
+import { GEMINI_SUMMARIZATION_MODEL } from "../../src/routing/gemini-models";
 
 // Helper to seed diary entries
 async function seedDiaryEntry(
@@ -115,7 +116,7 @@ describe("Memory Hot Cache", () => {
 
 		expect(fetchLlmSpy).toHaveBeenCalledTimes(1);
 		const [url] = fetchLlmSpy.mock.calls[0] as [string];
-		expect(url).toContain("gemini-3.1-flash-lite");
+		expect(url).toContain(GEMINI_SUMMARIZATION_MODEL);
 	});
 
 	it("preserves existing MEMORY.md when LLM fails", async () => {

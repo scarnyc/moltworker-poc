@@ -27,6 +27,11 @@ export interface OpenAIMessage {
 	content: string | OpenAIContentPart[] | null;
 	name?: string;
 	tool_call_id?: string;
+	tool_calls?: Array<{
+		id: string;
+		type: string;
+		function: { name: string; arguments: string };
+	}>;
 }
 
 export interface OpenAIContentPart {
@@ -60,6 +65,11 @@ export interface NormalizedResponse {
 		message: {
 			role: "assistant";
 			content: string | null;
+			tool_calls?: Array<{
+				id: string;
+				type: "function";
+				function: { name: string; arguments: string };
+			}>;
 		};
 		finish_reason: string | null;
 	}>;

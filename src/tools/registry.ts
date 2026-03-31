@@ -73,9 +73,33 @@ export function mcpToolsList(): {
 
 /** Convert Zod schema to JSON Schema (minimal implementation for ZodObject) */
 function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
-	const def = (
-		schema as unknown as { _def?: { typeName?: string; shape?: () => Record<string, unknown> } }
+	// Unwrap ZodEffects (produced by .refine(), .transform(), .preprocess())
+	// to access the underlying ZodObject. Loop handles chained refinements.
+	let unwrapped = schema;
+	let def = (
+		unwrapped as unknown as {
+			_def?: { typeName?: string; schema?: z.ZodType; shape?: () => Record<string, unknown> };
+		}
 	)._def;
+	const MAX_UNWRAP_DEPTH = 10;
+	let depth = 0;
+	while (def?.typeName === "ZodEffects" && def.schema && depth < MAX_UNWRAP_DEPTH) {
+		unwrapped = def.schema;
+		def = (
+			unwrapped as unknown as {
+				_def?: {
+					typeName?: string;
+					schema?: z.ZodType;
+					shape?: () => Record<string, unknown>;
+				};
+			}
+		)._def;
+		depth++;
+	}
+	if (depth >= MAX_UNWRAP_DEPTH) {
+		console.warn(`[zodToJsonSchema] Exceeded max ZodEffects unwrap depth (${MAX_UNWRAP_DEPTH})`);
+	}
+
 	if (!def) return { type: "object" };
 
 	if (def.typeName === "ZodObject" && typeof def.shape === "function") {
@@ -140,6 +164,16 @@ function zodFieldToJsonSchema(schema: z.ZodType): Record<string, unknown> {
 		}
 		case "ZodObject":
 			return zodToJsonSchema(schema);
+		case "ZodEffects": {
+			// Unwrap refinement/transform to reach the underlying type
+			const inner = (schema as unknown as { _def?: { schema?: z.ZodType } })._def?.schema;
+			if (!inner) {
+				console.warn(
+					"[zodFieldToJsonSchema] ZodEffects field has no inner schema — returning empty type",
+				);
+			}
+			return inner ? zodFieldToJsonSchema(inner) : {};
+		}
 		default:
 			return {};
 	}
