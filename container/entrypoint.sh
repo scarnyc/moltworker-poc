@@ -26,6 +26,24 @@ HEALTH_PID=$!
 DEBUG_LOG="/tmp/container-debug.log"
 exec > >(tee -a "$DEBUG_LOG") 2>&1
 
+# ---------------------------------------------------------------------------
+# Lifecycle ping — POST lifecycle events to Worker for observability.
+# Fires at key milestones so the Worker audit log shows container progress
+# even when the container crashes or hangs partway through.
+# ---------------------------------------------------------------------------
+lifecycle_ping() {
+    local phase="$1"
+    local detail="${2:-}"
+    if [ -n "${WORKER_URL:-}" ] && [ -n "${SANDBOX_AUTH_TOKEN:-}" ] && [ -n "${SESSION_ID:-}" ]; then
+        curl -sf -o /dev/null -X POST \
+            "${WORKER_URL}/api/sandbox/audit" \
+            -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"requestId\":\"lifecycle-${SESSION_ID}-${phase}\",\"action\":\"lifecycle_${phase}\",\"actor\":\"container\",\"sessionId\":\"${SESSION_ID}\",\"details\":\"${detail}\"}" \
+            --max-time 5 2>/dev/null || true
+    fi
+}
+
 echo "========================================"
 echo "OpenClaw container starting..."
 echo "  Timestamp:     $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
@@ -40,6 +58,8 @@ echo "  AWS_ACCESS_KEY_ID: $([ -n "${AWS_ACCESS_KEY_ID:-}" ] && echo '[SET]' || 
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
 echo "========================================"
+
+lifecycle_ping "entrypoint_start" "container booting"
 
 # Check OpenClaw is installed
 echo "Checking openclaw installation..."
@@ -110,6 +130,8 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
             echo "  ERROR Mount failed: $mnt" >&2
         fi
     done
+
+    lifecycle_ping "fuse_mounted" "R2 FUSE mounts initialized"
 
     # Sessions mount is critical — container cannot function without it
     if ! mountpoint -q /root/.sessions 2>/dev/null; then
@@ -215,6 +237,8 @@ if [ -f "$PROMPT_FILE" ]; then
         echo -e "# Task Progress\n\nNo active task." > "$PROGRESS_FILE" 2>/dev/null || true
     fi
 
+    lifecycle_ping "openclaw_starting" "prompt found, launching agent"
+
     echo "Running OpenClaw agent..."
     echo "  OPENCLAW_LOG_LEVEL: ${OPENCLAW_LOG_LEVEL:-info}"
 
@@ -237,6 +261,8 @@ if [ -f "$PROMPT_FILE" ]; then
     openclaw agent --message "$PROMPT_CONTENT" --local --session-id "$SESSION_ID" \
         2> >(tee "$LOCAL_STDERR" > "$STDERR_LOG") | grep -v '^{"time":' | grep -v '^{"level":' > "$LOCAL_RESPONSE"
     exit_code=${PIPESTATUS[0]}
+
+    lifecycle_ping "openclaw_finished" "exit_code=${exit_code}"
 
     if [ "$exit_code" -ne 0 ]; then
         echo "OpenClaw exited with code ${exit_code}" >&2
