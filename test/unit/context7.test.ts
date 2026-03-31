@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	CONTEXT7_SERVER,
 	type Context7Deps,
 	QueryLibraryDocsSchema,
 	ResolveLibraryIdSchema,
@@ -8,13 +9,22 @@ import {
 	resolveLibraryId,
 	resolveLibraryIdTool,
 } from "../../src/tools/context7";
+import { getExternalServer } from "../../src/mcp-client/external-servers";
 
-/** DI mock — replaces real callExternalTool with a vi.fn() */
+/** DI mock — narrowed interface: just (remoteName, args) since server is bound in default deps */
 function makeMockDeps(): Context7Deps & { callTool: ReturnType<typeof vi.fn> } {
 	return { callTool: vi.fn() };
 }
 
 describe("Context7 Tools", () => {
+	describe("CONTEXT7_SERVER constant", () => {
+		it("matches a registered external server", () => {
+			const server = getExternalServer(CONTEXT7_SERVER);
+			expect(server).toBeDefined();
+			expect(server?.name).toBe(CONTEXT7_SERVER);
+		});
+	});
+
 	describe("ResolveLibraryIdSchema", () => {
 		it("validates correct input", () => {
 			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "hono" });
@@ -97,13 +107,13 @@ describe("Context7 Tools", () => {
 	});
 
 	describe("resolveLibraryId handler", () => {
-		it("proxies to Context7 with correct args", async () => {
+		it("proxies to Context7 with correct remote tool name", async () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "resolved: /honojs/hono" });
 
 			const result = await resolveLibraryId({ libraryName: "hono" }, undefined, deps);
 
-			expect(deps.callTool).toHaveBeenCalledWith("context7", "resolve-library-id", {
+			expect(deps.callTool).toHaveBeenCalledWith("resolve-library-id", {
 				libraryName: "hono",
 			});
 			expect(result.content).toBe("resolved: /honojs/hono");
@@ -115,7 +125,7 @@ describe("Context7 Tools", () => {
 
 			await resolveLibraryId({ libraryName: "react", query: "hooks" }, undefined, deps);
 
-			expect(deps.callTool).toHaveBeenCalledWith("context7", "resolve-library-id", {
+			expect(deps.callTool).toHaveBeenCalledWith("resolve-library-id", {
 				libraryName: "react",
 				query: "hooks",
 			});
@@ -127,13 +137,21 @@ describe("Context7 Tools", () => {
 
 			await resolveLibraryId({ libraryName: "zod" }, undefined, deps);
 
-			const args = deps.callTool.mock.calls[0]?.[2] as Record<string, unknown>;
+			const args = deps.callTool.mock.calls[0]?.[1] as Record<string, unknown>;
 			expect(args).not.toHaveProperty("query");
+		});
+
+		it("throws ZodError on invalid input", async () => {
+			const deps = makeMockDeps();
+			await expect(
+				resolveLibraryId({ libraryName: "" } as never, undefined, deps),
+			).rejects.toThrow();
+			expect(deps.callTool).not.toHaveBeenCalled();
 		});
 	});
 
 	describe("queryLibraryDocs handler", () => {
-		it("proxies to Context7 with correct args", async () => {
+		it("proxies to Context7 with correct remote tool name", async () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "# Hono Docs\n..." });
 
@@ -143,7 +161,7 @@ describe("Context7 Tools", () => {
 				deps,
 			);
 
-			expect(deps.callTool).toHaveBeenCalledWith("context7", "get-library-docs", {
+			expect(deps.callTool).toHaveBeenCalledWith("get-library-docs", {
 				libraryId: "/honojs/hono",
 				query: "middleware",
 			});
@@ -160,7 +178,7 @@ describe("Context7 Tools", () => {
 				deps,
 			);
 
-			expect(deps.callTool).toHaveBeenCalledWith("context7", "get-library-docs", {
+			expect(deps.callTool).toHaveBeenCalledWith("get-library-docs", {
 				libraryId: "/vercel/next.js",
 				query: "routing",
 				tokens: 10000,
@@ -173,7 +191,7 @@ describe("Context7 Tools", () => {
 
 			await queryLibraryDocs({ libraryId: "/test/lib", query: "test" }, undefined, deps);
 
-			const args = deps.callTool.mock.calls[0]?.[2] as Record<string, unknown>;
+			const args = deps.callTool.mock.calls[0]?.[1] as Record<string, unknown>;
 			expect(args).not.toHaveProperty("tokens");
 		});
 
@@ -192,6 +210,14 @@ describe("Context7 Tools", () => {
 
 			expect(result.isError).toBe(true);
 			expect(result.content).toContain("timed out");
+		});
+
+		it("throws ZodError on invalid input", async () => {
+			const deps = makeMockDeps();
+			await expect(
+				queryLibraryDocs({ libraryId: "", query: "test" } as never, undefined, deps),
+			).rejects.toThrow();
+			expect(deps.callTool).not.toHaveBeenCalled();
 		});
 	});
 

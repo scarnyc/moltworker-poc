@@ -6,13 +6,19 @@ import type { ToolResult } from "./registry";
  * Context7 MCP tools — live library documentation for code tasks.
  *
  * These proxy through the Worker's MCP client gateway to Context7's
- * remote endpoint (https://mcp.context7.com/mcp). All 13 security
- * invariants apply via the standard MCP pipeline.
+ * remote endpoint (https://mcp.context7.com/mcp). Security pipeline applies
+ * via the standard MCP handler (audit, rate limiting, loop guard, tool policy,
+ * credential/PII filtering, injection scan).
  *
- * Tool names are mapped from Context7's kebab-case to our snake_case:
+ * Tool names are mapped from Context7's kebab-case to our snake_case,
+ * with `get-library-docs` renamed to `query_library_docs` to better
+ * reflect the search semantics:
  *   resolve-library-id → resolve_library_id
  *   get-library-docs   → query_library_docs
  */
+
+/** Server name constant — single source of truth, matches external-servers.ts registry. */
+export const CONTEXT7_SERVER = "context7" as const;
 
 export const ResolveLibraryIdSchema = z.object({
 	libraryName: z
@@ -43,16 +49,17 @@ export const QueryLibraryDocsSchema = z.object({
 		.describe("Max tokens of documentation to retrieve (default: 5000)"),
 });
 
-/** DI boundary for testing — inject a mock callExternalTool to avoid real HTTP calls. */
+/**
+ * DI boundary for testing — inject a mock to avoid real HTTP calls.
+ * remoteName uses Context7's native naming (e.g., "resolve-library-id", not our snake_case alias).
+ */
 export interface Context7Deps {
-	callTool: (
-		serverName: string,
-		remoteName: string,
-		args: Record<string, unknown>,
-	) => Promise<ToolResult>;
+	callTool: (remoteName: string, args: Record<string, unknown>) => Promise<ToolResult>;
 }
 
-const defaultDeps: Context7Deps = { callTool: callExternalTool };
+const defaultDeps: Context7Deps = {
+	callTool: (remoteName, args) => callExternalTool(CONTEXT7_SERVER, remoteName, args),
+};
 
 export async function resolveLibraryId(
 	args: z.infer<typeof ResolveLibraryIdSchema>,
@@ -60,7 +67,7 @@ export async function resolveLibraryId(
 	deps: Context7Deps = defaultDeps,
 ): Promise<ToolResult> {
 	const input = ResolveLibraryIdSchema.parse(args);
-	return deps.callTool("context7", "resolve-library-id", {
+	return deps.callTool("resolve-library-id", {
 		libraryName: input.libraryName,
 		...(input.query ? { query: input.query } : {}),
 	});
@@ -72,7 +79,7 @@ export async function queryLibraryDocs(
 	deps: Context7Deps = defaultDeps,
 ): Promise<ToolResult> {
 	const input = QueryLibraryDocsSchema.parse(args);
-	return deps.callTool("context7", "get-library-docs", {
+	return deps.callTool("get-library-docs", {
 		libraryId: input.libraryId,
 		query: input.query,
 		...(input.tokens !== undefined ? { tokens: input.tokens } : {}),
