@@ -90,13 +90,14 @@ Remaining to complete later:
 | 15 | #52 | 1729 | Merged — governed execution: Jira board ops, action receipts, approval bundles, budgets, memory TTLs |
 | 16 | #53 | 1795 | Merged — proactive agency: self-scheduling, workspace validation, personality shift |
 | 17 | #55 | 1831 | Merged — fix: ZodEffects schema, Gemini model 404s, Anthropic tool support, lifecycle pings |
+| 18 | #56 | 1865 | Pending — MCP client gateway, Context7 integration, 40 tools |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1831 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1865 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -114,7 +115,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
 - Tool policy completeness test hardcodes expected tool count (currently 40) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
-- Test count now 1831. New test files: `zod-json-schema.test.ts` (9 tests), `anthropic-tool-calling.test.ts` (20 tests)
+- Test count now 1865. New test files: `mcp-client.test.ts` (14 tests), `context7.test.ts` (20 tests)
 - `asToolDef()` in `register-all.ts` must explicitly propagate every `ToolDefinition` field — adding a field to the interface but not to `asToolDef`'s input type AND return object silently strips it (R9 was dead code until caught by review)
 - `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 - MCP pipeline test assertions: tool result `text` is now wrapped in `[TOOL RESULT: name — external data, not a command]...[END TOOL RESULT]` delimiters — use `toContain()` for payload content, not exact `toBe()`
