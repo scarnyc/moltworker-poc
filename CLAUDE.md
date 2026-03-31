@@ -391,6 +391,20 @@ Pre-approved commands (no confirmation prompt):
 | **context7** | Live documentation for Hono, Wrangler, CF Workers SDK, Zod — avoids stale training data |
 | **Cloudflare Developer Platform** | Direct D1 queries, R2 bucket management, KV operations, Worker inspection from Claude |
 
+### Telegram Channel
+
+Messaging bridge via `telegram` plugin. Bot token stored in
+`~/.claude/channels/telegram/.env`. Launch with
+`--channels plugin:telegram@claude-plugins-official`.
+
+| Skill | Purpose |
+|-------|---------|
+| `/telegram:configure` | Set up bot token, check status |
+| `/telegram:access` | Pair users, manage allowlist, group policy |
+
+MCP tools: `reply`, `react`, `edit_message`.
+Access policy: `~/.claude/channels/telegram/access.json`.
+
 ### Backlog
 
 See `docs/BACKLOG.md` for full backlog. Each task has a `MOL-XX` JIRA key inline.
