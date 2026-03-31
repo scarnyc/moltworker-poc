@@ -73,9 +73,27 @@ export function mcpToolsList(): {
 
 /** Convert Zod schema to JSON Schema (minimal implementation for ZodObject) */
 function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
-	const def = (
-		schema as unknown as { _def?: { typeName?: string; shape?: () => Record<string, unknown> } }
+	// Unwrap ZodEffects (produced by .refine(), .transform(), .preprocess())
+	// to access the underlying ZodObject. Loop handles chained refinements.
+	let unwrapped = schema;
+	let def = (
+		unwrapped as unknown as {
+			_def?: { typeName?: string; schema?: z.ZodType; shape?: () => Record<string, unknown> };
+		}
 	)._def;
+	while (def?.typeName === "ZodEffects" && def.schema) {
+		unwrapped = def.schema;
+		def = (
+			unwrapped as unknown as {
+				_def?: {
+					typeName?: string;
+					schema?: z.ZodType;
+					shape?: () => Record<string, unknown>;
+				};
+			}
+		)._def;
+	}
+
 	if (!def) return { type: "object" };
 
 	if (def.typeName === "ZodObject" && typeof def.shape === "function") {
@@ -140,6 +158,11 @@ function zodFieldToJsonSchema(schema: z.ZodType): Record<string, unknown> {
 		}
 		case "ZodObject":
 			return zodToJsonSchema(schema);
+		case "ZodEffects": {
+			// Unwrap refinement/transform to reach the underlying type
+			const inner = (schema as unknown as { _def?: { schema?: z.ZodType } })._def?.schema;
+			return inner ? zodFieldToJsonSchema(inner) : {};
+		}
 		default:
 			return {};
 	}

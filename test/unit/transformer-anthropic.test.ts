@@ -79,13 +79,13 @@ describe("Anthropic Transformer", () => {
 			expect(parsed.system[0].text).toContain("Rule 2");
 		});
 
-		it("maps tool role to user role with prefix", () => {
+		it("maps tool role to user with tool_result content blocks", () => {
 			const body: OpenAIRequestBody = {
 				model: "claude-opus-4-6",
 				messages: [
 					{ role: "user", content: "Call a tool" },
 					{ role: "assistant", content: "Calling tool..." },
-					{ role: "tool", content: "result data", name: "brave_search" },
+					{ role: "tool", content: "result data", name: "brave_search", tool_call_id: "call_123" },
 				],
 			};
 
@@ -97,14 +97,17 @@ describe("Anthropic Transformer", () => {
 			);
 			const parsed = JSON.parse(result.body);
 
-			// Tool role should be mapped to user
+			// Tool role should produce user message with tool_result content block
 			const toolMsg = parsed.messages.find(
-				(m: { content: string }) =>
-					typeof m.content === "string" && m.content.includes("brave_search"),
+				(m: { content: unknown }) =>
+					Array.isArray(m.content) &&
+					m.content.some((c: { type: string }) => c.type === "tool_result"),
 			);
 			expect(toolMsg).toBeDefined();
 			expect(toolMsg.role).toBe("user");
-			expect(toolMsg.content).toContain("[Tool result: brave_search]");
+			expect(toolMsg.content[0].type).toBe("tool_result");
+			expect(toolMsg.content[0].tool_use_id).toBe("call_123");
+			expect(toolMsg.content[0].content).toBe("result data");
 		});
 
 		it("merges consecutive same-role messages for strict alternation", () => {
@@ -515,14 +518,14 @@ describe("Anthropic Transformer", () => {
 			warnSpy.mockRestore();
 		});
 
-		it("logs a warning when encountering unexpected content block types", () => {
+		it("handles tool_use blocks alongside text content", () => {
 			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 			const resp = {
 				id: "msg_1",
 				type: "message",
 				role: "assistant",
 				content: [
-					{ type: "tool_use", id: "tu_1", name: "search", input: {} },
+					{ type: "tool_use", id: "tu_1", name: "search", input: { query: "test" } },
 					{ type: "text", text: "Result" },
 				],
 				model: "claude-opus-4-6",
@@ -532,9 +535,12 @@ describe("Anthropic Transformer", () => {
 
 			const result = anthropicTransformer.normalizeResponse(resp);
 			expect(result.choices[0].message.content).toBe("Result");
-			expect(warnSpy).toHaveBeenCalledWith(
-				'Anthropic response contains unexpected content block: type="tool_use" (dropped)',
-			);
+			// tool_use blocks are now handled, not warned about
+			expect(result.choices[0].message.tool_calls).toHaveLength(1);
+			const toolCall = result.choices[0].message.tool_calls?.[0];
+			expect(toolCall?.id).toBe("tu_1");
+			expect(toolCall?.function.name).toBe("search");
+			expect(warnSpy).not.toHaveBeenCalled();
 			warnSpy.mockRestore();
 		});
 

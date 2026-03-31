@@ -60,6 +60,11 @@ export interface NormalizedResponse {
 		message: {
 			role: "assistant";
 			content: string | null;
+			tool_calls?: Array<{
+				id: string;
+				type: "function";
+				function: { name: string; arguments: string };
+			}>;
 		};
 		finish_reason: string | null;
 	}>;
