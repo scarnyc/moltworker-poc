@@ -164,4 +164,169 @@ describe("zodToJsonSchema — ZodEffects unwrapping", () => {
 
 		TOOL_REGISTRY.delete("__test_plain_object");
 	});
+
+	it("handles .transform() — produces valid schema", () => {
+		const schema = z.object({
+			input: z.string().transform((s) => s.toUpperCase()),
+			count: z.number(),
+		});
+
+		registerTool({
+			name: "__test_transform_tool",
+			description: "test",
+			inputSchema: schema,
+			handler: async () => ({ content: "ok" }),
+			requiresHitl: false,
+			service: "test",
+		});
+
+		const tools = mcpToolsList();
+		const tool = tools.tools.find((t) => t.name === "__test_transform_tool");
+		if (!tool) throw new Error("Tool not found in registry");
+		const jsonSchema = tool.inputSchema;
+
+		expect(jsonSchema).toHaveProperty("type", "object");
+		expect(jsonSchema).toHaveProperty("properties");
+
+		const props = jsonSchema.properties as Record<string, { type?: string }>;
+		expect(props.input).toHaveProperty("type", "string");
+		expect(props.count).toHaveProperty("type", "number");
+
+		TOOL_REGISTRY.delete("__test_transform_tool");
+	});
+
+	it("handles .preprocess() — produces valid schema", () => {
+		const preprocessed = z.preprocess((val) => String(val), z.string());
+		const schema = z.object({
+			processed: preprocessed,
+			raw: z.string(),
+		});
+
+		registerTool({
+			name: "__test_preprocess_tool",
+			description: "test",
+			inputSchema: schema,
+			handler: async () => ({ content: "ok" }),
+			requiresHitl: false,
+			service: "test",
+		});
+
+		const tools = mcpToolsList();
+		const tool = tools.tools.find((t) => t.name === "__test_preprocess_tool");
+		if (!tool) throw new Error("Tool not found in registry");
+		const jsonSchema = tool.inputSchema;
+
+		expect(jsonSchema).toHaveProperty("type", "object");
+		expect(jsonSchema).toHaveProperty("properties");
+
+		const props = jsonSchema.properties as Record<string, { type?: string }>;
+		expect(props).toHaveProperty("processed");
+		expect(props).toHaveProperty("raw");
+		expect(props.raw).toHaveProperty("type", "string");
+
+		TOOL_REGISTRY.delete("__test_preprocess_tool");
+	});
+
+	it("handles ZodEnum — produces valid schema", () => {
+		const schema = z.object({
+			status: z.enum(["active", "inactive"]),
+			name: z.string(),
+		});
+
+		registerTool({
+			name: "__test_enum_tool",
+			description: "test",
+			inputSchema: schema,
+			handler: async () => ({ content: "ok" }),
+			requiresHitl: false,
+			service: "test",
+		});
+
+		const tools = mcpToolsList();
+		const tool = tools.tools.find((t) => t.name === "__test_enum_tool");
+		if (!tool) throw new Error("Tool not found in registry");
+		const jsonSchema = tool.inputSchema;
+
+		expect(jsonSchema).toHaveProperty("type", "object");
+		expect(jsonSchema).toHaveProperty("properties");
+
+		const props = jsonSchema.properties as Record<string, { type?: string }>;
+		expect(props).toHaveProperty("status");
+		expect(props).toHaveProperty("name");
+		expect(props.name).toHaveProperty("type", "string");
+
+		TOOL_REGISTRY.delete("__test_enum_tool");
+	});
+
+	it("handles ZodLiteral — produces valid schema", () => {
+		const schema = z.object({
+			type: z.literal("fetch"),
+			url: z.string(),
+		});
+
+		registerTool({
+			name: "__test_literal_tool",
+			description: "test",
+			inputSchema: schema,
+			handler: async () => ({ content: "ok" }),
+			requiresHitl: false,
+			service: "test",
+		});
+
+		const tools = mcpToolsList();
+		const tool = tools.tools.find((t) => t.name === "__test_literal_tool");
+		if (!tool) throw new Error("Tool not found in registry");
+		const jsonSchema = tool.inputSchema;
+
+		expect(jsonSchema).toHaveProperty("type", "object");
+		expect(jsonSchema).toHaveProperty("properties");
+
+		const props = jsonSchema.properties as Record<string, { type?: string }>;
+		expect(props).toHaveProperty("type");
+		expect(props).toHaveProperty("url");
+		expect(props.url).toHaveProperty("type", "string");
+
+		TOOL_REGISTRY.delete("__test_literal_tool");
+	});
+
+	it("handles deeply nested ZodEffects in arrays", () => {
+		const schema = z.object({
+			items: z.array(
+				z
+					.object({
+						id: z.string(),
+						valid: z.boolean(),
+					})
+					.refine((d) => d.id.length > 0),
+			),
+		});
+
+		registerTool({
+			name: "__test_nested_effects_tool",
+			description: "test",
+			inputSchema: schema,
+			handler: async () => ({ content: "ok" }),
+			requiresHitl: false,
+			service: "test",
+		});
+
+		const tools = mcpToolsList();
+		const tool = tools.tools.find((t) => t.name === "__test_nested_effects_tool");
+		if (!tool) throw new Error("Tool not found in registry");
+		const jsonSchema = tool.inputSchema;
+
+		expect(jsonSchema).toHaveProperty("type", "object");
+		expect(jsonSchema).toHaveProperty("properties");
+
+		const props = jsonSchema.properties as Record<
+			string,
+			{ type?: string; items?: { type?: string; properties?: Record<string, unknown> } }
+		>;
+		expect(props.items).toHaveProperty("type", "array");
+		expect(props.items.items).toHaveProperty("type", "object");
+		expect(props.items.items?.properties).toHaveProperty("id");
+		expect(props.items.items?.properties).toHaveProperty("valid");
+
+		TOOL_REGISTRY.delete("__test_nested_effects_tool");
+	});
 });

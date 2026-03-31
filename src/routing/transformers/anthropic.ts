@@ -21,14 +21,11 @@ import type {
 
 // --- Anthropic-native types ---
 
-interface AnthropicContentBlock {
-	type: "text" | "tool_use" | "tool_result";
-	text?: string;
-	cache_control?: { type: "ephemeral" };
-	// tool_result fields (role: "user" content block for tool results)
-	tool_use_id?: string;
-	content?: string;
-}
+/** Discriminated union for Anthropic message content blocks */
+type AnthropicContentBlock =
+	| { type: "text"; text: string; cache_control?: { type: "ephemeral" } }
+	| { type: "tool_use"; id: string; name: string; input: unknown }
+	| { type: "tool_result"; tool_use_id: string; content: string };
 
 interface AnthropicMessage {
 	role: "user" | "assistant";
@@ -105,11 +102,14 @@ function convertMessages(messages: OpenAIMessage[]): {
 				);
 			}
 			const resultText = extractTextContent(msg.content) ?? "";
+			const toolResultBlock: AnthropicContentBlock = {
+				type: "tool_result",
+				tool_use_id: toolCallId ?? "unknown",
+				content: resultText,
+			};
 			anthropicMessages.push({
 				role: "user",
-				content: [
-					{ type: "tool_result", tool_use_id: toolCallId ?? "unknown", content: resultText },
-				] as unknown as AnthropicContentBlock[],
+				content: [toolResultBlock],
 			});
 			continue;
 		}
@@ -117,7 +117,7 @@ function convertMessages(messages: OpenAIMessage[]): {
 		// Handle assistant messages with tool_calls → Anthropic tool_use content blocks
 		if (msg.role === "assistant") {
 			if (msg.tool_calls && msg.tool_calls.length > 0) {
-				const contentBlocks: unknown[] = [];
+				const contentBlocks: AnthropicContentBlock[] = [];
 				const text = extractTextContent(msg.content);
 				if (text) {
 					contentBlocks.push({ type: "text", text });
@@ -141,7 +141,7 @@ function convertMessages(messages: OpenAIMessage[]): {
 				}
 				anthropicMessages.push({
 					role: "assistant",
-					content: contentBlocks as unknown as AnthropicContentBlock[],
+					content: contentBlocks,
 				});
 				continue;
 			}
@@ -252,7 +252,7 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 					const name = typeof fn.name === "string" ? fn.name : "";
 					if (!name) {
 						console.warn(
-							`[anthropic-transformer] Tool definition missing function.name — skipping`,
+							"[anthropic-transformer] Tool definition missing function.name — skipping",
 						);
 					}
 					return {
@@ -286,7 +286,7 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 						name: fn.name,
 					};
 				} else {
-					console.warn(`[anthropic-transformer] Unrecognized tool_choice object shape — ignoring`);
+					console.warn("[anthropic-transformer] Unrecognized tool_choice object shape — ignoring");
 				}
 			}
 		}
