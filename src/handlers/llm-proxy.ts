@@ -333,6 +333,26 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					// Best-effort — don't block response on audit failure
 				}
 
+				// If caller originally requested streaming, wrap normalized response as
+				// OpenAI SSE — OpenClaw expects `delta` fields + text/event-stream Content-Type.
+				// Non-streaming format uses `message`; streaming uses `delta`.
+				if (originalStream) {
+					const chunk = JSON.stringify({
+						...normalized,
+						object: "chat.completion.chunk",
+						choices: normalized.choices?.map((ch) => ({
+							index: ch.index,
+							delta: ch.message,
+							finish_reason: ch.finish_reason,
+						})),
+					});
+					const sseBody = `data: ${chunk}\n\ndata: [DONE]\n\n`;
+					return new Response(sseBody, {
+						status: 200,
+						headers: { "Content-Type": "text/event-stream" },
+					});
+				}
+
 				return c.json(normalized, 200);
 			} catch (normalizeErr) {
 				console.error(
