@@ -111,6 +111,8 @@ const HIGH_RISK_TOOLS = new Set([
 	"transition_jira_issue",
 	"update_jira_issue",
 	"add_jira_comment",
+	"resolve_library_id",
+	"query_library_docs",
 ]);
 
 /**

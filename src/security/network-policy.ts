@@ -15,6 +15,7 @@ export const DEFAULT_NETWORK_POLICY: NetworkPolicyConfig = {
 		"gateway.ai.cloudflare.com",
 		"api.browserbase.com",
 		"api.github.com",
+		"mcp.context7.com",
 	],
 	deniedDomains: [
 		"ngrok-free.app",
