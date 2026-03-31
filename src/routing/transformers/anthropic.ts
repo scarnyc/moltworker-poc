@@ -98,12 +98,17 @@ function convertMessages(messages: OpenAIMessage[]): {
 
 		// Handle tool result messages with proper tool_result content blocks
 		if (msg.role === "tool") {
-			const toolCallId = msg.tool_call_id ?? "unknown";
+			const toolCallId = msg.tool_call_id;
+			if (!toolCallId) {
+				console.warn(
+					`[anthropic-transformer] Tool result message missing tool_call_id (name="${msg.name ?? "unknown"}"). Anthropic API will likely reject this.`,
+				);
+			}
 			const resultText = extractTextContent(msg.content) ?? "";
 			anthropicMessages.push({
 				role: "user",
 				content: [
-					{ type: "tool_result", tool_use_id: toolCallId, content: resultText },
+					{ type: "tool_result", tool_use_id: toolCallId ?? "unknown", content: resultText },
 				] as unknown as AnthropicContentBlock[],
 			});
 			continue;
@@ -111,24 +116,20 @@ function convertMessages(messages: OpenAIMessage[]): {
 
 		// Handle assistant messages with tool_calls → Anthropic tool_use content blocks
 		if (msg.role === "assistant") {
-			const oaiMsg = msg as OpenAIMessage & {
-				tool_calls?: Array<{
-					id: string;
-					type: string;
-					function: { name: string; arguments: string };
-				}>;
-			};
-			if (oaiMsg.tool_calls && oaiMsg.tool_calls.length > 0) {
+			if (msg.tool_calls && msg.tool_calls.length > 0) {
 				const contentBlocks: unknown[] = [];
 				const text = extractTextContent(msg.content);
 				if (text) {
 					contentBlocks.push({ type: "text", text });
 				}
-				for (const tc of oaiMsg.tool_calls) {
+				for (const tc of msg.tool_calls) {
 					let parsedInput: unknown = {};
 					try {
 						parsedInput = JSON.parse(tc.function.arguments);
-					} catch {
+					} catch (parseErr) {
+						console.warn(
+							`[anthropic-transformer] Failed to parse tool_call arguments for ${tc.function.name} (id=${tc.id}): ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Using empty input.`,
+						);
 						parsedInput = {};
 					}
 					contentBlocks.push({
@@ -153,10 +154,10 @@ function convertMessages(messages: OpenAIMessage[]): {
 		const content = text;
 
 		// Merge consecutive same-role messages (Anthropic requires strict alternation)
+		// Skip merging when previous message has array content (tool_result/tool_use blocks)
 		const lastMsg = anthropicMessages[anthropicMessages.length - 1];
-		if (lastMsg && lastMsg.role === role) {
-			const existingText = typeof lastMsg.content === "string" ? lastMsg.content : "";
-			lastMsg.content = `${existingText}\n\n${content}`;
+		if (lastMsg && lastMsg.role === role && typeof lastMsg.content === "string") {
+			lastMsg.content = `${lastMsg.content}\n\n${content}`;
 		} else {
 			anthropicMessages.push({ role, content });
 		}
@@ -248,12 +249,19 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 				.filter((t: Record<string, unknown>) => t.type === "function" && t.function)
 				.map((t: Record<string, unknown>) => {
 					const fn = t.function as Record<string, unknown>;
+					const name = typeof fn.name === "string" ? fn.name : "";
+					if (!name) {
+						console.warn(
+							`[anthropic-transformer] Tool definition missing function.name — skipping`,
+						);
+					}
 					return {
-						name: fn.name as string,
-						description: (fn.description as string) || "",
+						name,
+						description: typeof fn.description === "string" ? fn.description : "",
 						input_schema: fn.parameters ?? { type: "object", properties: {} },
 					};
-				});
+				})
+				.filter((t) => t.name.length > 0);
 			if (anthropicTools.length > 0) {
 				anthropicBody.tools = anthropicTools;
 			}
@@ -266,16 +274,19 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 			} else if (body.tool_choice === "none") {
 				// Omit tools entirely for "none"
 				anthropicBody.tools = undefined;
+				anthropicBody.tool_choice = undefined;
 			} else if (body.tool_choice === "required") {
 				anthropicBody.tool_choice = { type: "any" };
 			} else if (typeof body.tool_choice === "object" && body.tool_choice !== null) {
 				const tc = body.tool_choice as Record<string, unknown>;
 				const fn = tc.function as Record<string, unknown> | undefined;
-				if (fn?.name) {
+				if (fn?.name && typeof fn.name === "string") {
 					anthropicBody.tool_choice = {
 						type: "tool",
-						name: fn.name as string,
+						name: fn.name,
 					};
+				} else {
+					console.warn(`[anthropic-transformer] Unrecognized tool_choice object shape — ignoring`);
 				}
 			}
 		}
@@ -329,7 +340,10 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 					id: string;
 					name: string;
 					input: unknown;
-				} => block.type === "tool_use" && typeof block.id === "string",
+				} =>
+					block.type === "tool_use" &&
+					typeof block.id === "string" &&
+					typeof block.name === "string",
 			)
 			.map((block) => ({
 				id: block.id,
@@ -340,9 +354,14 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 				},
 			}));
 
+		const usage = typedResp.usage;
+		if (!usage || typeof usage !== "object") {
+			throw new Error(
+				`Unexpected Anthropic response shape: missing 'usage' object (id="${typedResp.id}")`,
+			);
+		}
 		const cachedTokens =
-			(typedResp.usage.cache_read_input_tokens ?? 0) +
-			(typedResp.usage.cache_creation_input_tokens ?? 0);
+			(usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
 
 		return {
 			id: typedResp.id,
@@ -361,9 +380,9 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 				},
 			],
 			usage: {
-				prompt_tokens: typedResp.usage.input_tokens,
-				completion_tokens: typedResp.usage.output_tokens,
-				total_tokens: typedResp.usage.input_tokens + typedResp.usage.output_tokens,
+				prompt_tokens: usage.input_tokens,
+				completion_tokens: usage.output_tokens,
+				total_tokens: usage.input_tokens + usage.output_tokens,
 				prompt_tokens_details:
 					cachedTokens > 0
 						? {

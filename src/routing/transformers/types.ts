@@ -27,6 +27,11 @@ export interface OpenAIMessage {
 	content: string | OpenAIContentPart[] | null;
 	name?: string;
 	tool_call_id?: string;
+	tool_calls?: Array<{
+		id: string;
+		type: string;
+		function: { name: string; arguments: string };
+	}>;
 }
 
 export interface OpenAIContentPart {
