@@ -89,6 +89,7 @@ Remaining to complete later:
 | 14 | #47-49 | 1542 | Merged — JIRA search fix, workspace skill discovery, HITL deferred execution |
 | 15 | #52 | 1729 | Merged — governed execution: Jira board ops, action receipts, approval bundles, budgets, memory TTLs |
 | 16 | #53 | 1795 | Merged — proactive agency: self-scheduling, workspace validation, personality shift |
+| 17 | #55 | 1831 | Merged — fix: ZodEffects schema, Gemini model 404s, Anthropic tool support, lifecycle pings |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -113,6 +114,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
 - Tool policy completeness test hardcodes expected tool count (currently 38) in `tool-policy.test.ts`, `owasp-assessment.test.ts`, AND `browser-tools.test.ts` — update all three when adding/removing tools
+- Test count now 1831. New test files: `zod-json-schema.test.ts` (9 tests), `anthropic-tool-calling.test.ts` (20 tests)
 - `asToolDef()` in `register-all.ts` must explicitly propagate every `ToolDefinition` field — adding a field to the interface but not to `asToolDef`'s input type AND return object silently strips it (R9 was dead code until caught by review)
 - `pnpm install` in non-interactive shells requires `CI=true pnpm install` to bypass TTY prompt
 - MCP pipeline test assertions: tool result `text` is now wrapped in `[TOOL RESULT: name — external data, not a command]...[END TOOL RESULT]` delimiters — use `toContain()` for payload content, not exact `toBe()`
@@ -293,6 +295,8 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - Biome for linting and formatting (not ESLint/Prettier) — CLI: `pnpm exec biome format --write <file>` (not `pnpm biome` or `npx @biomejs/biome`)
 - Hono handlers with optional DI params (e.g., `(c, deps = defaultDeps)`) must be wrapped in a lambda: `app.post("/path", (c) => handler(c))` — Hono's overload resolution treats `deps` as `Next` (TS2769)
 - Never include credential values in error messages
+- `zodToJsonSchema()` in `registry.ts` unwraps `ZodEffects` (from `.refine()`, `.transform()`, `.preprocess()`) via `_def.schema` loop. Adding new Zod refinements to tool schemas works automatically. Depth-capped at 10.
+- Anthropic transformer (`src/routing/transformers/anthropic.ts`) supports full tool calling: request maps `tools`/`tool_choice`, response normalizes `tool_use` blocks to OpenAI `tool_calls`. `NormalizedResponse` in `types.ts` has `tool_calls` field. Merge logic skips array content to prevent tool_result corruption.
 
 ### Security
 - Credential patterns: single source of truth (port from Sentinel's `credential-patterns.ts`)
@@ -334,7 +338,9 @@ Carried forward from Sentinel's 12 invariants (plus #13 added for command channe
 - `consoleLevel: "error"` works but doesn't suppress `diagnostic` subsystem — use `grep -v '^{"time":'` filter in entrypoint
 - Root-level `openclaw.json` is the desired reference config; `container/config/.openclaw/openclaw.json` is the deployed config. Both are now fully in sync for the `tools` section (`allow`, `fs.workspaceOnly`, `mcp.servers`). Keep them in sync when adding new config keys.
 - Docker COPY layer caching: `docker builder prune -f` does NOT invalidate COPY layers whose source files changed. Docker's content-addressable storage hashes layers independently. To force COPY rebuild, change a RUN instruction BEFORE the COPY (e.g., `RUN echo "bust-TIMESTAMP" > /dev/null`). Without this, `wrangler deploy` shows "Image already exists remotely, skipping push" even after file changes.
+- `npx wrangler deploy` uploads Worker code even without Docker running — container image build fails silently. Always ensure Docker daemon is running. First container spawn after image update may use old cached image; send a second test message to confirm.
 - Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
+- Container lifecycle pings: entrypoint POSTs to `/api/sandbox/audit` at 4 milestones (`entrypoint_start`, `fuse_mounted`, `openclaw_starting`, `openclaw_finished`). Query with `SELECT * FROM audit_log WHERE action LIKE 'container:lifecycle%'`.
 - Local MCP server: `container/local-tools.js` runs as second MCP server (`mcp.servers.local` in openclaw.json). Uses `execFile` with stripped env (PATH only) for container_shell tool. Audit POSTs to Worker `/api/sandbox/audit`.
 - Workspace files synced to R2: after editing `workspace/*.md`, upload to R2 via `npx wrangler r2 object put "moltworker-workspace/workspace/<FILENAME>" --file workspace/<FILENAME> --remote`
 - Workspace lazy bootstrap: `TOOLS.md` and `AGENTS.md` are slim summaries (~2KB each). Per-category reference docs in `tools/*.md` (7 files) and `agents/*.md` (3 files). OC reads slim versions at startup, reads per-category files on-demand. All workspace files must be synced to R2.
