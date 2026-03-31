@@ -6,6 +6,7 @@ import {
 	detectSchedulingPatterns,
 	handleMemoryConsolidation,
 } from "../../src/handlers/memory-consolidation";
+import { GEMINI_SUMMARIZATION_MODEL } from "../../src/routing/gemini-models";
 
 async function seedEntry(
 	db: D1Database,
@@ -192,7 +193,7 @@ describe("Memory Consolidation", () => {
 
 		expect(fetchLlmSpy).toHaveBeenCalledTimes(1);
 		const [url] = fetchLlmSpy.mock.calls[0] as [string];
-		expect(url).toContain("gemini-3.1-flash-lite");
+		expect(url).toContain(GEMINI_SUMMARIZATION_MODEL);
 	});
 
 	it("creates audit log entry on success", async () => {

@@ -5,6 +5,7 @@ import {
 	TOOL_SUFFIXES,
 	maybeSummarize,
 } from "../../src/services/tool-summarizer";
+import { GEMINI_SUMMARIZATION_MODEL } from "../../src/routing/gemini-models";
 import { SUMMARIZE_MAX_OUTPUT_CHARS, SUMMARIZE_THRESHOLD_CHARS } from "../../src/session/types";
 import { registerAllTools } from "../../src/tools/register-all";
 import { TOOL_REGISTRY } from "../../src/tools/registry";
@@ -78,7 +79,7 @@ describe("Tool Summarizer — maybeSummarize", () => {
 
 		// Verify URL shape
 		const [url, init] = fetchLlm.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("gemini-3.1-flash-lite");
+		expect(url).toContain(GEMINI_SUMMARIZATION_MODEL);
 		expect(url).toContain("key=test-google-key");
 		expect(init.method).toBe("POST");
 
