@@ -42,6 +42,8 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 	mem_search: 15_000,
 	workspace_ls: 10_000,
 	batch_web_action: 120_000,
+	resolve_library_id: 15_000,
+	query_library_docs: 15_000,
 };
 
 const DEFAULT_TOOL_TIMEOUT = 30_000;

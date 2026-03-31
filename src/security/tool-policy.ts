@@ -228,6 +228,10 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	},
 	cancel_scheduled_task: { approvalMode: "allow", owaspCategory: "data-write" },
 	list_scheduled_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Context7 Documentation (2 tools — external MCP, read-only)
+	resolve_library_id: { approvalMode: "allow", owaspCategory: "data-read" },
+	query_library_docs: { approvalMode: "allow", owaspCategory: "data-read" },
 };
 
 /**
