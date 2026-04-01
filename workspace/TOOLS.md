@@ -2,7 +2,7 @@
 
 ## Tool Tiers
 - **Native** (Read, Write, Edit, Glob) — workspace-scoped, no network hop
-- **Local** (container_shell, container_git) — container MCP, audited
+- **Local** (container_shell, container_git, container_openclaw_cli) — container MCP, audited
 - **Worker MCP** (41 tools) — credential-injected, crosses trust boundary
 
 ## Core Tools (most sessions)
@@ -20,6 +20,10 @@
   Returns summary only — intermediate results stay server-side.
   Read tools/batch.md for details.
 
+## Diagnostics
+- **container_openclaw_cli** — run approved OpenClaw CLI diagnostics (requires Telegram approval, blocks up to 65s during approval wait)
+  Commands: `openclaw security audit --deep [--json]`, `openclaw status`, `openclaw gateway status`
+
 ## HITL Confirmation Flow
 Write tools require Telegram approval. After calling, poll check_confirmation every 10s up to 5 min.
 
@@ -35,7 +39,7 @@ Read ONLY what the current task needs:
 - tools/browser.md — browser_* (7 tools)
 - tools/google.md — gmail, calendar, drive (7 tools)
 - tools/memory.md — mem_*, workspace_*
-- tools/code.md — delegate_code_task, git_push
+- tools/code.md — delegate_code_task, git_push, container_openclaw_cli
 - tools/comms.md — jira_*, granola_*, telegram
 - tools/batch.md — batch_web_action
 - tools/docs.md — resolve_library_id, query_library_docs

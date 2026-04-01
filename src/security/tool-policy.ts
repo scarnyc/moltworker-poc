@@ -12,9 +12,11 @@ import { checkRegexSafety } from "./regex-safety";
  * Every registered MCP tool has an explicit entry. Unknown tools default to 'deny' (fail-closed).
  * Conditional rules allow per-argument overrides (e.g., blocking destructive commands).
  *
- * Note: `container_shell` is a container-local MCP tool (container/local-tools.js), not in this
- * registry. It has its own allowlist validation and reports to the Worker for audit logging.
- * Loop detection for container_shell relies on OpenClaw's loopDetection config.
+ * Note: `container_shell` and `container_git` are container-local MCP tools (container/local-tools.js),
+ * not in the Worker MCP registry. They have their own allowlist validation and report to the Worker
+ * for audit logging. `container_openclaw_cli` has a policy entry here solely for Telegram HITL
+ * message formatting — its approval is enforced by dedicated Worker endpoints, not the MCP pipeline.
+ * Loop detection for container tools relies on OpenClaw's loopDetection config.
  */
 export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Jira
@@ -233,6 +235,10 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Context7 Documentation (2 tools — external MCP, read-only)
 	resolve_library_id: { approvalMode: "allow", owaspCategory: "data-read" },
 	query_library_docs: { approvalMode: "allow", owaspCategory: "data-read" },
+
+	// Container-local OpenClaw CLI tool — policy entry enables Telegram HITL formatting.
+	// Approval is enforced by the Worker's /api/sandbox/openclaw/* endpoints, not the MCP pipeline.
+	container_openclaw_cli: { approvalMode: "ask", owaspCategory: "code-execution" },
 };
 
 /**

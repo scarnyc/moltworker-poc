@@ -9,6 +9,10 @@ export { SessionDO } from "./session/session-do";
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
 import { handleDelegationCallback } from "./handlers/delegation-callback";
+import {
+	handleOpenclawApprovalCheck,
+	handleOpenclawApprovalRequest,
+} from "./handlers/openclaw-approval";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
@@ -69,6 +73,8 @@ app.post("/api/sandbox/llm/*", handleLlmProxy);
 app.post("/api/sandbox/google-auth", handleGoogleAuth);
 app.post("/api/sandbox/delegation-callback", (c) => handleDelegationCallback(c));
 app.post("/api/sandbox/audit", (c) => handleSandboxAudit(c));
+app.post("/api/sandbox/openclaw/request-approval", handleOpenclawApprovalRequest);
+app.get("/api/sandbox/openclaw/check-approval", handleOpenclawApprovalCheck);
 
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);
