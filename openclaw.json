@@ -189,13 +189,7 @@
 		}
 	},
 	"skills": { "load": { "extraDirs": ["/root/skills", "/root/.openclaw/workspace/skills"] } },
-	"plugins": {
-		"enabled": true,
-		"allow": ["diagnostics-otel"],
-		"entries": {
-			"diagnostics-otel": { "enabled": true }
-		}
-	},
+	"plugins": { "enabled": false },
 	"mcp": {
 		"servers": {
 			"moltworker": {
