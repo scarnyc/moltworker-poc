@@ -14,6 +14,7 @@ import type { Env } from "../types";
  * - OPENAI_API_KEY: env.SANDBOX_AUTH_TOKEN — authenticates to Worker LLM proxy (never the real OpenAI key)
  * - SANDBOX_AUTH_TOKEN: authenticates to our Worker only, not usable elsewhere
  * - GOOGLE_WORKSPACE_CLI_TOKEN: short-lived read-only access token
+ * - OTEL_EXPORTER_OTLP_*: optional, only passed when endpoint is configured (nested guard)
  * - All real secrets (Google refresh tokens, Atlassian, Brave, etc.) stay in Worker
  */
 
@@ -40,6 +41,8 @@ export type OpenClawContainerEnv = Pick<
 > & {
 	R2_ACCESS_KEY_ID?: string;
 	R2_SECRET_ACCESS_KEY?: string;
+	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
 };
 
 /** Parameters for spawning a single container session. */
@@ -105,6 +108,15 @@ export async function createOpenClawContainer(
 			envVars.AWS_ACCESS_KEY_ID = env.R2_ACCESS_KEY_ID;
 			envVars.AWS_SECRET_ACCESS_KEY = env.R2_SECRET_ACCESS_KEY;
 			envVars.CF_ACCOUNT_ID = env.CF_ACCOUNT_ID;
+		}
+
+		// OTel tracing — only pass when endpoint is configured.
+		// Auth header is nested: no endpoint → no auth token in container.
+		if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+			envVars.OTEL_EXPORTER_OTLP_ENDPOINT = env.OTEL_EXPORTER_OTLP_ENDPOINT;
+			if (env.OTEL_EXPORTER_OTLP_HEADERS_AUTH) {
+				envVars.OTEL_EXPORTER_OTLP_HEADERS_AUTH = env.OTEL_EXPORTER_OTLP_HEADERS_AUTH;
+			}
 		}
 
 		await stub.start({
