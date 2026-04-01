@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MAX_EXTENSIONS, shouldStopContainer } from "../../src/container/activity-policy";
+import {
+	EXTENSIONS_STORAGE_KEY,
+	MAX_EXTENSIONS,
+	shouldStopContainer,
+} from "../../src/container/activity-policy";
 
 describe("OpenClawContainer", () => {
 	describe("shouldStopContainer", () => {
@@ -37,10 +41,19 @@ describe("OpenClawContainer", () => {
 			expect(shouldStopContainer("healthy", MAX_EXTENSIONS, MAX_EXTENSIONS)).toBe("extend");
 		});
 
-		it("stops at MAX_EXTENSIONS + 1 (boundary — just exceeded)", () => {
-			expect(shouldStopContainer("healthy", MAX_EXTENSIONS + 1, MAX_EXTENSIONS)).toBe(
-				"max-exceeded",
-			);
+		it("max-exceeded on first call when maxExtensions is 0", () => {
+			expect(shouldStopContainer("healthy", 1, 0)).toBe("max-exceeded");
+		});
+
+		it("works with custom maxExtensions values", () => {
+			expect(shouldStopContainer("healthy", 5, 100)).toBe("extend");
+			expect(shouldStopContainer("healthy", 101, 100)).toBe("max-exceeded");
+		});
+
+		it("returns extend for NaN extensions (fail-open — safer than killing)", () => {
+			// NaN > maxExtensions is false, so function returns "extend"
+			// This documents the fail-open behavior for corrupt DO storage data
+			expect(shouldStopContainer("healthy", Number.NaN, MAX_EXTENSIONS)).toBe("extend");
 		});
 
 		it("stopped state takes priority over max-exceeded", () => {
@@ -52,6 +65,10 @@ describe("OpenClawContainer", () => {
 	describe("constants", () => {
 		it("MAX_EXTENSIONS is 12 (2-hour hard cap at 10m intervals)", () => {
 			expect(MAX_EXTENSIONS).toBe(12);
+		});
+
+		it("EXTENSIONS_STORAGE_KEY is stable (changing it resets counters in production)", () => {
+			expect(EXTENSIONS_STORAGE_KEY).toBe("__openclaw_extensions");
 		});
 	});
 });
