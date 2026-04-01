@@ -213,6 +213,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 
 	// Runtime introspection — read-only, no credentials
 	get_runtime_info: { approvalMode: "allow", owaspCategory: "data-read" },
+	get_current_datetime: { approvalMode: "allow", owaspCategory: "data-read" },
 
 	// Action plan bundles — sends Telegram confirmation internally, but the plan proposal
 	// itself is an external side effect (Telegram message). Using "allow" because the HITL

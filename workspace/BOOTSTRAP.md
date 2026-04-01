@@ -52,4 +52,5 @@ For briefing/scheduled sessions only, also run a proactive scan:
 - Check `## Session type` header: ad-hoc, briefing, or scheduled-task?
 - If ad-hoc: respond to the user's message. Do not run briefing steps.
 - If briefing/scheduled: check git access (`GIT_ACCESS_TIER`), run the pipeline.
+- For briefing/scheduled sessions: call get_current_datetime to anchor time context before any time-bound actions
 - Execute the task. Be resourceful before asking. Come back with answers, not questions.

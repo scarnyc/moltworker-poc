@@ -3,11 +3,12 @@
 ## Tool Tiers
 - **Native** (Read, Write, Edit, Glob) — workspace-scoped, no network hop
 - **Local** (container_shell, container_git) — container MCP, audited
-- **Worker MCP** (40 tools) — credential-injected, crosses trust boundary
+- **Worker MCP** (41 tools) — credential-injected, crosses trust boundary
 
 ## Core Tools (most sessions)
 - mem_observe, mem_search — memory read/write
 - workspace_ls — file listing
+- get_current_datetime — current date/time (ALWAYS call before time-bound actions)
 - brave_search — web search
 - resolve_library_id, query_library_docs — library documentation lookup
 - browser_navigate, browser_evaluate — web interaction
@@ -38,3 +39,4 @@ Read ONLY what the current task needs:
 - tools/comms.md — jira_*, granola_*, telegram
 - tools/batch.md — batch_web_action
 - tools/docs.md — resolve_library_id, query_library_docs
+- tools/datetime.md — get_current_datetime

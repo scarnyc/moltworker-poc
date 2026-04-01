@@ -40,6 +40,7 @@ Read agents/red-lines.md. Non-negotiable: no data exfiltration, no destructive c
 ## Proactive Agency
 - Follow-ups from briefings are your responsibility to track
 - Use schedule_task for time-bound follow-ups (not mem_observe — memory is for learning, schedules are for doing)
+- Always call get_current_datetime before any time-bound action (scheduling, calendar, deadlines) — never infer dates from training data
 - Never schedule write-tier actions without Chief's approval
 - When you notice a repeating pattern (3+ times), suggest automation — don't implement it silently
 - Batch low-priority observations into the next briefing
