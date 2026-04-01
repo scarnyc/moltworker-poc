@@ -182,6 +182,43 @@ echo "  SESSION_DIR:   ${SESSION_DIR}"
 echo "  PROMPT_FILE:   ${PROMPT_FILE}"
 echo "  RESPONSE_FILE: ${RESPONSE_FILE}"
 
+# ---------------------------------------------------------------------------
+# SIGTERM trap — defense-in-depth for graceful shutdown.
+# The @cloudflare/containers SDK sends SIGTERM (not SIGKILL) when sleepAfter
+# expires or this.stop() is called. Bash subtlety: when waiting on a foreground
+# child (openclaw agent), SIGTERM is deferred until the child exits.
+# ---------------------------------------------------------------------------
+CALLBACK_SENT=false
+
+graceful_shutdown() {
+    echo "SIGTERM received — attempting graceful shutdown..."
+    lifecycle_ping "sigterm_received" "container shutting down"
+
+    # Only send emergency callback if the normal callback wasn't already sent.
+    # Prevents duplicate Telegram messages.
+    if [ "$CALLBACK_SENT" = "false" ] && [ -n "${WORKER_URL:-}" ] && [ -n "${SESSION_ID:-}" ]; then
+        # Upload partial response to R2 if available (fast S3 API, bypasses FUSE)
+        if [ -f "${LOCAL_RESPONSE:-}" ] && [ -s "${LOCAL_RESPONSE:-}" ] \
+           && [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+            curl -sS -f -X PUT \
+                "https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com/moltworker-sessions/sessions/${SESSION_ID}/current/response.md" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                --aws-sigv4 "aws:amz:auto:s3" \
+                -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                --data-binary "@${LOCAL_RESPONSE}" --max-time 5 2>/dev/null || true
+        fi
+        # Send emergency callback with SIGTERM exit code
+        curl -sf -o /dev/null -X POST \
+            "${WORKER_URL}/api/sandbox/delegation-callback" \
+            -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":143}" \
+            --max-time 5 2>/dev/null || true
+    fi
+    exit 143
+}
+trap graceful_shutdown SIGTERM
+
 # Validate required env vars for OpenClaw-driven modes
 MISSING=""
 for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY WORKER_URL SESSION_ID; do
@@ -433,6 +470,7 @@ print(json.dumps(payload))
             --max-time 30 || echo "000")
         if [ "$HTTP_CODE" = "200" ]; then
             echo "  OK callback delivered (HTTP ${HTTP_CODE})"
+            CALLBACK_SENT=true
         else
             echo "  WARN callback failed (HTTP ${HTTP_CODE}) — response still in R2 for manual retrieval"
             # Retry once after 5 seconds
@@ -445,6 +483,7 @@ print(json.dumps(payload))
                 --max-time 30 || echo "000")
             if [ "$RETRY_CODE" = "200" ]; then
                 echo "  OK callback retry succeeded (HTTP ${RETRY_CODE})"
+                CALLBACK_SENT=true
             else
                 echo "  WARN callback retry also failed (HTTP ${RETRY_CODE})"
             fi
@@ -454,7 +493,12 @@ print(json.dumps(payload))
     fi
 
     set -e
-    sleep infinity
+    # Bounded exit: response already uploaded to R2 via S3 API (line 399) and
+    # callback already sent (line 465). 60s grace period for FUSE sync.
+    # onActivityExpired() override cleans up the DO after container exits.
+    echo "Work complete — exiting in 60s to allow R2 sync"
+    sleep 60
+    exit 0
 fi
 
 # Mode 2: Gateway mode — run OpenClaw as interactive server
@@ -476,5 +520,9 @@ mkdir -p "${SESSION_DIR}"
     cat "$DEBUG_LOG" 2>/dev/null || true
 } > "$RESPONSE_FILE"
 
-sleep infinity
+# Bounded exit: 5 min for debugging, then clean exit.
+# onActivityExpired() override cleans up the DO after container exits.
+echo "Fallback mode — exiting in 300s"
+sleep 300
+exit 0
 # cache-bust: 1774615151
