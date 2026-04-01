@@ -14,8 +14,9 @@ import { checkRegexSafety } from "./regex-safety";
  *
  * Note: `container_shell` and `container_git` are container-local MCP tools (container/local-tools.js),
  * not in the Worker MCP registry. They have their own allowlist validation and report to the Worker
- * for audit logging. `container_openclaw_cli` has a policy entry here solely for Telegram HITL
- * message formatting — its approval is enforced by dedicated Worker endpoints, not the MCP pipeline.
+ * for audit logging. Neither uses Worker-mediated HITL — their policies are enforced locally.
+ * `container_openclaw_cli` has a policy entry here solely for Telegram HITL message formatting —
+ * its approval is enforced by dedicated Worker endpoints, not the MCP pipeline.
  * Loop detection for container tools relies on OpenClaw's loopDetection config.
  */
 export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {

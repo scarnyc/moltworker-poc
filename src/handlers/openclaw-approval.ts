@@ -5,6 +5,7 @@ import {
 	pollConfirmation,
 	requestConfirmation,
 } from "../security/confirmation-gate";
+import { AuditLogger } from "../services/audit-logger";
 import type { Env } from "../types";
 
 /**
@@ -39,6 +40,22 @@ const ApprovalCheckSchema = z.object({
 });
 
 /**
+ * Injectable dependencies for testing.
+ * vi.mock doesn't work in @cloudflare/vitest-pool-workers — use DI instead.
+ */
+export interface OpenclawApprovalDeps {
+	createAuditLogger: (db: D1Database) => AuditLogger;
+	requestConfirmationFn: typeof requestConfirmation;
+	pollConfirmationFn: typeof pollConfirmation;
+}
+
+const defaultDeps: OpenclawApprovalDeps = {
+	createAuditLogger: (db) => new AuditLogger(db),
+	requestConfirmationFn: requestConfirmation,
+	pollConfirmationFn: pollConfirmation,
+};
+
+/**
  * POST /api/sandbox/openclaw/request-approval
  *
  * Container calls this to request approval for an OpenClaw CLI command.
@@ -47,6 +64,7 @@ const ApprovalCheckSchema = z.object({
  */
 export async function handleOpenclawApprovalRequest(
 	c: Context<{ Bindings: Env }>,
+	deps: OpenclawApprovalDeps = defaultDeps,
 ): Promise<Response> {
 	const body = await c.req.json().catch(() => null);
 	if (!body) {
@@ -62,22 +80,26 @@ export async function handleOpenclawApprovalRequest(
 
 	// Authoritative allowlist — exact string match
 	if (!OPENCLAW_CLI_ALLOWED_COMMANDS.has(command)) {
-		return c.json(
-			{
-				error: "Command not in approved diagnostic allowlist",
-				allowed: Array.from(OPENCLAW_CLI_ALLOWED_COMMANDS),
-			},
-			403,
-		);
+		return c.json({ error: "Command not in approved diagnostic allowlist" }, 403);
 	}
+
+	// Audit the approval request (Invariant #2)
+	const requestId = `cli-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+	const auditLogger = deps.createAuditLogger(c.env.DB);
+	await auditLogger.logBestEffort({
+		request_id: requestId,
+		action: "openclaw_cli_approval_request",
+		actor: "container",
+		details: JSON.stringify({ command, sessionId }),
+	});
 
 	// Reuse existing HITL flow — creates D1 record + sends Telegram with buttons
 	let result: ConfirmationResult;
 	try {
-		result = await requestConfirmation(c.env as Record<string, unknown>, {
+		result = await deps.requestConfirmationFn(c.env as Record<string, unknown>, {
 			toolName: "container_openclaw_cli",
 			args: { command },
-			requestId: `cli-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+			requestId,
 			sessionId,
 		});
 	} catch (err) {
@@ -100,6 +122,7 @@ export async function handleOpenclawApprovalRequest(
  */
 export async function handleOpenclawApprovalCheck(
 	c: Context<{ Bindings: Env }>,
+	deps: OpenclawApprovalDeps = defaultDeps,
 ): Promise<Response> {
 	const idParam = c.req.query("id");
 	if (!idParam) {
@@ -130,10 +153,47 @@ export async function handleOpenclawApprovalCheck(
 
 	// Reuse existing poll logic (handles TTL expiry, status transitions)
 	try {
-		const result = await pollConfirmation(c.env as Record<string, unknown>, confirmationId);
+		const result = await deps.pollConfirmationFn(c.env as Record<string, unknown>, confirmationId);
 		return c.json({ status: result.status });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Poll error";
 		return c.json({ error: message }, 500);
 	}
+}
+
+/**
+ * POST /api/sandbox/openclaw/consume-approval?id=conf-...
+ *
+ * Container calls this after executing an approved CLI command to mark
+ * the confirmation as consumed (defense-in-depth — prevents approval replay).
+ */
+export async function handleOpenclawApprovalConsume(
+	c: Context<{ Bindings: Env }>,
+): Promise<Response> {
+	const idParam = c.req.query("id");
+	if (!idParam) {
+		return c.json({ error: "Missing 'id' query parameter" }, 400);
+	}
+
+	const parsed = ApprovalCheckSchema.safeParse({ id: idParam });
+	if (!parsed.success) {
+		return c.json({ error: "Invalid confirmation ID format" }, 400);
+	}
+
+	const confirmationId = parsed.data.id;
+	const db = c.env.DB;
+
+	// Only consume approvals belonging to container_openclaw_cli
+	try {
+		await db
+			.prepare(
+				"UPDATE pending_confirmations SET status = 'consumed' WHERE id = ? AND tool_name = 'container_openclaw_cli' AND status = 'approved'",
+			)
+			.bind(confirmationId)
+			.run();
+	} catch {
+		// Best-effort — don't fail if consumption fails
+	}
+
+	return c.json({ ok: true });
 }

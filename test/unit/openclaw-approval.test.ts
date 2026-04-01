@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import {
 	OPENCLAW_CLI_ALLOWED_COMMANDS,
+	type OpenclawApprovalDeps,
 	handleOpenclawApprovalCheck,
+	handleOpenclawApprovalConsume,
 	handleOpenclawApprovalRequest,
 } from "../../src/handlers/openclaw-approval";
 
@@ -44,14 +46,34 @@ function createTestEnv(dbOverrides?: Parameters<typeof makeDb>[0]): TestEnv {
 	};
 }
 
+function createMockDeps(overrides?: Partial<OpenclawApprovalDeps>): OpenclawApprovalDeps {
+	return {
+		createAuditLogger: vi.fn().mockReturnValue({
+			log: vi.fn().mockResolvedValue(undefined),
+			logBestEffort: vi.fn().mockResolvedValue(undefined),
+		}),
+		requestConfirmationFn: vi.fn().mockResolvedValue({
+			status: "pending",
+			confirmationId: "conf-0123456789abcdef",
+		}),
+		pollConfirmationFn: vi.fn().mockResolvedValue({ status: "approved" }),
+		...overrides,
+	};
+}
+
 // ---------------------------------------------------------------------------
 // App factory
 // ---------------------------------------------------------------------------
 
-function makeApp() {
+function makeApp(deps?: OpenclawApprovalDeps) {
 	const app = new Hono<{ Bindings: TestEnv }>();
-	app.post("/request-approval", handleOpenclawApprovalRequest as never);
-	app.get("/check-approval", handleOpenclawApprovalCheck as never);
+	app.post("/request-approval", (c) =>
+		handleOpenclawApprovalRequest(c as never, deps),
+	);
+	app.get("/check-approval", (c) =>
+		handleOpenclawApprovalCheck(c as never, deps),
+	);
+	app.post("/consume-approval", handleOpenclawApprovalConsume as never);
 	return app;
 }
 
@@ -162,8 +184,8 @@ describe("handleOpenclawApprovalRequest", () => {
 		expect(res.status).toBe(403);
 		const data = await res.json();
 		expect(data.error).toContain("not in approved");
-		expect(data.allowed).toBeDefined();
-		expect(data.allowed.length).toBe(4);
+		// Should NOT include allowed list in response (security review fix)
+		expect(data.allowed).toBeUndefined();
 	});
 
 	it("returns 403 for arbitrary shell commands", async () => {
@@ -179,7 +201,6 @@ describe("handleOpenclawApprovalRequest", () => {
 	it("returns 403 for partial allowlist matches", async () => {
 		const app = makeApp();
 		const env = createTestEnv();
-		// "openclaw status" is allowed, but "openclaw status && rm -rf /" is not
 		const res = await postRequest(app, env, {
 			command: "openclaw status && rm -rf /",
 			sessionId: "test-session",
@@ -195,6 +216,31 @@ describe("handleOpenclawApprovalRequest", () => {
 			sessionId: "test-session",
 		});
 		expect(res.status).toBe(403);
+	});
+
+	it("calls audit logger and requestConfirmation on valid command (DI)", async () => {
+		const deps = createMockDeps();
+		const app = makeApp(deps);
+		const env = createTestEnv();
+		const res = await postRequest(app, env, {
+			command: "openclaw status",
+			sessionId: "test-session",
+		});
+		expect(res.status).toBe(200);
+		const data = await res.json();
+		expect(data.confirmationId).toBe("conf-0123456789abcdef");
+		expect(data.status).toBe("pending");
+		// Audit logger was called (Invariant #2)
+		const auditLogger = (deps.createAuditLogger as ReturnType<typeof vi.fn>).mock.results[0].value;
+		expect(auditLogger.logBestEffort).toHaveBeenCalledOnce();
+		// requestConfirmation was called with correct toolName
+		expect(deps.requestConfirmationFn).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				toolName: "container_openclaw_cli",
+				args: { command: "openclaw status" },
+			}),
+		);
 	});
 });
 
@@ -246,24 +292,54 @@ describe("handleOpenclawApprovalCheck", () => {
 		expect(data.error).toContain("does not belong");
 	});
 
-	it("returns status for valid container_openclaw_cli confirmation", async () => {
-		const app = makeApp();
-		// First call returns tool_name check, second call is for pollConfirmation
-		const db = makeDb();
-		const firstMock = vi.fn()
-			.mockResolvedValueOnce({ tool_name: "container_openclaw_cli" }) // tool_name check
-			.mockResolvedValueOnce({ status: "approved", created_at: new Date().toISOString() }); // pollConfirmation
-		(db.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-			bind: vi.fn().mockReturnValue({
-				first: firstMock,
-				run: vi.fn().mockResolvedValue({ success: true }),
-			}),
-			first: vi.fn().mockResolvedValue(null),
+	it("returns status for valid container_openclaw_cli confirmation (DI)", async () => {
+		const deps = createMockDeps({
+			pollConfirmationFn: vi.fn().mockResolvedValue({ status: "approved" }),
 		});
-		const env = { DB: db as unknown as D1Database, TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "1" };
-		const res = await getCheck(makeApp(), env as unknown as TestEnv, "conf-0123456789abcdef");
+		const app = makeApp(deps);
+		const env = createTestEnv({
+			firstResult: { tool_name: "container_openclaw_cli" },
+		});
+		const res = await getCheck(app, env, "conf-0123456789abcdef");
 		expect(res.status).toBe(200);
 		const data = await res.json();
 		expect(data.status).toBe("approved");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Tests: POST /consume-approval
+// ---------------------------------------------------------------------------
+
+describe("handleOpenclawApprovalConsume", () => {
+	it("returns 400 for missing id parameter", async () => {
+		const app = makeApp();
+		const env = createTestEnv();
+		const res = await app.request("/consume-approval", { method: "POST" }, env);
+		expect(res.status).toBe(400);
+	});
+
+	it("returns 400 for invalid confirmation ID format", async () => {
+		const app = makeApp();
+		const env = createTestEnv();
+		const res = await app.request(
+			"/consume-approval?id=invalid",
+			{ method: "POST" },
+			env,
+		);
+		expect(res.status).toBe(400);
+	});
+
+	it("returns ok for valid confirmation ID", async () => {
+		const app = makeApp();
+		const env = createTestEnv();
+		const res = await app.request(
+			"/consume-approval?id=conf-0123456789abcdef",
+			{ method: "POST" },
+			env,
+		);
+		expect(res.status).toBe(200);
+		const data = await res.json();
+		expect(data.ok).toBe(true);
 	});
 });
