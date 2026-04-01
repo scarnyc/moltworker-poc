@@ -14,7 +14,7 @@ import type { ToolResult } from "./registry";
  * with `get-library-docs` renamed to `query_library_docs` to better
  * reflect the search semantics:
  *   resolve-library-id → resolve_library_id
- *   get-library-docs   → query_library_docs
+ *   query-docs         → query_library_docs
  */
 
 /** Server name constant — single source of truth, matches external-servers.ts registry. */
@@ -27,8 +27,8 @@ export const ResolveLibraryIdSchema = z.object({
 		.describe("Library name to search for (e.g., 'hono', 'react', 'zod')"),
 	query: z
 		.string()
-		.optional()
-		.describe("Optional context about what you need help with, used to rank results"),
+		.min(1, "Query context is required")
+		.describe("Context about what you need help with, used to rank results"),
 });
 
 export const QueryLibraryDocsSchema = z.object({
@@ -69,7 +69,7 @@ export async function resolveLibraryId(
 	const input = ResolveLibraryIdSchema.parse(args);
 	return deps.callTool("resolve-library-id", {
 		libraryName: input.libraryName,
-		...(input.query ? { query: input.query } : {}),
+		query: input.query,
 	});
 }
 
@@ -79,7 +79,7 @@ export async function queryLibraryDocs(
 	deps: Context7Deps = defaultDeps,
 ): Promise<ToolResult> {
 	const input = QueryLibraryDocsSchema.parse(args);
-	return deps.callTool("get-library-docs", {
+	return deps.callTool("query-docs", {
 		libraryId: input.libraryId,
 		query: input.query,
 		...(input.tokens !== undefined ? { tokens: input.tokens } : {}),
@@ -89,7 +89,7 @@ export async function queryLibraryDocs(
 export const resolveLibraryIdTool = {
 	name: "resolve_library_id",
 	description:
-		"Resolve a package/library name to a Context7-compatible library ID for documentation lookup. Call this before query_library_docs.",
+		"Resolve a package/library name to a Context7-compatible library ID for documentation lookup. Call this before query_library_docs. Both libraryName and query are required.",
 	inputSchema: ResolveLibraryIdSchema,
 	requiresHitl: false as const,
 	summarizable: false as const,
@@ -102,6 +102,6 @@ export const queryLibraryDocsTool = {
 		"Fetch up-to-date documentation and code examples for a library. Call resolve_library_id first to get the library ID.",
 	inputSchema: QueryLibraryDocsSchema,
 	requiresHitl: false as const,
-	summarizable: true as const,
+	summarizable: false as const,
 	handler: queryLibraryDocs,
 };

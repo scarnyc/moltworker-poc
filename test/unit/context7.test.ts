@@ -26,12 +26,15 @@ describe("Context7 Tools", () => {
 	});
 
 	describe("ResolveLibraryIdSchema", () => {
-		it("validates correct input", () => {
-			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "hono" });
+		it("validates correct input with both required fields", () => {
+			const result = ResolveLibraryIdSchema.safeParse({
+				libraryName: "hono",
+				query: "middleware setup",
+			});
 			expect(result.success).toBe(true);
 		});
 
-		it("validates input with optional query", () => {
+		it("validates input with required query", () => {
 			const result = ResolveLibraryIdSchema.safeParse({
 				libraryName: "react",
 				query: "routing setup",
@@ -40,12 +43,22 @@ describe("Context7 Tools", () => {
 		});
 
 		it("rejects empty libraryName", () => {
-			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "" });
+			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "", query: "test" });
 			expect(result.success).toBe(false);
 		});
 
 		it("rejects missing libraryName", () => {
-			const result = ResolveLibraryIdSchema.safeParse({});
+			const result = ResolveLibraryIdSchema.safeParse({ query: "test" });
+			expect(result.success).toBe(false);
+		});
+
+		it("rejects missing query (required by Context7)", () => {
+			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "hono" });
+			expect(result.success).toBe(false);
+		});
+
+		it("rejects empty query", () => {
+			const result = ResolveLibraryIdSchema.safeParse({ libraryName: "hono", query: "" });
 			expect(result.success).toBe(false);
 		});
 	});
@@ -111,34 +124,27 @@ describe("Context7 Tools", () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "resolved: /honojs/hono" });
 
-			const result = await resolveLibraryId({ libraryName: "hono" }, undefined, deps);
+			const result = await resolveLibraryId(
+				{ libraryName: "hono", query: "middleware" },
+				undefined,
+				deps,
+			);
 
 			expect(deps.callTool).toHaveBeenCalledWith("resolve-library-id", {
 				libraryName: "hono",
+				query: "middleware",
 			});
 			expect(result.content).toBe("resolved: /honojs/hono");
 		});
 
-		it("passes optional query to Context7", async () => {
+		it("always passes query to Context7 (required param)", async () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "resolved" });
 
 			await resolveLibraryId({ libraryName: "react", query: "hooks" }, undefined, deps);
 
-			expect(deps.callTool).toHaveBeenCalledWith("resolve-library-id", {
-				libraryName: "react",
-				query: "hooks",
-			});
-		});
-
-		it("omits query when not provided", async () => {
-			const deps = makeMockDeps();
-			deps.callTool.mockResolvedValueOnce({ content: "resolved" });
-
-			await resolveLibraryId({ libraryName: "zod" }, undefined, deps);
-
 			const args = deps.callTool.mock.calls[0]?.[1] as Record<string, unknown>;
-			expect(args).not.toHaveProperty("query");
+			expect(args).toHaveProperty("query", "hooks");
 		});
 
 		it("throws ZodError on invalid input", async () => {
@@ -148,10 +154,18 @@ describe("Context7 Tools", () => {
 			).rejects.toThrow();
 			expect(deps.callTool).not.toHaveBeenCalled();
 		});
+
+		it("throws ZodError when query is missing", async () => {
+			const deps = makeMockDeps();
+			await expect(
+				resolveLibraryId({ libraryName: "hono" } as never, undefined, deps),
+			).rejects.toThrow();
+			expect(deps.callTool).not.toHaveBeenCalled();
+		});
 	});
 
 	describe("queryLibraryDocs handler", () => {
-		it("proxies to Context7 with correct remote tool name", async () => {
+		it("proxies to Context7 with correct remote tool name (query-docs)", async () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "# Hono Docs\n..." });
 
@@ -161,7 +175,7 @@ describe("Context7 Tools", () => {
 				deps,
 			);
 
-			expect(deps.callTool).toHaveBeenCalledWith("get-library-docs", {
+			expect(deps.callTool).toHaveBeenCalledWith("query-docs", {
 				libraryId: "/honojs/hono",
 				query: "middleware",
 			});
@@ -178,19 +192,23 @@ describe("Context7 Tools", () => {
 				deps,
 			);
 
-			expect(deps.callTool).toHaveBeenCalledWith("get-library-docs", {
+			expect(deps.callTool).toHaveBeenCalledWith("query-docs", {
 				libraryId: "/vercel/next.js",
 				query: "routing",
 				tokens: 10000,
 			});
 		});
 
-		it("omits tokens when not provided", async () => {
+		it("omits tokens when not provided (calls query-docs)", async () => {
 			const deps = makeMockDeps();
 			deps.callTool.mockResolvedValueOnce({ content: "docs" });
 
 			await queryLibraryDocs({ libraryId: "/test/lib", query: "test" }, undefined, deps);
 
+			expect(deps.callTool).toHaveBeenCalledWith("query-docs", {
+				libraryId: "/test/lib",
+				query: "test",
+			});
 			const args = deps.callTool.mock.calls[0]?.[1] as Record<string, unknown>;
 			expect(args).not.toHaveProperty("tokens");
 		});
@@ -231,7 +249,7 @@ describe("Context7 Tools", () => {
 		it("queryLibraryDocsTool has correct metadata", () => {
 			expect(queryLibraryDocsTool.name).toBe("query_library_docs");
 			expect(queryLibraryDocsTool.requiresHitl).toBe(false);
-			expect(queryLibraryDocsTool.summarizable).toBe(true);
+			expect(queryLibraryDocsTool.summarizable).toBe(false);
 		});
 	});
 });
