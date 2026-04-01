@@ -313,6 +313,28 @@ function handleGitToolsList(tier: string) {
 // ---------------------------------------------------------------------------
 
 const OPENCLAW_ALLOWED_COMMANDS = new Set([
+	// Standalone (no gateway required)
+	"openclaw doctor",
+	"openclaw doctor --fix",
+	"openclaw config validate",
+	"openclaw config get diagnostics",
+	"openclaw config get tools",
+	"openclaw config get models",
+	"openclaw security audit",
+	"openclaw skills list",
+	"openclaw skills check",
+	"openclaw models list",
+	"openclaw models status",
+	"openclaw plugins list",
+	// Gateway-dependent
+	"openclaw security audit --deep",
+	"openclaw security audit --deep --json",
+	"openclaw status",
+	"openclaw gateway status",
+]);
+
+// Gateway-dependent commands — KEEP IN SYNC with container/local-tools.js
+const GATEWAY_DEPENDENT_COMMANDS = new Set([
 	"openclaw security audit --deep",
 	"openclaw security audit --deep --json",
 	"openclaw status",
@@ -365,6 +387,18 @@ const CONTAINER_OPENCLAW_CLI_TOOL = {
 				type: "string",
 				description: "Full OpenClaw CLI command to execute (must be from approved list)",
 				enum: [
+					"openclaw doctor",
+					"openclaw doctor --fix",
+					"openclaw config validate",
+					"openclaw config get diagnostics",
+					"openclaw config get tools",
+					"openclaw config get models",
+					"openclaw security audit",
+					"openclaw skills list",
+					"openclaw skills check",
+					"openclaw models list",
+					"openclaw models status",
+					"openclaw plugins list",
 					"openclaw security audit --deep",
 					"openclaw security audit --deep --json",
 					"openclaw status",
@@ -1375,16 +1409,40 @@ describe("Local MCP Tools — container_git protocol", () => {
 
 describe("container_openclaw_cli", () => {
 	describe("allowlist validation", () => {
-		it("accepts 'openclaw security audit --deep'", () => {
-			expect(validateOpenclawCliInput("openclaw security audit --deep")).toBeNull();
+		it("allowlist has 16 commands — update test when adding/removing", () => {
+			expect(OPENCLAW_ALLOWED_COMMANDS.size).toBe(16);
 		});
 
-		it("accepts 'openclaw security audit --deep --json'", () => {
-			expect(validateOpenclawCliInput("openclaw security audit --deep --json")).toBeNull();
+		it("accepts all standalone commands", () => {
+			const standalone = [
+				"openclaw doctor",
+				"openclaw doctor --fix",
+				"openclaw config validate",
+				"openclaw config get diagnostics",
+				"openclaw config get tools",
+				"openclaw config get models",
+				"openclaw security audit",
+				"openclaw skills list",
+				"openclaw skills check",
+				"openclaw models list",
+				"openclaw models status",
+				"openclaw plugins list",
+			];
+			for (const cmd of standalone) {
+				expect(validateOpenclawCliInput(cmd)).toBeNull();
+			}
 		});
 
-		it("accepts 'openclaw status'", () => {
-			expect(validateOpenclawCliInput("openclaw status")).toBeNull();
+		it("accepts all gateway-dependent commands", () => {
+			const gateway = [
+				"openclaw security audit --deep",
+				"openclaw security audit --deep --json",
+				"openclaw status",
+				"openclaw gateway status",
+			];
+			for (const cmd of gateway) {
+				expect(validateOpenclawCliInput(cmd)).toBeNull();
+			}
 		});
 
 		it("accepts 'openclaw gateway status'", () => {
@@ -1447,6 +1505,34 @@ describe("container_openclaw_cli", () => {
 		});
 	});
 
+	describe("GATEWAY_DEPENDENT_COMMANDS", () => {
+		it("is a strict subset of OPENCLAW_ALLOWED_COMMANDS", () => {
+			for (const cmd of GATEWAY_DEPENDENT_COMMANDS) {
+				expect(OPENCLAW_ALLOWED_COMMANDS.has(cmd)).toBe(true);
+			}
+			expect(GATEWAY_DEPENDENT_COMMANDS.size).toBeLessThan(OPENCLAW_ALLOWED_COMMANDS.size);
+		});
+
+		it("has exactly 4 commands", () => {
+			expect(GATEWAY_DEPENDENT_COMMANDS.size).toBe(4);
+		});
+
+		it("standalone commands are NOT gateway-dependent", () => {
+			const standalone = [
+				"openclaw doctor",
+				"openclaw doctor --fix",
+				"openclaw config validate",
+				"openclaw security audit",
+				"openclaw skills list",
+				"openclaw models list",
+				"openclaw plugins list",
+			];
+			for (const cmd of standalone) {
+				expect(GATEWAY_DEPENDENT_COMMANDS.has(cmd)).toBe(false);
+			}
+		});
+	});
+
 	describe("credential filtering on output", () => {
 		it("redacts Telegram bot tokens from output", () => {
 			const output = "config: token=1234567890:ABCdefGHIjklMNOpqrSTUvwxyz12345678x";
@@ -1478,9 +1564,9 @@ describe("container_openclaw_cli", () => {
 			expect(CONTAINER_OPENCLAW_CLI_TOOL.inputSchema.required).toContain("command");
 		});
 
-		it("command field has enum with exactly 4 entries", () => {
+		it("command field has enum with exactly 16 entries", () => {
 			const commandProp = CONTAINER_OPENCLAW_CLI_TOOL.inputSchema.properties.command;
-			expect(commandProp.enum).toHaveLength(4);
+			expect(commandProp.enum).toHaveLength(16);
 		});
 
 		it("enum entries match allowlist", () => {

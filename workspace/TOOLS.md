@@ -22,7 +22,9 @@
 
 ## Diagnostics
 - **container_openclaw_cli** — run approved OpenClaw CLI diagnostics (requires Telegram approval, blocks up to 65s during approval wait)
-  Commands: `openclaw security audit --deep [--json]`, `openclaw status`, `openclaw gateway status`
+  Standalone: `openclaw doctor [--fix]`, `openclaw config validate`, `openclaw security audit`, `openclaw skills list`, `openclaw models list`
+  Gateway-only: `openclaw security audit --deep [--json]`, `openclaw status`, `openclaw gateway status`
+  See tools/code.md for full list (16 commands)
 
 ## HITL Confirmation Flow
 Write tools require Telegram approval. After calling, poll check_confirmation every 10s up to 5 min.

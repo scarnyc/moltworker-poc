@@ -181,7 +181,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - OTel secret convention: `OTEL_EXPORTER_OTLP_HEADERS_AUTH` stores raw API token (no "Bearer" prefix). openclaw.json and worker.ts add the prefix. Double-prefix produces 401s.
 - containerEnv construction: 3 call sites build `containerEnv: OpenClawContainerEnv` (telegram-delegation.ts, scheduled.ts x2). Adding optional fields to the type does NOT propagate — must manually add to all 3 sites + DelegationEnv type. `grep -n "containerEnv.*OpenClawContainerEnv" src/` to find them.
 - OpenClaw diagnostics-otel: `diagnostics.otel` config section works WITHOUT the `diagnostics-otel` plugin (plugin doesn't exist in v2026.3.22). Keep `plugins: { "enabled": false }`. Known working otel keys: `enabled`, `endpoint`, `headers`, `protocol`, `serviceName`, `traces`, `metrics`, `logs`, `sampleRate`, `flushIntervalMs`. `captureContent` is NOT a valid key.
-- `container_openclaw_cli` commands (`openclaw status`, `openclaw gateway status`) hang in prompt mode — gateway port 18789 not running. Commands get SIGKILL'd at ~100s (exit code 137). Filed as MOL-86.
+- `container_openclaw_cli` gateway-dependent commands (`openclaw status`, `openclaw gateway status`, `openclaw security audit --deep`) return immediate error in prompt mode (MOL-86 fix). Use standalone alternatives (`openclaw doctor`, `openclaw security audit` without --deep). 16 commands total in allowlist — KEEP IN SYNC across `local-tools.js`, `openclaw-approval.ts`, and `local-tools.test.ts`.
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`
