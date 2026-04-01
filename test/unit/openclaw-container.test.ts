@@ -170,6 +170,31 @@ describe("OpenClawContainer", () => {
 			expect(startCall.envVars.CF_ACCOUNT_ID).toBe("test-cf-account-id");
 		});
 
+		it("includes OTel env vars when OTEL_EXPORTER_OTLP_ENDPOINT is set", async () => {
+			const env = makeEnv({
+				R2_ACCESS_KEY_ID: "test-r2-access-key",
+				R2_SECRET_ACCESS_KEY: "test-r2-secret-key",
+				CF_ACCOUNT_ID: "test-cf-account-id",
+				OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com/v1",
+				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "Bearer test-otel-token",
+			});
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(Object.keys(startCall.envVars)).toHaveLength(14);
+			expect(startCall.envVars.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("https://otel.example.com/v1");
+			expect(startCall.envVars.OTEL_EXPORTER_OTLP_HEADERS_AUTH).toBe("Bearer test-otel-token");
+		});
+
+		it("omits OTel env vars when endpoint is not set", async () => {
+			const env = makeEnv();
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars).not.toHaveProperty("OTEL_EXPORTER_OTLP_ENDPOINT");
+			expect(startCall.envVars).not.toHaveProperty("OTEL_EXPORTER_OTLP_HEADERS_AUTH");
+		});
+
 		it("never exposes Worker-only secrets to the container", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);

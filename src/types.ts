@@ -49,6 +49,10 @@ export type Env = {
 	ADMIN_API_KEY: string;
 	CF_AIG_TOKEN: string;
 
+	// OTel tracing (optional — container-side diagnostics export)
+	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
+
 	// R2 FUSE mount credentials (S3-compatible, scoped to R2 only)
 	R2_ACCESS_KEY_ID: string;
 	R2_SECRET_ACCESS_KEY: string;

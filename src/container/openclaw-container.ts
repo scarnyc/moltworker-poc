@@ -40,6 +40,8 @@ export type OpenClawContainerEnv = Pick<
 > & {
 	R2_ACCESS_KEY_ID?: string;
 	R2_SECRET_ACCESS_KEY?: string;
+	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
 };
 
 /** Parameters for spawning a single container session. */
@@ -105,6 +107,14 @@ export async function createOpenClawContainer(
 			envVars.AWS_ACCESS_KEY_ID = env.R2_ACCESS_KEY_ID;
 			envVars.AWS_SECRET_ACCESS_KEY = env.R2_SECRET_ACCESS_KEY;
 			envVars.CF_ACCOUNT_ID = env.CF_ACCOUNT_ID;
+		}
+
+		// OTel tracing — only pass when endpoint is configured
+		if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+			envVars.OTEL_EXPORTER_OTLP_ENDPOINT = env.OTEL_EXPORTER_OTLP_ENDPOINT;
+		}
+		if (env.OTEL_EXPORTER_OTLP_HEADERS_AUTH) {
+			envVars.OTEL_EXPORTER_OTLP_HEADERS_AUTH = env.OTEL_EXPORTER_OTLP_HEADERS_AUTH;
 		}
 
 		await stub.start({

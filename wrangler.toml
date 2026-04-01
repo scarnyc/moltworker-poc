@@ -69,3 +69,19 @@ AI_GATEWAY_URL = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f
 AI_GATEWAY_BASE = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker"
 WORKER_URL = "https://moltworker.moltworkers.workers.dev"
 CF_ACCOUNT_ID = "a75a8f26e59044a7759afcf4f8312837"
+
+# ---------------------------------------------------------------------------
+# Observability — auto-instruments all Worker I/O (D1, R2, KV, DO, fetch).
+# Traces + logs appear in CF Dashboard → Workers → moltworker → Traces.
+# head_sampling_rate = 1 → 100% sampling (tune down for high-traffic).
+# ---------------------------------------------------------------------------
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
