@@ -22,8 +22,9 @@ ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
 
 # Pre-configure OpenClaw
-RUN mkdir -p /root/.openclaw && date +%s > /root/.openclaw/.build-timestamp
+RUN mkdir -p /root/.openclaw
 COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
+RUN cat /root/.openclaw/openclaw.json | python3 -c "import sys,json; c=json.load(sys.stdin); assert 'captureContent' not in c.get('diagnostics',{}).get('otel',{}), 'captureContent still present!'; print('Config validated: no captureContent, plugins.enabled=' + str(c.get('plugins',{}).get('enabled','?')))"
 
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
 COPY mcp-bridge.js /root/mcp-bridge.js
