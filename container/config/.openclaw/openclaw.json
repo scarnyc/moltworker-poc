@@ -185,8 +185,7 @@
 			"metrics": true,
 			"logs": false,
 			"sampleRate": 1.0,
-			"flushIntervalMs": 30000,
-			"captureContent": false
+			"flushIntervalMs": 30000
 		}
 	},
 	"skills": { "load": { "extraDirs": ["/root/skills", "/root/.openclaw/workspace/skills"] } },
