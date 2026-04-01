@@ -48,3 +48,8 @@ To see events from shared or team calendars:
 When checking "any meetings today?", always list calendars first and check each one — don't assume primary has everything.
 
 **Note:** Only calendars subscribed/added in the connected Google account will appear. Calendars with `freeBusyReader` access will only show busy/free slots.
+
+### Time Anchoring
+Before calling google_calendar_events or create_calendar_event, ALWAYS call
+get_current_datetime first to get the real current date in America/New_York.
+Never derive "today" or "tomorrow" from training data — read tools/datetime.md.
