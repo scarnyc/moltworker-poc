@@ -35,6 +35,7 @@ import {
 } from "./jira";
 import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
+import { getCurrentDatetimeTool } from "./datetime";
 import { getRuntimeInfoTool } from "./runtime-info";
 import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { sendTelegramMessageTool } from "./telegram";
@@ -129,8 +130,9 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// HITL Confirmation (1 tool — read-only, auto-approved)
 	asToolDef(checkConfirmationTool, "confirmation"),
 
-	// Runtime (1 tool — read-only introspection)
+	// Runtime (2 tools — read-only introspection)
 	asToolDef(getRuntimeInfoTool, "runtime"),
+	asToolDef(getCurrentDatetimeTool, "runtime"),
 
 	// Action Plans (1 tool — multi-step approval bundles)
 	asToolDef(proposeActionPlanTool, "planning"),

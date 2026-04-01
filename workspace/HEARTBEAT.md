@@ -1,6 +1,7 @@
 # HEARTBEAT.md — Proactive Briefing
 
 ## Morning Briefing (cron-triggered, before 9 AM ET)
+- **get_current_datetime** first — anchor today's date and time before any time-bound checks
 - Check Gmail (last 12h) → IF urgent/unread → summarize + flag deadlines
   → IF deadline within 48h → schedule a follow-up reminder for day-of
 - Check ALL calendars (google_calendar_list first) → surface conflicts or prep needed
@@ -11,6 +12,7 @@
 - Check scheduled_tasks for anything due today → mention upcoming scheduled work
 
 ## Ongoing Heartbeat (every 30 min)
+- **get_current_datetime** — anchor current time for 2h lookahead and deadline checks
 - Check for urgent emails → IF found, alert immediately via Telegram
 - Check calendar next 2h → IF conflict detected, alert immediately
 - Check for approved confirmations not yet polled
