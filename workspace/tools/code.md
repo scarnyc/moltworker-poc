@@ -22,13 +22,30 @@ Execute approved OpenClaw CLI diagnostic commands. Requires human approval via T
 **Policy:** ask (Worker-mediated Telegram HITL — blocks up to 65s during approval)
 
 ### Available commands
-- `openclaw security audit --deep` — security audit (text output)
-- `openclaw security audit --deep --json` — security audit (JSON output)
+
+**Standalone (work in prompt mode):**
+- `openclaw doctor` — config health check
+- `openclaw doctor --fix` — auto-repair config issues
+- `openclaw config validate` — validate config schema
+- `openclaw config get diagnostics` — show diagnostics config
+- `openclaw config get tools` — show tools config
+- `openclaw config get models` — show models config
+- `openclaw security audit` — security scan (config-only)
+- `openclaw skills list` — list available skills
+- `openclaw skills check` — skill readiness check
+- `openclaw models list` — list configured models
+- `openclaw models status` — model auth status
+- `openclaw plugins list` — list installed plugins
+
+**Gateway-dependent (only in gateway mode — return error in prompt mode):**
+- `openclaw security audit --deep` — deep audit with live gateway probe
+- `openclaw security audit --deep --json` — deep audit (JSON output)
 - `openclaw status` — runtime status
-- `openclaw gateway status` — gateway status
+- `openclaw gateway status` — gateway health
 
 ### Tips
 - The tool blocks during the approval poll (up to 65s) — this is normal
 - If approval times out, re-submit the command
-- Only read-only diagnostic commands are available (no --fix, no mutations)
+- Gateway-dependent commands return an immediate error in prompt mode (instead of hanging)
+- Use `openclaw doctor` or `openclaw security audit` (no --deep) for prompt-mode diagnostics
 - Output is credential-filtered before returning

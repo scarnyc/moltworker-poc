@@ -106,25 +106,35 @@ async function getCheck(
 // ---------------------------------------------------------------------------
 
 describe("OPENCLAW_CLI_ALLOWED_COMMANDS", () => {
-	it("contains exactly 4 diagnostic commands", () => {
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.size).toBe(4);
+	it("contains exactly 16 diagnostic commands", () => {
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.size).toBe(16);
 	});
 
 	it("is frozen (Invariant #6)", () => {
 		expect(Object.isFrozen(OPENCLAW_CLI_ALLOWED_COMMANDS)).toBe(true);
 	});
 
-	it("includes all expected commands", () => {
+	it("includes all gateway-dependent commands", () => {
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw security audit --deep")).toBe(true);
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw security audit --deep --json")).toBe(true);
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw status")).toBe(true);
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw gateway status")).toBe(true);
 	});
 
+	it("includes all standalone commands", () => {
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw doctor")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw doctor --fix")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw config validate")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw security audit")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw skills list")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw models list")).toBe(true);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw plugins list")).toBe(true);
+	});
+
 	it("rejects unknown commands", () => {
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw security audit --deep --fix")).toBe(false);
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw deploy")).toBe(false);
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("rm -rf /")).toBe(false);
+		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw gateway restart")).toBe(false);
 	});
 });
 

@@ -30,7 +30,7 @@ RUN cat /root/.openclaw/openclaw.json | python3 -c "import sys,json; c=json.load
 COPY mcp-bridge.js /root/mcp-bridge.js
 
 # Local MCP tools server — container_shell, container_git, container_openclaw_cli
-RUN echo "bust-20260401-openclaw-cli" > /dev/null
+RUN echo "bust-20260401-mol85-86-cli-hotreload" > /dev/null
 COPY local-tools.js /root/local-tools.js
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)

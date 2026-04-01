@@ -17,6 +17,20 @@ import type { Env } from "../types";
  */
 export const OPENCLAW_CLI_ALLOWED_COMMANDS = Object.freeze(
 	new Set([
+		// Standalone (no gateway required) — KEEP IN SYNC with container/local-tools.js
+		"openclaw doctor",
+		"openclaw doctor --fix",
+		"openclaw config validate",
+		"openclaw config get diagnostics",
+		"openclaw config get tools",
+		"openclaw config get models",
+		"openclaw security audit",
+		"openclaw skills list",
+		"openclaw skills check",
+		"openclaw models list",
+		"openclaw models status",
+		"openclaw plugins list",
+		// Gateway-dependent
 		"openclaw security audit --deep",
 		"openclaw security audit --deep --json",
 		"openclaw status",

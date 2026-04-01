@@ -122,6 +122,32 @@ const TIER_LEVEL = { none: 0, read: 1, write: 2 };
 
 const OPENCLAW_ALLOWED_COMMANDS = Object.freeze(
 	new Set([
+		// Standalone (no gateway required) — config, diagnostics, introspection
+		"openclaw doctor",
+		"openclaw doctor --fix",
+		"openclaw config validate",
+		"openclaw config get diagnostics",
+		"openclaw config get tools",
+		"openclaw config get models",
+		"openclaw security audit",
+		"openclaw skills list",
+		"openclaw skills check",
+		"openclaw models list",
+		"openclaw models status",
+		"openclaw plugins list",
+		// Gateway-dependent — require running gateway on port 18789
+		"openclaw security audit --deep",
+		"openclaw security audit --deep --json",
+		"openclaw status",
+		"openclaw gateway status",
+	]),
+);
+
+// Commands that require a running gateway — all others work standalone.
+// In prompt mode (openclaw agent --message), the gateway isn't running.
+// Checked in handleOpenclawCliCall() to fail fast instead of hanging.
+const GATEWAY_DEPENDENT_COMMANDS = Object.freeze(
+	new Set([
 		"openclaw security audit --deep",
 		"openclaw security audit --deep --json",
 		"openclaw status",
@@ -255,8 +281,8 @@ const CONTAINER_OPENCLAW_CLI_TOOL = {
 	description:
 		"Execute approved OpenClaw CLI diagnostic commands. Requires human approval " +
 		"via Telegram before execution — the tool blocks for up to 65 seconds while " +
-		"waiting for approval. Available commands: openclaw security audit --deep, " +
-		"openclaw security audit --deep --json, openclaw status, openclaw gateway status.",
+		"waiting for approval. Standalone commands work in prompt mode; gateway-dependent " +
+		"commands return an error in prompt mode (use standalone alternatives instead).",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -264,6 +290,18 @@ const CONTAINER_OPENCLAW_CLI_TOOL = {
 				type: "string",
 				description: "Full OpenClaw CLI command to execute (must be from approved list)",
 				enum: [
+					"openclaw doctor",
+					"openclaw doctor --fix",
+					"openclaw config validate",
+					"openclaw config get diagnostics",
+					"openclaw config get tools",
+					"openclaw config get models",
+					"openclaw security audit",
+					"openclaw skills list",
+					"openclaw skills check",
+					"openclaw models list",
+					"openclaw models status",
+					"openclaw plugins list",
 					"openclaw security audit --deep",
 					"openclaw security audit --deep --json",
 					"openclaw status",
@@ -906,7 +944,42 @@ async function handleOpenclawCliCall(id, args) {
 		};
 	}
 
-	// 2. Request approval from Worker
+	// 2. Check if command requires gateway and we're in prompt mode (MOL-86)
+	if (GATEWAY_DEPENDENT_COMMANDS.has(command)) {
+		let mode = "unknown";
+		try {
+			mode = require("fs").readFileSync("/tmp/openclaw_mode", "utf8").trim();
+		} catch {
+			/* marker not set — assume gateway mode (backward compat) */
+		}
+		if (mode === "prompt") {
+			sendAudit({
+				tool: "container_openclaw_cli",
+				command,
+				exitCode: null,
+				outputBytes: 0,
+				durationMs: 0,
+				blocked: true,
+				blockReason: "Command requires gateway (unavailable in prompt mode)",
+			});
+
+			return {
+				jsonrpc: "2.0",
+				id,
+				result: {
+					content: [
+						{
+							type: "text",
+							text: `Cannot run "${command}" in prompt mode — OpenClaw gateway is not running. This command requires gateway mode. Use "openclaw doctor" or "openclaw security audit" (without --deep) for config-only diagnostics.`,
+						},
+					],
+					isError: true,
+				},
+			};
+		}
+	}
+
+	// 3. Request approval from Worker
 	if (!WORKER_URL) {
 		return {
 			jsonrpc: "2.0",
