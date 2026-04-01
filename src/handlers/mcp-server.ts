@@ -804,7 +804,9 @@ async function handleToolCall(
 					server: tool.service,
 					isError: result.isError ?? false,
 					contentPreview:
-						typeof result.content === "string" ? result.content.slice(0, 500) : "[non-string]",
+						typeof result.content === "string"
+							? filterCredentials(scrubPii(result.content.slice(0, 500)))
+							: "[non-string]",
 					sessionId,
 				}),
 			});
