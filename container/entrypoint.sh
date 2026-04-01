@@ -55,6 +55,7 @@ echo "  SANDBOX_AUTH_TOKEN: $([ -n "${SANDBOX_AUTH_TOKEN:-}" ] && echo '[SET]' |
 echo "  OPENAI_API_KEY:    $([ -n "${OPENAI_API_KEY:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  CF_ACCOUNT_ID:     $([ -n "${CF_ACCOUNT_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  AWS_ACCESS_KEY_ID: $([ -n "${AWS_ACCESS_KEY_ID:-}" ] && echo '[SET]' || echo '[UNSET]')"
+echo "  OTEL_ENDPOINT:     $([ -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ] && echo '[SET]' || echo '[UNSET]')"
 echo "  Skills mount:  /root/skills"
 echo "  Sessions mount: /root/.sessions"
 echo "========================================"

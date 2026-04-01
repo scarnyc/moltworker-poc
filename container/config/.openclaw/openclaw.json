@@ -170,9 +170,30 @@
 		]
 	},
 
-	"diagnostics": { "enabled": false },
+	"diagnostics": {
+		"enabled": true,
+		"otel": {
+			"enabled": true,
+			"endpoint": "${OTEL_EXPORTER_OTLP_ENDPOINT}",
+			"headers": { "Authorization": "${OTEL_EXPORTER_OTLP_HEADERS_AUTH}" },
+			"protocol": "http/protobuf",
+			"serviceName": "openclaw-agent",
+			"traces": true,
+			"metrics": true,
+			"logs": false,
+			"sampleRate": 1.0,
+			"flushIntervalMs": 30000,
+			"captureContent": false
+		}
+	},
 	"skills": { "load": { "extraDirs": ["/root/skills", "/root/.openclaw/workspace/skills"] } },
-	"plugins": { "enabled": false },
+	"plugins": {
+		"enabled": true,
+		"allow": ["diagnostics-otel"],
+		"entries": {
+			"diagnostics-otel": { "enabled": true }
+		}
+	},
 	"mcp": {
 		"servers": {
 			"moltworker": {
