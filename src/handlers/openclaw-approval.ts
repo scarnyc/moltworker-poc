@@ -11,7 +11,7 @@ import type { Env } from "../types";
 /**
  * Authoritative allowlist of OpenClaw CLI commands permitted for container execution.
  *
- * All commands are read-only diagnostics — no mutations, no --fix flags.
+ * Includes diagnostics and config-repair commands (e.g., openclaw doctor --fix).
  * Exact string match only — no regex, no pattern matching.
  * Frozen at module load (Invariant #6).
  */
@@ -205,8 +205,11 @@ export async function handleOpenclawApprovalConsume(
 			)
 			.bind(confirmationId)
 			.run();
-	} catch {
-		// Best-effort — don't fail if consumption fails
+	} catch (err) {
+		// Best-effort — don't fail the response, but log for observability
+		console.error(
+			`consume-approval: D1 update failed for ${confirmationId}: ${err instanceof Error ? err.message : String(err)}`,
+		);
 	}
 
 	return c.json({ ok: true });

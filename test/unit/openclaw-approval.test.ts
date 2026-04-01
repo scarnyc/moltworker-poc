@@ -121,14 +121,24 @@ describe("OPENCLAW_CLI_ALLOWED_COMMANDS", () => {
 		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw gateway status")).toBe(true);
 	});
 
-	it("includes all standalone commands", () => {
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw doctor")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw doctor --fix")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw config validate")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw security audit")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw skills list")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw models list")).toBe(true);
-		expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has("openclaw plugins list")).toBe(true);
+	it("includes all 12 standalone commands", () => {
+		const standalone = [
+			"openclaw doctor",
+			"openclaw doctor --fix",
+			"openclaw config validate",
+			"openclaw config get diagnostics",
+			"openclaw config get tools",
+			"openclaw config get models",
+			"openclaw security audit",
+			"openclaw skills list",
+			"openclaw skills check",
+			"openclaw models list",
+			"openclaw models status",
+			"openclaw plugins list",
+		];
+		for (const cmd of standalone) {
+			expect(OPENCLAW_CLI_ALLOWED_COMMANDS.has(cmd)).toBe(true);
+		}
 	});
 
 	it("rejects unknown commands", () => {

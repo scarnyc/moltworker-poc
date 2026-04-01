@@ -135,8 +135,8 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
     lifecycle_ping "fuse_mounted" "R2 FUSE mounts initialized"
 
     # Hot-reload openclaw.json from R2 workspace if available (MOL-85).
-    # 5s retry loop handles FUSE readdir cache delay after R2 API write.
-    # Falls back to Docker image copy if R2 version not found.
+    # Config uploaded to R2 via `wrangler r2 object put` or sync script before container spawn.
+    # 5s retry handles FUSE readdir cache delay. Falls back to Docker image copy.
     CONFIG_SRC="/root/.openclaw/workspace/openclaw.json"
     CONFIG_WAIT=0
     CONFIG_MAX_WAIT=5
@@ -145,8 +145,16 @@ if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
         CONFIG_WAIT=$((CONFIG_WAIT + 1))
     done
     if [ -f "$CONFIG_SRC" ]; then
-        cp "$CONFIG_SRC" /root/.openclaw/openclaw.json
-        echo "  OK Config synced from R2 workspace (waited ${CONFIG_WAIT}s)"
+        # Validate JSON before overwriting — corrupted R2 upload must not replace known-good image copy
+        if node -e "JSON.parse(require('fs').readFileSync('$CONFIG_SRC','utf8'))" 2>/dev/null; then
+            if cp "$CONFIG_SRC" /root/.openclaw/openclaw.json 2>/dev/null; then
+                echo "  OK Config synced from R2 workspace (waited ${CONFIG_WAIT}s)"
+            else
+                echo "  WARN cp from R2 config failed — keeping image fallback config" >&2
+            fi
+        else
+            echo "  WARN R2 config is malformed JSON — keeping image fallback config" >&2
+        fi
     else
         echo "  INFO Using image fallback config (R2 version not found after ${CONFIG_MAX_WAIT}s)"
     fi
@@ -299,8 +307,9 @@ if [ -f "$PROMPT_FILE" ]; then
     lifecycle_ping "openclaw_starting" "prompt found, launching agent"
 
     # Set prompt-mode marker for local-tools.js mode detection (MOL-86).
-    # Gateway-dependent CLI commands check this and return immediately
-    # instead of hanging for 100s waiting for a gateway that isn't running.
+    # Written to /tmp/ (tmpfs, not persisted). In gateway mode, this file
+    # is never created — local-tools.js treats missing marker as gateway
+    # mode for backward compatibility.
     echo "prompt" > /tmp/openclaw_mode
 
     echo "Running OpenClaw agent..."

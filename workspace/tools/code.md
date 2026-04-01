@@ -44,7 +44,7 @@ Execute approved OpenClaw CLI diagnostic commands. Requires human approval via T
 - `openclaw gateway status` — gateway health
 
 ### Tips
-- The tool blocks during the approval poll (up to 65s) — this is normal
+- All commands (standalone and gateway-dependent) require Telegram HITL approval — blocks up to 65s during poll
 - If approval times out, re-submit the command
 - Gateway-dependent commands return an immediate error in prompt mode (instead of hanging)
 - Use `openclaw doctor` or `openclaw security audit` (no --deep) for prompt-mode diagnostics

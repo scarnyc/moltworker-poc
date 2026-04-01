@@ -333,6 +333,14 @@ const OPENCLAW_ALLOWED_COMMANDS = new Set([
 	"openclaw gateway status",
 ]);
 
+// Gateway-dependent commands — KEEP IN SYNC with container/local-tools.js
+const GATEWAY_DEPENDENT_COMMANDS = new Set([
+	"openclaw security audit --deep",
+	"openclaw security audit --deep --json",
+	"openclaw status",
+	"openclaw gateway status",
+]);
+
 function validateOpenclawCliInput(command: string): string | null {
 	if (!OPENCLAW_ALLOWED_COMMANDS.has(command)) {
 		return "Command not in approved diagnostic allowlist";
@@ -1494,6 +1502,34 @@ describe("container_openclaw_cli", () => {
 			expect(validateOpenclawCliInput("openclaw statusx")).toBe(
 				"Command not in approved diagnostic allowlist",
 			);
+		});
+	});
+
+	describe("GATEWAY_DEPENDENT_COMMANDS", () => {
+		it("is a strict subset of OPENCLAW_ALLOWED_COMMANDS", () => {
+			for (const cmd of GATEWAY_DEPENDENT_COMMANDS) {
+				expect(OPENCLAW_ALLOWED_COMMANDS.has(cmd)).toBe(true);
+			}
+			expect(GATEWAY_DEPENDENT_COMMANDS.size).toBeLessThan(OPENCLAW_ALLOWED_COMMANDS.size);
+		});
+
+		it("has exactly 4 commands", () => {
+			expect(GATEWAY_DEPENDENT_COMMANDS.size).toBe(4);
+		});
+
+		it("standalone commands are NOT gateway-dependent", () => {
+			const standalone = [
+				"openclaw doctor",
+				"openclaw doctor --fix",
+				"openclaw config validate",
+				"openclaw security audit",
+				"openclaw skills list",
+				"openclaw models list",
+				"openclaw plugins list",
+			];
+			for (const cmd of standalone) {
+				expect(GATEWAY_DEPENDENT_COMMANDS.has(cmd)).toBe(false);
+			}
 		});
 	});
 
