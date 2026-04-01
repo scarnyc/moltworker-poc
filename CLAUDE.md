@@ -14,14 +14,15 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | Wave | PR | Tests | Status |
 |------|-----|-------|--------|
 | 20 | #60 | 1888 | Merged — OTel tracing: Worker auto-instrumentation + OpenClaw diagnostics-otel |
-| 21 | — | 1928 | Pending — Axiom backend + custom Worker spans (tool exec, LLM proxy, HITL, container lifecycle) |
+| 21 | #62 | 1928 | Merged — Axiom backend + custom Worker spans (tool exec, LLM proxy, HITL, container lifecycle) |
+| 22 | #63 | 1982 | Merged — container config hot-reload + CLI mode detection (MOL-85, MOL-86) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1928 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1982 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
