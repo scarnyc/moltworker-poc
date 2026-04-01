@@ -363,6 +363,30 @@ describe("MCP Client Gateway", () => {
 			expect(result.isError).toBe(true);
 			expect(result.content).toContain("406");
 		});
+
+		it("invokes onResult callback on timeout", async () => {
+			const onResult = vi.fn();
+			mockFetch.mockRejectedValueOnce(
+				new DOMException("The operation was aborted", "AbortError"),
+			);
+
+			await callExternalTool("context7", "test-tool", {}, { fetch: mockFetch, onResult });
+			expect(onResult).toHaveBeenCalledOnce();
+			const [, , result] = onResult.mock.calls[0];
+			expect(result.isError).toBe(true);
+			expect(result.content).toContain("timed out");
+		});
+
+		it("invokes onResult callback on network error", async () => {
+			const onResult = vi.fn();
+			mockFetch.mockRejectedValueOnce(new Error("Connection refused"));
+
+			await callExternalTool("context7", "test-tool", {}, { fetch: mockFetch, onResult });
+			expect(onResult).toHaveBeenCalledOnce();
+			const [, , result] = onResult.mock.calls[0];
+			expect(result.isError).toBe(true);
+			expect(result.content).toContain("Connection refused");
+		});
 	});
 
 	describe("parseSseResponse", () => {

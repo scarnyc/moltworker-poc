@@ -281,28 +281,34 @@ async function callRemoteTool(
 			console.error(
 				`[mcp-client] timeout: server="${server.name}" tool="${toolName}" timeout=${timeout}ms`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `External MCP server ${server.name} timed out after ${timeout}ms`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 		if (err instanceof EgressError) {
 			console.error(
 				`[mcp-client] SECURITY: egress_error server="${server.name}" tool="${toolName}" reason="${err.message}"`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `External MCP server ${server.name} blocked by egress policy: ${err.message}`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 		const message = err instanceof Error ? err.message : String(err);
 		console.error(
 			`[mcp-client] fetch_error: server="${server.name}" tool="${toolName}" error="${message}"`,
 		);
-		return {
+		const result: ToolResult = {
 			content: `External MCP call failed: ${message}`,
 			isError: true,
 		};
+		deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+		return result;
 	} finally {
 		clearTimeout(timer);
 	}
