@@ -43,20 +43,38 @@ export class OpenClawContainer extends Container<Env> {
 			console.error("onActivityExpired: getState() failed, defaulting to extend:", err);
 		}
 
-		const extensions = ((await this.ctx.storage.get<number>(EXTENSIONS_STORAGE_KEY)) ?? 0) + 1;
-		await this.ctx.storage.put(EXTENSIONS_STORAGE_KEY, extensions);
+		// Extension counter — wrapped in try/catch because ctx.storage can fail
+		// for the same reasons getState() can. Default to extensions=1 (safe side).
+		let extensions = 1;
+		try {
+			extensions = ((await this.ctx.storage.get<number>(EXTENSIONS_STORAGE_KEY)) ?? 0) + 1;
+			await this.ctx.storage.put(EXTENSIONS_STORAGE_KEY, extensions);
+		} catch (storageErr) {
+			console.error(
+				"onActivityExpired: DO storage read/write failed, assuming extensions=1:",
+				storageErr,
+			);
+		}
 
 		const decision = shouldStopContainer(status, extensions, MAX_EXTENSIONS);
 
 		if (decision === "stop") {
 			console.log(`Container activity expired, state=${status} — stopping`);
-			await this.stop();
+			try {
+				await this.stop();
+			} catch (stopErr) {
+				console.error("onActivityExpired: this.stop() failed:", stopErr);
+			}
 			return;
 		}
 
 		if (decision === "max-exceeded") {
 			console.log(`Container exceeded max extensions (${MAX_EXTENSIONS}) — force stopping`);
-			await this.stop();
+			try {
+				await this.stop();
+			} catch (stopErr) {
+				console.error("onActivityExpired: this.stop() failed after max extensions:", stopErr);
+			}
 			return;
 		}
 
@@ -67,10 +85,9 @@ export class OpenClawContainer extends Container<Env> {
 	}
 
 	override onStart() {
-		// NOTE: R2 FUSE credentials are now injected via envVars in
-		// createOpenClawContainer() — NOT here. onStart() runs AFTER
-		// startContainerIfNotRunning(), so setting this.envVars here
-		// is too late (the container has already started).
+		// Reset extension counter for the new session — DO storage persists across
+		// sessions, so a reused DO would start with stale count from previous session.
+		this.ctx.storage.delete(EXTENSIONS_STORAGE_KEY);
 		console.log("OpenClaw container started");
 	}
 

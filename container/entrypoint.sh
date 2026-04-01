@@ -7,7 +7,7 @@ set -euo pipefail
 # Three modes:
 # 1. Prompt mode  — prompt file exists → run briefing
 # 2. Gateway mode — OPENCLAW_MODE=gateway → run interactive server
-# 3. Fallback     — sleep infinity (Worker-driven mode, backward compat)
+# 3. Fallback     — bounded sleep (5 min), then clean exit
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -184,9 +184,12 @@ echo "  RESPONSE_FILE: ${RESPONSE_FILE}"
 
 # ---------------------------------------------------------------------------
 # SIGTERM trap — defense-in-depth for graceful shutdown.
-# The @cloudflare/containers SDK sends SIGTERM (not SIGKILL) when sleepAfter
-# expires or this.stop() is called. Bash subtlety: when waiting on a foreground
-# child (openclaw agent), SIGTERM is deferred until the child exits.
+# The SDK calls onActivityExpired() when sleepAfter expires. Our override
+# self-extends while the container is running. SIGTERM arrives when:
+# (a) the DO calls this.stop() (max extensions exceeded or container stopped),
+# (b) CF platform-level shutdown. Bash subtlety: when waiting on a foreground
+# child (openclaw agent), the trap only runs AFTER the child exits — it cannot
+# interrupt a stuck openclaw process. The 2h hard cap is the real enforcement.
 # ---------------------------------------------------------------------------
 CALLBACK_SENT=false
 
@@ -205,7 +208,7 @@ graceful_shutdown() {
                 -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
                 --aws-sigv4 "aws:amz:auto:s3" \
                 -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                --data-binary "@${LOCAL_RESPONSE}" --max-time 5 2>/dev/null || true
+                --data-binary "@${LOCAL_RESPONSE}" --max-time 5 2>/dev/null || echo "WARN: Emergency R2 upload failed" >&2
         fi
         # Send emergency callback with SIGTERM exit code
         curl -sf -o /dev/null -X POST \
@@ -213,7 +216,8 @@ graceful_shutdown() {
             -H "Authorization: Bearer ${SANDBOX_AUTH_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "{\"sessionId\":\"${SESSION_ID}\",\"exitCode\":143}" \
-            --max-time 5 2>/dev/null || true
+            --max-time 5 2>/dev/null || echo "WARN: Emergency callback delivery failed" >&2
+        CALLBACK_SENT=true
     fi
     exit 143
 }
