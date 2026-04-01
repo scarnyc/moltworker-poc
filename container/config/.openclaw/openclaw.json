@@ -175,6 +175,7 @@
 		"otel": {
 			"enabled": true,
 			"endpoint": "${OTEL_EXPORTER_OTLP_ENDPOINT}",
+			"headers": { "Authorization": "${OTEL_EXPORTER_OTLP_HEADERS_AUTH}" },
 			"protocol": "http/protobuf",
 			"serviceName": "openclaw-agent",
 			"traces": true,

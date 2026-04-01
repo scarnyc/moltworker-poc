@@ -195,6 +195,17 @@ describe("OpenClawContainer", () => {
 			expect(startCall.envVars).not.toHaveProperty("OTEL_EXPORTER_OTLP_HEADERS_AUTH");
 		});
 
+		it("omits OTel auth header when endpoint is not set even if auth is configured", async () => {
+			const env = makeEnv({
+				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "Bearer orphan-token",
+			});
+			await createOpenClawContainer(env, DEFAULT_PARAMS);
+
+			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
+			expect(startCall.envVars).not.toHaveProperty("OTEL_EXPORTER_OTLP_ENDPOINT");
+			expect(startCall.envVars).not.toHaveProperty("OTEL_EXPORTER_OTLP_HEADERS_AUTH");
+		});
+
 		it("never exposes Worker-only secrets to the container", async () => {
 			const env = makeEnv();
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
@@ -217,18 +228,36 @@ describe("OpenClawContainer", () => {
 			expect(envString).not.toContain("ATATT");
 		});
 
-		it("OpenClawContainerEnv type includes SANDBOX_AUTH_TOKEN and WORKER_URL", () => {
+		it("OpenClawContainerEnv type includes required keys and allows optional OTel/R2 keys", () => {
 			const env = makeEnv();
-			type EnvKeys = keyof OpenClawContainerEnv;
 
-			const allowedKeys: EnvKeys[] = [
+			// Required keys always present
+			const requiredKeys: (keyof OpenClawContainerEnv)[] = [
 				"CONTAINERS",
 				"R2_SKILLS",
 				"R2_SESSIONS",
 				"SANDBOX_AUTH_TOKEN",
 				"WORKER_URL",
 			];
-			expect(Object.keys(env).sort()).toEqual(allowedKeys.sort());
+			expect(Object.keys(env).sort()).toEqual(requiredKeys.sort());
+
+			// Optional keys accepted by the type (R2 + OTel)
+			const envWithOptional = makeEnv({
+				CF_ACCOUNT_ID: "cf-123",
+				R2_ACCESS_KEY_ID: "r2-key",
+				R2_SECRET_ACCESS_KEY: "r2-secret",
+				OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com/v1",
+				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "Bearer tok",
+			});
+			const allKeys = Object.keys(envWithOptional).sort();
+			for (const k of requiredKeys) {
+				expect(allKeys).toContain(k);
+			}
+			expect(allKeys).toContain("CF_ACCOUNT_ID");
+			expect(allKeys).toContain("R2_ACCESS_KEY_ID");
+			expect(allKeys).toContain("R2_SECRET_ACCESS_KEY");
+			expect(allKeys).toContain("OTEL_EXPORTER_OTLP_ENDPOINT");
+			expect(allKeys).toContain("OTEL_EXPORTER_OTLP_HEADERS_AUTH");
 		});
 
 		it("returned container instance has destroy method that calls stub.destroy", async () => {

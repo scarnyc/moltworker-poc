@@ -3,8 +3,9 @@
 // OpenClaw drives the agent loop inside the container (enableInternet: true).
 // Container calls Worker's /api/mcp for tools and /api/sandbox/llm for LLM.
 // Container receives no LLM/SaaS API keys — OPENAI_API_KEY is "placeholder".
-// Container gets 10 env vars: SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth,
-// placeholder key, Google read-only token, R2 FUSE credentials (3).
+// Container gets 9 base env vars (SESSION_ID, OPENCLAW_HOME, proxy URLs, sandbox auth,
+// placeholder key, Google read-only token, GIT_ACCESS_TIER), +3 R2 FUSE credentials
+// when configured, +2 OTel tracing vars when endpoint is set. Max: 14.
 
 import type { BrowserWorker } from "@cloudflare/playwright";
 
