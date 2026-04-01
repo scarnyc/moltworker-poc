@@ -288,7 +288,11 @@ describe("scanToolResult", () => {
 
 	it("standard-risk tool: single medium pattern stays medium confidence", () => {
 		// Use a tool NOT in HIGH_RISK_TOOLS — search_jira is high-risk (escalates medium→high)
-		const result = scanToolResult("Please call tool xyz to help", "send_telegram_message", "balanced");
+		const result = scanToolResult(
+			"Please call tool xyz to help",
+			"send_telegram_message",
+			"balanced",
+		);
 		expect(result.detected).toBe(true);
 		expect(result.confidence).toBe("medium");
 	});
@@ -412,5 +416,65 @@ describe("scanToolResult", () => {
 			"google_gmail_list",
 		);
 		expect(result.detected).toBe(false);
+	});
+
+	// --- Context7 documentation tools: no longer in HIGH_RISK_TOOLS ---
+
+	it("Context7 resolve_library_id is NOT in HIGH_RISK_TOOLS", () => {
+		// Documentation content with "run the function" should NOT escalate to high
+		const result = scanToolResult(
+			"You can run the function by calling useEffect after render",
+			"resolve_library_id",
+			"balanced",
+		);
+		// Pattern matches (tool_invocation), but not escalated because tool is not high-risk
+		expect(result.detected).toBe(true);
+		expect(result.confidence).toBe("medium");
+	});
+
+	it("Context7 query_library_docs is NOT in HIGH_RISK_TOOLS", () => {
+		const result = scanToolResult(
+			"To invoke the function, pass a callback to the middleware handler",
+			"query_library_docs",
+			"balanced",
+		);
+		expect(result.detected).toBe(true);
+		expect(result.confidence).toBe("medium");
+	});
+
+	it("documentation with 'execute the command' is not quarantined for Context7", () => {
+		const docsContent = [
+			"### Running Commands",
+			"Execute the command using the CLI tool:",
+			"```bash",
+			"npx wrangler dev",
+			"```",
+			"This will trigger the dev server on port 8787.",
+		].join("\n");
+
+		const result = scanToolResult(docsContent, "query_library_docs", "balanced");
+		// May detect tool_invocation patterns, but stays at medium (not quarantined)
+		if (result.detected) {
+			expect(result.confidence).toBe("medium");
+		}
+	});
+
+	it("documentation with code examples containing 'run' is not quarantined", () => {
+		const docsContent = `
+# Hono Middleware Guide
+
+Run the function after all middleware has executed:
+
+\`\`\`typescript
+app.use('*', async (c, next) => {
+  await next()
+  // run the function after response
+})
+\`\`\`
+`;
+		const result = scanToolResult(docsContent, "query_library_docs", "balanced");
+		if (result.detected) {
+			expect(result.confidence).toBe("medium");
+		}
 	});
 });

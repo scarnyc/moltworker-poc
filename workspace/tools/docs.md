@@ -6,7 +6,7 @@ Look up live library documentation and code examples via Context7.
 Resolve a package/library name to a Context7-compatible library ID.
 Call this FIRST, then pass the result to `query_library_docs`.
 
-**Input:** libraryName (string, required), query (string, optional — context for ranking)
+**Input:** libraryName (string, required), query (string, required — context for ranking)
 **Output:** Matching library IDs with descriptions and snippet counts.
 **Credential:** None (public API)
 **Policy:** allow (auto-approved)

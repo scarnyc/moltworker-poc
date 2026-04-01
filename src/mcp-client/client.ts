@@ -4,6 +4,9 @@
  * Uses raw fetch() with JSON-RPC 2.0 over HTTP POST (Streamable HTTP transport).
  * This avoids bundling the full MCP SDK client in the Worker.
  *
+ * Supports both JSON and SSE (text/event-stream) responses per the MCP spec.
+ * Context7 requires Accept header to include both content types or returns 406.
+ *
  * Currently stateless — each callTool() is an independent HTTP request, since
  * Context7's endpoint does not require session init. Servers requiring session
  * management (e.g., Granola) use a dedicated client class.
@@ -44,6 +47,8 @@ type JsonRpcResponse = z.infer<typeof JsonRpcResponseSchema>;
 
 export interface McpClientDeps {
 	fetch: typeof globalThis.fetch;
+	/** Optional callback for result auditing — receives server name, tool name, result, and duration. */
+	onResult?: (server: string, tool: string, result: ToolResult, durationMs: number) => void;
 }
 
 const defaultDeps: McpClientDeps = {
@@ -74,6 +79,35 @@ export async function callExternalTool(
 }
 
 /**
+ * Parse an SSE (Server-Sent Events) response body into a JSON-RPC object.
+ *
+ * MCP Streamable HTTP servers may return text/event-stream with JSON-RPC messages
+ * in SSE `data:` lines. Each event has `event: message` and `data: {json}`.
+ * We extract the last JSON-RPC response from the stream.
+ */
+export async function parseSseResponse(response: Response): Promise<unknown> {
+	const text = await response.text();
+	const lines = text.split("\n");
+	let lastData: string | null = null;
+
+	for (const line of lines) {
+		const trimmed = line.trim();
+		if (trimmed.startsWith("data:")) {
+			const payload = trimmed.slice(5).trim();
+			if (payload && payload !== "[DONE]") {
+				lastData = payload;
+			}
+		}
+	}
+
+	if (!lastData) {
+		throw new SyntaxError("SSE response contained no data events");
+	}
+
+	return JSON.parse(lastData);
+}
+
+/**
  * Low-level: call a tool on a specific external MCP server.
  */
 async function callRemoteTool(
@@ -84,6 +118,7 @@ async function callRemoteTool(
 ): Promise<ToolResult> {
 	const requestId = crypto.randomUUID();
 	const timeout = server.timeout ?? 30_000;
+	const startTime = Date.now();
 
 	const body = JSON.stringify({
 		jsonrpc: "2.0",
@@ -94,7 +129,7 @@ async function callRemoteTool(
 
 	const headers: Record<string, string> = {
 		"Content-Type": "application/json",
-		Accept: "application/json",
+		Accept: "application/json, text/event-stream",
 		...(server.headers ?? {}),
 	};
 
@@ -127,24 +162,48 @@ async function callRemoteTool(
 			console.error(
 				`[mcp-client] http_error: server="${server.name}" tool="${toolName}" status=${response.status}`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `External MCP server ${server.name} returned ${response.status}: ${response.statusText}`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 
-		// Parse JSON separately — HTML error pages from load balancers produce cryptic SyntaxErrors
+		// Detect response format from Content-Type header (MCP Streamable HTTP spec)
+		const contentType = response.headers.get("content-type") ?? "";
 		let rawJson: unknown;
-		try {
-			rawJson = await response.json();
-		} catch (parseErr) {
-			console.error(
-				`[mcp-client] json_parse_error: server="${server.name}" tool="${toolName}" status=${response.status}`,
-			);
-			return {
-				content: `External MCP server ${server.name} returned invalid JSON (HTTP ${response.status}). The server may be returning an error page.`,
-				isError: true,
-			};
+
+		if (contentType.includes("text/event-stream")) {
+			// SSE response — parse events to extract JSON-RPC message
+			try {
+				rawJson = await parseSseResponse(response);
+			} catch (sseErr) {
+				console.error(
+					`[mcp-client] sse_parse_error: server="${server.name}" tool="${toolName}" error="${sseErr instanceof Error ? sseErr.message : sseErr}"`,
+				);
+				const result: ToolResult = {
+					content: `External MCP server ${server.name} returned unparseable SSE response`,
+					isError: true,
+				};
+				deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+				return result;
+			}
+		} else {
+			// JSON response (default)
+			try {
+				rawJson = await response.json();
+			} catch (parseErr) {
+				console.error(
+					`[mcp-client] json_parse_error: server="${server.name}" tool="${toolName}" status=${response.status}`,
+				);
+				const result: ToolResult = {
+					content: `External MCP server ${server.name} returned invalid JSON (HTTP ${response.status}). The server may be returning an error page.`,
+					isError: true,
+				};
+				deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+				return result;
+			}
 		}
 
 		// Validate JSON-RPC response structure with Zod (external input — per codebase convention)
@@ -153,10 +212,12 @@ async function callRemoteTool(
 			console.error(
 				`[mcp-client] invalid_jsonrpc: server="${server.name}" tool="${toolName}" issues=${JSON.stringify(parsed.error.issues).slice(0, 300)}`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `External MCP server ${server.name} returned invalid JSON-RPC response`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 
 		const json: JsonRpcResponse = parsed.data;
@@ -166,20 +227,24 @@ async function callRemoteTool(
 			console.error(
 				`[mcp-client] id_mismatch: server="${server.name}" tool="${toolName}" expected="${requestId}" got="${json.id}"`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `JSON-RPC response ID mismatch: expected ${requestId}, got ${json.id}`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 
 		if (json.error) {
 			console.error(
 				`[mcp-client] jsonrpc_error: server="${server.name}" tool="${toolName}" code=${json.error.code} message="${json.error.message}"`,
 			);
-			return {
+			const result: ToolResult = {
 				content: `External MCP error [${json.error.code}]: ${json.error.message}`,
 				isError: true,
 			};
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 
 		// Extract text content from MCP response
@@ -192,16 +257,25 @@ async function callRemoteTool(
 				console.warn(
 					`[mcp-client] no_text_content: server="${server.name}" tool="${toolName}" — content array has no text entries`,
 				);
-				return { content: "No text content returned from external MCP server", isError: true };
+				const result: ToolResult = {
+					content: "No text content returned from external MCP server",
+					isError: true,
+				};
+				deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+				return result;
 			}
-			return { content: textParts.join("\n") };
+			const result: ToolResult = { content: textParts.join("\n") };
+			deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+			return result;
 		}
 
 		// Non-standard response format — log and flag as error
 		console.warn(
 			`[mcp-client] unexpected_response_format: server="${server.name}" tool="${toolName}" — no content array in result`,
 		);
-		return { content: JSON.stringify(json.result ?? {}), isError: true };
+		const result: ToolResult = { content: JSON.stringify(json.result ?? {}), isError: true };
+		deps.onResult?.(server.name, toolName, result, Date.now() - startTime);
+		return result;
 	} catch (err) {
 		if (err instanceof DOMException && err.name === "AbortError") {
 			console.error(
