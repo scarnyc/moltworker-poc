@@ -11,12 +11,26 @@ import type { Env } from "../types";
 /**
  * Authoritative allowlist of OpenClaw CLI commands permitted for container execution.
  *
- * All commands are read-only diagnostics — no mutations, no --fix flags.
+ * Includes diagnostics and config-repair commands (e.g., openclaw doctor --fix).
  * Exact string match only — no regex, no pattern matching.
  * Frozen at module load (Invariant #6).
  */
 export const OPENCLAW_CLI_ALLOWED_COMMANDS = Object.freeze(
 	new Set([
+		// Standalone (no gateway required) — KEEP IN SYNC with container/local-tools.js
+		"openclaw doctor",
+		"openclaw doctor --fix",
+		"openclaw config validate",
+		"openclaw config get diagnostics",
+		"openclaw config get tools",
+		"openclaw config get models",
+		"openclaw security audit",
+		"openclaw skills list",
+		"openclaw skills check",
+		"openclaw models list",
+		"openclaw models status",
+		"openclaw plugins list",
+		// Gateway-dependent
 		"openclaw security audit --deep",
 		"openclaw security audit --deep --json",
 		"openclaw status",
@@ -191,8 +205,11 @@ export async function handleOpenclawApprovalConsume(
 			)
 			.bind(confirmationId)
 			.run();
-	} catch {
-		// Best-effort — don't fail if consumption fails
+	} catch (err) {
+		// Best-effort — don't fail the response, but log for observability
+		console.error(
+			`consume-approval: D1 update failed for ${confirmationId}: ${err instanceof Error ? err.message : String(err)}`,
+		);
 	}
 
 	return c.json({ ok: true });
