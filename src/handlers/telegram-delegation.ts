@@ -351,9 +351,9 @@ export async function handleTelegramDelegation(
 				`[telegram-delegation] Failed to write spawn audit log: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
 			);
 		}
-		// Container cleanup: entrypoint runs `sleep infinity` after callback, then
-		// CF runtime auto-destroys after `defaultSleepAfter: 10m` inactivity timeout.
-		// Explicit destroy is not needed — the callback handler has no DO reference.
+		// Container cleanup: entrypoint exits 60s after callback. onActivityExpired()
+		// override self-extends while process is running, then stops on next cycle
+		// after exit. Hard cap: 2h (MAX_EXTENSIONS=12 × 10m). No explicit destroy needed.
 	} catch (error) {
 		// Clean up container on spawn failure
 		if (container) {

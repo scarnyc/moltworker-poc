@@ -10,7 +10,7 @@
  *   #2 — every stage audited in D1 via AuditLogger
  *   #9 — rate limiting delegated to AI Gateway; one concurrent session
  *   #10 — scrubPii() redacts PII patterns (SSN, phone, email) from outbound messages
- *   #11 — container defaultSleepAfter (10m) + poll timeout (5 min) bound total execution time
+ *   #11 — container onActivityExpired() self-extends while agent is running (2h hard cap); poll timeout (5 min) bounds scheduled session wait
  */
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
