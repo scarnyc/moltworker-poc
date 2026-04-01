@@ -23,6 +23,8 @@
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
 import { createOpenClawContainer } from "../container/openclaw-container";
 import type { ContainerInstance } from "../container/openclaw-container";
+import { SpanAttr } from "../observability/attributes";
+import { withSpan } from "../observability/tracer";
 import type { HotCacheResult } from "../memory/hot-cache";
 import { updateMemoryHotCache } from "../memory/hot-cache";
 import { filterCredentials } from "../security/credential-filter";
@@ -330,10 +332,23 @@ export async function handleTelegramDelegation(
 			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 		};
 
-		container = await deps.createContainer(containerEnv, {
-			sessionId,
-			googleReadOnlyToken,
-		});
+		const spawnStart = Date.now();
+		container = await withSpan(
+			"container.lifecycle.spawn",
+			{
+				[SpanAttr.CONTAINER_SESSION_ID]: sessionId,
+				[SpanAttr.REQUEST_ID]: requestId,
+			},
+			async (span) => {
+				const c = await deps.createContainer(containerEnv, {
+					sessionId,
+					googleReadOnlyToken,
+				});
+				span.setAttribute(SpanAttr.CONTAINER_ID, c.id);
+				span.setAttribute(SpanAttr.CONTAINER_SPAWN_DURATION_MS, Date.now() - spawnStart);
+				return c;
+			},
+		);
 
 		// 5. Container spawned — it will call /api/sandbox/delegation-callback when done
 		try {

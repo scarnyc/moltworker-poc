@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import type { ResolveConfigFn } from "@microlabs/otel-cf-workers";
+import { instrument } from "@microlabs/otel-cf-workers";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
@@ -76,9 +78,26 @@ app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExpo
 app.post("/api/admin/memory/observe", adminAuth(), handleMemoryObserve);
 app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
 
-export default {
+// OTel instrumentation — wraps fetch + scheduled handlers.
+// Graceful no-op when OTEL_EXPORTER_OTLP_ENDPOINT is not set.
+const otelConfig: ResolveConfigFn = (env: Record<string, unknown>, _trigger) => {
+	const endpoint = (env.OTEL_EXPORTER_OTLP_ENDPOINT as string) || "";
+	const token = (env.OTEL_EXPORTER_OTLP_HEADERS_AUTH as string) || "";
+	return {
+		exporter: {
+			url: endpoint ? `${endpoint}/v1/traces` : "",
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"X-Axiom-Dataset": "moltworker-traces",
+			},
+		},
+		service: { name: "moltworker-worker" },
+	};
+};
+
+const workerHandler = {
 	fetch: app.fetch,
-	scheduled: async (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+	scheduled: async (event: ScheduledController, env: Env, ctx: ExecutionContext) => {
 		// Log every cron invocation to D1 before dispatching — proves cron delivery
 		console.log(`[worker] Cron fired: "${event.cron}" at ${new Date().toISOString()}`);
 		try {
@@ -122,3 +141,5 @@ export default {
 		await handleScheduled(env, ctx);
 	},
 };
+
+export default instrument(workerHandler, otelConfig);

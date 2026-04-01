@@ -175,7 +175,10 @@
 		"otel": {
 			"enabled": true,
 			"endpoint": "${OTEL_EXPORTER_OTLP_ENDPOINT}",
-			"headers": { "Authorization": "${OTEL_EXPORTER_OTLP_HEADERS_AUTH}" },
+			"headers": {
+				"Authorization": "Bearer ${OTEL_EXPORTER_OTLP_HEADERS_AUTH}",
+				"X-Axiom-Dataset": "moltworker-traces"
+			},
 			"protocol": "http/protobuf",
 			"serviceName": "openclaw-agent",
 			"traces": true,

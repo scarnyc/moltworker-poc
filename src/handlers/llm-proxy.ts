@@ -1,4 +1,6 @@
 import type { Context } from "hono";
+import { SpanAttr } from "../observability/attributes";
+import { withSpan } from "../observability/tracer";
 import { detectCacheUsage, getCacheStrategy } from "../routing/prompt-cache";
 import {
 	ModelNameSchema,
@@ -223,12 +225,29 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
 	try {
-		const response = await fetch(transformedRequest.url, {
-			method: "POST",
-			headers: transformedRequest.headers,
-			body: transformedRequest.body,
-			signal: controller.signal,
-		});
+		const llmStart = Date.now();
+		const response = await withSpan(
+			"llm.proxy.request",
+			{
+				[SpanAttr.LLM_PROVIDER]: provider.name,
+				[SpanAttr.LLM_MODEL]: model,
+				[SpanAttr.LLM_PATH]: pathSuffix,
+				[SpanAttr.LLM_STREAM]: !!body.stream,
+				[SpanAttr.SESSION_ID]: sessionId,
+				[SpanAttr.REQUEST_ID]: requestId,
+			},
+			async (span) => {
+				const resp = await fetch(transformedRequest.url, {
+					method: "POST",
+					headers: transformedRequest.headers,
+					body: transformedRequest.body,
+					signal: controller.signal,
+				});
+				span.setAttribute(SpanAttr.LLM_STATUS_CODE, resp.status);
+				span.setAttribute(SpanAttr.LLM_DURATION_MS, Date.now() - llmStart);
+				return resp;
+			},
+		);
 		clearTimeout(timeoutId);
 
 		// Handle AI Gateway Guardrails blocks (2016 = prompt blocked, 2017 = response blocked)
