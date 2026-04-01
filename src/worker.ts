@@ -78,14 +78,27 @@ app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExpo
 app.post("/api/admin/memory/observe", adminAuth(), handleMemoryObserve);
 app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
 
-// OTel instrumentation — wraps fetch + scheduled handlers.
-// Graceful no-op when OTEL_EXPORTER_OTLP_ENDPOINT is not set.
+// OTel instrumentation — wraps all exported handlers (fetch, scheduled).
+// Traces silently discarded when OTEL_EXPORTER_OTLP_ENDPOINT is not set.
 const otelConfig: ResolveConfigFn = (env: Record<string, unknown>, _trigger) => {
 	const endpoint = (env.OTEL_EXPORTER_OTLP_ENDPOINT as string) || "";
 	const token = (env.OTEL_EXPORTER_OTLP_HEADERS_AUTH as string) || "";
+	if (!endpoint) {
+		// No endpoint — use a sampling rate of 0 to prevent span creation entirely
+		return {
+			exporter: { url: "https://localhost/__noop__", headers: {} as Record<string, string> },
+			service: { name: "moltworker-worker" },
+			sampling: { headSampler: { acceptRemote: false, ratio: 0 } },
+		};
+	}
+	if (!token) {
+		console.error(
+			"[otel] OTEL_EXPORTER_OTLP_ENDPOINT is set but OTEL_EXPORTER_OTLP_HEADERS_AUTH is empty — span export will fail with 401",
+		);
+	}
 	return {
 		exporter: {
-			url: endpoint ? `${endpoint}/v1/traces` : "",
+			url: `${endpoint}/v1/traces`,
 			headers: {
 				Authorization: `Bearer ${token}`,
 				"X-Axiom-Dataset": "moltworker-traces",
@@ -106,8 +119,11 @@ const workerHandler = {
 			)
 				.bind(crypto.randomUUID(), "cron_dispatch", "cron", JSON.stringify({ cron: event.cron }))
 				.run();
-		} catch {
-			/* best-effort — don't block cron dispatch on audit failure */
+		} catch (err) {
+			console.error(
+				"[worker] Cron audit write failed (non-fatal):",
+				err instanceof Error ? err.message : err,
+			);
 		}
 
 		// Dispatch based on cron schedule:
@@ -125,8 +141,11 @@ const workerHandler = {
 						{ text: `Memory consolidation error: ${result.error}` },
 						env,
 					);
-				} catch {
-					/* best-effort notification */
+				} catch (notifyErr) {
+					console.error(
+						"[worker] Consolidation notification failed (non-fatal):",
+						notifyErr instanceof Error ? notifyErr.message : notifyErr,
+					);
 				}
 			}
 			return;

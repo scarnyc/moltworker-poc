@@ -233,6 +233,7 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 				[SpanAttr.LLM_MODEL]: model,
 				[SpanAttr.LLM_PATH]: pathSuffix,
 				[SpanAttr.LLM_STREAM]: !!body.stream,
+				[SpanAttr.LLM_STREAM_ORIGINAL]: originalStream,
 				[SpanAttr.SESSION_ID]: sessionId,
 				[SpanAttr.REQUEST_ID]: requestId,
 			},

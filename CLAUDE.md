@@ -93,14 +93,14 @@ Remaining to complete later:
 | 18 | #56 | 1865 | Merged — MCP client gateway, Context7 integration, 41 tools |
 | 19 | #57 | 1885 | Merged — get_current_datetime tool for time-aware operations |
 | 20 | #60 | 1888 | Merged — OTel tracing: Worker auto-instrumentation + OpenClaw diagnostics-otel |
-| 21 | — | 1925 | Pending — Axiom backend + custom Worker spans (tool exec, LLM proxy, HITL, container lifecycle) |
+| 21 | — | 1928 | Pending — Axiom backend + custom Worker spans (tool exec, LLM proxy, HITL, container lifecycle) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1925 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (1928 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .

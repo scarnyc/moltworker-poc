@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { SpanStatusCode } from "@opentelemetry/api";
 import { SpanAttr } from "../observability/attributes";
 import { withSpan } from "../observability/tracer";
 import { pollConfirmation, requestConfirmation } from "../security/confirmation-gate";
@@ -582,6 +583,10 @@ async function handleToolCall(
 								`[${requestId}] HITL: pollConfirmation failed for confirmation="${confirmation.confirmationId}"`,
 								pollErr instanceof Error ? pollErr.message : pollErr,
 							);
+							pollSpan.setStatus({
+								code: SpanStatusCode.ERROR,
+								message: pollErr instanceof Error ? pollErr.message : String(pollErr),
+							});
 							break;
 						}
 					}

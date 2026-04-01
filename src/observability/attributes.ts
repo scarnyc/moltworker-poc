@@ -17,20 +17,15 @@ export const SpanAttr = {
 	LLM_MODEL: "llm.model",
 	LLM_PATH: "llm.path",
 	LLM_STREAM: "llm.stream",
-	LLM_CACHE_HIT: "llm.cache_hit",
-	LLM_CACHED_TOKENS: "llm.cached_tokens",
-	LLM_PROMPT_TOKENS: "llm.prompt_tokens",
-	LLM_COMPLETION_TOKENS: "llm.completion_tokens",
+	LLM_STREAM_ORIGINAL: "llm.stream_original",
 	LLM_DURATION_MS: "llm.duration_ms",
 	LLM_STATUS_CODE: "llm.status_code",
-	LLM_GUARDRAILS_BLOCKED: "llm.guardrails_blocked",
 
 	// HITL confirmation
 	HITL_CONFIRMATION_ID: "hitl.confirmation_id",
 	HITL_STATUS: "hitl.status",
 	HITL_TOOL_NAME: "hitl.tool_name",
 	HITL_WAIT_DURATION_MS: "hitl.wait_duration_ms",
-	HITL_DEFERRED_EXECUTION: "hitl.deferred_execution",
 	HITL_POLL_COUNT: "hitl.poll_count",
 
 	// Container lifecycle
@@ -41,5 +36,4 @@ export const SpanAttr = {
 	// Correlation
 	SESSION_ID: "session.id",
 	REQUEST_ID: "request.id",
-	CF_RAY_ID: "cf.ray_id",
 } as const;
