@@ -792,6 +792,32 @@ async function handleToolCall(
 		);
 	}
 
+	// Audit external MCP results (best-effort — diagnostic, does not block delivery)
+	if (tool.service.startsWith("external:")) {
+		try {
+			await auditLogger.logBestEffort({
+				request_id: requestId,
+				action: "external_mcp_result",
+				actor: "system",
+				details: JSON.stringify({
+					tool: toolName,
+					server: tool.service,
+					isError: result.isError ?? false,
+					contentPreview:
+						typeof result.content === "string"
+							? filterCredentials(scrubPii(result.content.slice(0, 500)))
+							: "[non-string]",
+					sessionId,
+				}),
+			});
+		} catch (auditErr) {
+			console.error(
+				`[${requestId}] failed to audit external_mcp_result`,
+				auditErr instanceof Error ? auditErr.message : auditErr,
+			);
+		}
+	}
+
 	// Audit receipt metadata when present (best-effort — does not block delivery)
 	if (result.receipt) {
 		try {
