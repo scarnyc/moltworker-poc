@@ -28,7 +28,8 @@ COPY config/.openclaw/openclaw.json /root/.openclaw/openclaw.json
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
 COPY mcp-bridge.js /root/mcp-bridge.js
 
-# Local MCP tools server — container_shell with security pipeline
+# Local MCP tools server — container_shell, container_git, container_openclaw_cli
+RUN echo "bust-20260401-openclaw-cli" > /dev/null
 COPY local-tools.js /root/local-tools.js
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
