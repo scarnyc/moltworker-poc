@@ -81,10 +81,9 @@
 - [ ] `MOL-47` Pen test, JWT, OWASP Top 10, CF config scan and recommendations
 
 ## v.5 — Observability, Rebranding & Deploy (Epic: MOL-3)
-- [ ] `MOL-83` Container config hot-reload — mount openclaw.json from R2 instead of Docker COPY so config updates don't require image rebuild. Add `openclaw doctor --fix` to entrypoint.sh as runtime self-heal. Eliminates 10-30 min fix cycle for config issues. See: 2026-04-01 captureContent/plugin debugging session.
 - [ ] `MOL-14` SSH into claude code via android app (set up remote access)
 - [ ] `MOL-18` Write-action HITL via ag-ui — replace TUI confirmation with rich ag-ui frontend
-- [x] `MOL-22` OTel tracing: Worker auto-instrumentation + OpenClaw diagnostics + Axiom backend + custom Worker spans (PRs #60, #62). AI Gateway OTel destination: `https://api.axiom.co/v1/traces` with Axiom auth headers.
+- [ ] `MOL-22` In place of Promptfoo (next bullet) enable opentelemetry endpoint on CF: https://developers.cloudflare.com/ai-gateway/observability/otel-integration/ | OpenClaw has native OTel export via the diagnostics-otel plugin — this maps directly to CF's AI Gateway OTel integration (v.5 backlog item). For v.2, JSONL file logging with redaction covers observability. The gateway lock uses OS-level TCP binding (no stale lock files) — perfect for CF containers where one container = one instance.
 - [ ] `MOL-27` Promptfoo for evals and red teaming (pen testing, adversarial attacks): https://github.com/promptfoo/promptfoo
 - [ ] `MOL-32` Decide if Posthog is still needed for app analytics or whether we should use CF: https://posthog.com/
 - [ ] `MOL-39` Rename resources from moltworker -> achilles: Important: Use a custom domain that's already owned to enable cloudflare WAF as described in detail here:`/Users/wills_mac_mini/Will's Vault/Moltworkers CF/WAF & Custom Domains.md` | Changing name in wrangler.toml creates a new worker on deploy. Secrets must be re-set, Telegram webhook re-pointed, and the old worker deleted | In CF dashboard (or via API): create AI Gateway named achilles | The D1 database (`moltworker-db`) and R2 buckets (`moltworker-storage`, etc.) also have 'moltworker' in their names. These can't be renamed without recreating + migrating data
