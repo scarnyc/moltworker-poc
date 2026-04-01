@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { SpanAttr } from "../observability/attributes";
+import { withSpan } from "../observability/tracer";
 import type { ConfirmationStatus } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
 import { LoopGuard } from "../security/loop-guard";
@@ -36,6 +38,20 @@ export async function checkConfirmation(
 	env: Record<string, unknown>,
 	input: CheckConfirmationInput,
 ): Promise<CheckConfirmationResult> {
+	return withSpan(
+		"hitl.confirmation.check",
+		{ [SpanAttr.HITL_CONFIRMATION_ID]: input.confirmation_id },
+		async (span) => {
+			return _checkConfirmationInner(env, input, span);
+		},
+	);
+}
+
+async function _checkConfirmationInner(
+	env: Record<string, unknown>,
+	input: CheckConfirmationInput,
+	span: import("@opentelemetry/api").Span,
+): Promise<CheckConfirmationResult> {
 	const db = env.DB as D1Database | undefined;
 	if (!db) {
 		throw new Error("Confirmation system unavailable: D1 not configured");
@@ -60,6 +76,8 @@ export async function checkConfirmation(
 	if (!record) {
 		throw new Error("Confirmation not found");
 	}
+	span.setAttribute(SpanAttr.HITL_TOOL_NAME, record.tool_name);
+	span.setAttribute(SpanAttr.HITL_STATUS, record.status);
 
 	// Validate status against known values — fail-safe to "expired" for unknown
 	if (!VALID_STATUSES.has(record.status as ConfirmationStatus)) {

@@ -1,5 +1,8 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { SpanStatusCode } from "@opentelemetry/api";
+import { SpanAttr } from "../observability/attributes";
+import { withSpan } from "../observability/tracer";
 import { pollConfirmation, requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
 import { validateCredentialScope } from "../security/credential-scope";
@@ -557,22 +560,41 @@ async function handleToolCall(
 			const start = Date.now();
 			let status = confirmation.status;
 
-			while (status === "pending" && Date.now() - start < MAX_POLL_MS) {
-				await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-				try {
-					const result = await pollConfirmation(
-						c.env as unknown as Record<string, unknown>,
-						confirmation.confirmationId,
-					);
-					status = result.status;
-				} catch (pollErr) {
-					console.error(
-						`[${requestId}] HITL: pollConfirmation failed for confirmation="${confirmation.confirmationId}"`,
-						pollErr instanceof Error ? pollErr.message : pollErr,
-					);
-					break; // Fall through to return pending_confirmation
-				}
-			}
+			await withSpan(
+				"hitl.poll_loop",
+				{
+					[SpanAttr.TOOL_NAME]: toolName,
+					[SpanAttr.SESSION_ID]: sessionId,
+					[SpanAttr.HITL_CONFIRMATION_ID]: confirmation.confirmationId,
+				},
+				async (pollSpan) => {
+					let pollCount = 0;
+					while (status === "pending" && Date.now() - start < MAX_POLL_MS) {
+						await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+						pollCount++;
+						try {
+							const result = await pollConfirmation(
+								c.env as unknown as Record<string, unknown>,
+								confirmation.confirmationId,
+							);
+							status = result.status;
+						} catch (pollErr) {
+							console.error(
+								`[${requestId}] HITL: pollConfirmation failed for confirmation="${confirmation.confirmationId}"`,
+								pollErr instanceof Error ? pollErr.message : pollErr,
+							);
+							pollSpan.setStatus({
+								code: SpanStatusCode.ERROR,
+								message: pollErr instanceof Error ? pollErr.message : String(pollErr),
+							});
+							break;
+						}
+					}
+					pollSpan.setAttribute(SpanAttr.HITL_POLL_COUNT, pollCount);
+					pollSpan.setAttribute(SpanAttr.HITL_STATUS, status);
+					pollSpan.setAttribute(SpanAttr.HITL_WAIT_DURATION_MS, Date.now() - start);
+				},
+			);
 
 			// NOTE: HITL control-flow responses use ad-hoc JSON shapes (status/message),
 			// NOT MCP-compliant ContentBlock[] format. The MCP content transform at the
@@ -755,6 +777,7 @@ async function handleToolCall(
 	// True cancellation requires passing AbortSignal through the handler chain (future work).
 	const timeoutMs = TOOL_TIMEOUTS[toolName] ?? DEFAULT_TOOL_TIMEOUT;
 	let result: { content: string; isError?: boolean; receipt?: ActionReceipt };
+	const toolStart = Date.now();
 	try {
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			setTimeout(() => reject(new DOMException("Tool timeout", "TimeoutError")), timeoutMs);
@@ -764,7 +787,27 @@ async function handleToolCall(
 			string,
 			unknown
 		>;
-		result = await Promise.race([tool.handler(inputParsed.data, envWithSession), timeoutPromise]);
+		result = await withSpan(
+			"mcp.tool.execute",
+			{
+				[SpanAttr.TOOL_NAME]: toolName,
+				[SpanAttr.TOOL_POLICY_TIER]: approval,
+				[SpanAttr.TOOL_TIMEOUT_MS]: timeoutMs,
+				[SpanAttr.TOOL_HITL_REQUIRED]: approval === "ask",
+				[SpanAttr.SESSION_ID]: sessionId,
+				[SpanAttr.REQUEST_ID]: requestId,
+			},
+			async (span) => {
+				const r = await Promise.race([
+					tool.handler(inputParsed.data, envWithSession),
+					timeoutPromise,
+				]);
+				span.setAttribute(SpanAttr.TOOL_DURATION_MS, Date.now() - toolStart);
+				span.setAttribute(SpanAttr.TOOL_RESULT_BYTES, r.content?.length ?? 0);
+				span.setAttribute(SpanAttr.TOOL_IS_ERROR, r.isError ?? false);
+				return r;
+			},
+		);
 	} catch (toolErr) {
 		if (toolErr instanceof DOMException && toolErr.name === "TimeoutError") {
 			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);

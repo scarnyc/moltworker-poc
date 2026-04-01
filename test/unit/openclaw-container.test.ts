@@ -176,14 +176,15 @@ describe("OpenClawContainer", () => {
 				R2_SECRET_ACCESS_KEY: "test-r2-secret-key",
 				CF_ACCOUNT_ID: "test-cf-account-id",
 				OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com/v1",
-				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "Bearer test-otel-token",
+				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "xaat-test-otel-token",
 			});
 			await createOpenClawContainer(env, DEFAULT_PARAMS);
 
 			const startCall = mockStub.start.mock.calls[0]?.[0] as { envVars: Record<string, string> };
 			expect(Object.keys(startCall.envVars)).toHaveLength(14);
 			expect(startCall.envVars.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("https://otel.example.com/v1");
-			expect(startCall.envVars.OTEL_EXPORTER_OTLP_HEADERS_AUTH).toBe("Bearer test-otel-token");
+			// Raw token — openclaw.json adds "Bearer " prefix
+			expect(startCall.envVars.OTEL_EXPORTER_OTLP_HEADERS_AUTH).toBe("xaat-test-otel-token");
 		});
 
 		it("omits OTel env vars when endpoint is not set", async () => {
@@ -247,7 +248,7 @@ describe("OpenClawContainer", () => {
 				R2_ACCESS_KEY_ID: "r2-key",
 				R2_SECRET_ACCESS_KEY: "r2-secret",
 				OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com/v1",
-				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "Bearer tok",
+				OTEL_EXPORTER_OTLP_HEADERS_AUTH: "xaat-test-tok",
 			});
 			const allKeys = Object.keys(envWithOptional).sort();
 			for (const k of requiredKeys) {
