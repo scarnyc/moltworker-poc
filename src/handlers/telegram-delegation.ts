@@ -69,6 +69,9 @@ export type DelegationEnv = Pick<
 	// R2 FUSE mount credentials (S3-compatible, for container filesystem)
 	R2_ACCESS_KEY_ID?: string;
 	R2_SECRET_ACCESS_KEY?: string;
+	// OTel tracing — passed to container for diagnostics-otel export
+	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
 	// MEMORY.md hot cache — optional bindings (graceful skip when absent)
 	R2_WORKSPACE?: R2Bucket;
 	AI_GATEWAY_BASE?: string;
@@ -330,6 +333,8 @@ export async function handleTelegramDelegation(
 			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
 			R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
 			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+			OTEL_EXPORTER_OTLP_ENDPOINT: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+			OTEL_EXPORTER_OTLP_HEADERS_AUTH: env.OTEL_EXPORTER_OTLP_HEADERS_AUTH,
 		};
 
 		const spawnStart = Date.now();
