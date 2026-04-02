@@ -146,4 +146,35 @@ Some random text
 		expect(result.tasks).toHaveLength(1);
 		expect(result.unknownSections).toContain("Urgent");
 	});
+
+	it("parses multi-word section headers (R2 TASKS.md format)", () => {
+		const md = `## Now
+- [ ] Urgent task
+## This Week
+- [ ] Weekly task
+## Waiting / Follow-up
+- [ ] Blocked task
+## Backlog / Later
+- [ ] Future task`;
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(4);
+		expect(result.tasks[0].column).toBe("critical"); // Now → critical
+		expect(result.tasks[1].column).toBe("high"); // This Week → high
+		expect(result.tasks[2].column).toBe("medium"); // Waiting / Follow-up → medium
+		expect(result.tasks[3].column).toBe("low"); // Backlog / Later → low
+	});
+
+	it("ignores Archive and Jira map sections", () => {
+		const md = `## Now
+- [ ] Active task
+## Archive
+- [x] Old completed task
+## Moltworkers Jira map
+- [ ] Not a real task`;
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(1);
+		expect(result.tasks[0].title).toBe("Active task");
+		expect(result.unknownSections).toContain("Archive");
+		expect(result.unknownSections).toContain("Moltworkers Jira map");
+	});
 });

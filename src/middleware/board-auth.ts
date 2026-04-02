@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import { timingSafeEqual } from "../security/timing-safe";
 import type { Env } from "../types";
 
@@ -6,9 +7,13 @@ import type { Env } from "../types";
  * Board Auth Middleware
  *
  * Validates BOARD_AUTH_TOKEN on Kanban board routes (/board, /board/api/*).
- * Accepts token via:
- *   1. Authorization: Bearer <token> header
- *   2. ?token=<token> query param (for bookmarkable URLs)
+ * Accepts token via (checked in order):
+ *   1. Authorization: Bearer <token> header (MCP tools / programmatic access)
+ *   2. board_session cookie (browser — HttpOnly, Secure, SameSite=Strict)
+ *   3. ?token=<token> query param (initial login — sets the cookie)
+ *
+ * On successful auth via query param, sets an HttpOnly cookie so the browser
+ * sends it automatically on refresh. The token never touches JavaScript.
  *
  * Uses constant-time comparison to prevent timing attacks.
  */
@@ -19,7 +24,7 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 			return c.json({ error: "Board auth not configured" }, 503);
 		}
 
-		// Try Authorization header first
+		// 1. Authorization: Bearer header (MCP tools)
 		const authHeader = c.req.header("Authorization");
 		if (authHeader?.startsWith("Bearer ")) {
 			const token = authHeader.slice(7);
@@ -33,9 +38,23 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 			return c.json({ error: "Invalid auth token" }, 401);
 		}
 
-		// Fall back to query param
+		// 2. Cookie (browser refresh)
+		const cookieToken = getCookie(c, "board_session");
+		if (cookieToken?.trim() && timingSafeEqual(cookieToken, expected)) {
+			await next();
+			return;
+		}
+
+		// 3. Query param (initial login — sets cookie for future requests)
 		const queryToken = c.req.query("token");
 		if (queryToken?.trim() && timingSafeEqual(queryToken, expected)) {
+			setCookie(c, "board_session", queryToken, {
+				httpOnly: true,
+				secure: true,
+				sameSite: "Strict",
+				path: "/board",
+				maxAge: 60 * 60 * 24 * 30, // 30 days
+			});
 			await next();
 			return;
 		}

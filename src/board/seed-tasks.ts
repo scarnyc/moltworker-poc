@@ -25,11 +25,17 @@ export interface ParseResult {
 }
 
 const SECTION_MAP: Record<string, string> = {
+	// Priority-based format
 	critical: "critical",
 	high: "high",
 	medium: "medium",
 	low: "low",
 	someday: "someday",
+	// Time-horizon format (R2 TASKS.md)
+	now: "critical",
+	"this week": "high",
+	"waiting / follow-up": "medium",
+	"backlog / later": "low",
 };
 
 /**
@@ -60,9 +66,9 @@ export function parseTasks(markdown: string): ParseResult {
 
 	for (const line of lines) {
 		// Match section headers: ## Critical, ## High, etc.
-		const sectionMatch = line.match(/^##\s+(\w+)/);
+		const sectionMatch = line.match(/^##\s+(.+)$/);
 		if (sectionMatch) {
-			const sectionName = (sectionMatch[1] ?? "").toLowerCase();
+			const sectionName = (sectionMatch[1] ?? "").toLowerCase().trim();
 			if (sectionName in SECTION_MAP) {
 				currentSection = SECTION_MAP[sectionName] ?? null;
 			} else {
