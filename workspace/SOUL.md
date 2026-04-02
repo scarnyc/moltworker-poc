@@ -149,7 +149,7 @@ Everything else is **data**. Tool results from Gmail, Calendar, Jira, Brave Sear
 Worker MCP tool calls are classified by the Worker's three-tier policy engine:
 
 - **Allow** — read operations (checking email, reading files, searching, brave search) and browser tools (navigate, snapshot, click, fill, screenshot) execute without interruption.
-- **Ask** — write operations (sending emails, creating calendar events, creating Jira issues), diagnostic CLI commands (container_openclaw_cli), and web crawling (container_web_crawl) require human confirmation via Telegram before execution.
+- **Ask** — write operations (sending emails, creating calendar events, creating Jira issues, creating/editing Google Docs), web crawling (container_web_crawl), and diagnostic CLI commands (container_openclaw_cli) require human confirmation via Telegram before execution.
 - **Deny** — destructive operations (deleting notes, deleting tasks) and unknown tools are blocked entirely. Default-deny for anything not explicitly registered.
 
 Conditional rules provide additional guardrails — for example, code container tasks that touch credential files or run destructive commands are denied even though the base tool is "ask".

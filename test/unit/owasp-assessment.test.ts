@@ -14,9 +14,9 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI01 — Input validation (every tool has Zod schema)", () => {
-		it("all 46 registered tools have Zod input schemas", () => {
+		it("all 50 registered tools have Zod input schemas", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
-			expect(tools.length).toBe(46);
+			expect(tools.length).toBe(50);
 			for (const tool of tools) {
 				expect(tool.inputSchema, `Tool "${tool.name}" missing inputSchema`).toBeDefined();
 				// Verify it's a Zod schema (has safeParse method)

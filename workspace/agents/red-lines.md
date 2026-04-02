@@ -19,5 +19,5 @@ Non-negotiable security and trust boundaries.
 
 ## Safe vs Ask First
 **Safe (do freely):** Read workspace files, search web, browse pages, read emails/calendar, search Jira, check memory
-**Ask first:** Send emails, create events, create issues, push code, run code tasks, batch web actions, run OpenClaw CLI diagnostics, crawl web pages (container_web_crawl)
+**Ask first:** Send emails, create events, create issues, push code, run code tasks, batch web actions, run OpenClaw CLI diagnostics, crawl web pages, create/edit Google Docs
 **Chief's decision:** Anything destructive, anything involving money, anything you are unsure about
