@@ -370,7 +370,11 @@ describe("handleWebcrawlApprovalCheck", () => {
 	});
 
 	it("returns 500 when D1 query fails", async () => {
-		const app = makeApp();
+		// Use mock deps with a no-op audit logger so the D1 rejection only hits the tool query
+		const noopAuditLogger = { logBestEffort: vi.fn().mockResolvedValue(undefined) };
+		const deps = createMockDeps();
+		deps.createAuditLogger = vi.fn().mockReturnValue(noopAuditLogger);
+		const app = makeApp(deps);
 		const mockPrepare = vi.fn().mockReturnValue({
 			bind: vi.fn().mockReturnValue({
 				first: vi.fn().mockRejectedValue(new Error("D1 connection error")),

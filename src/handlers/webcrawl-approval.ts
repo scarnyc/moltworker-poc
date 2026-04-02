@@ -148,10 +148,16 @@ export async function handleWebcrawlApprovalCheck(
 	const db = c.env.DB;
 
 	// Verify this confirmation belongs to container_web_crawl and isn't consumed (cross-tool + replay prevention)
-	const record = await db
-		.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ? AND status != 'consumed'")
-		.bind(confirmationId)
-		.first<{ tool_name: string }>();
+	let record: { tool_name: string } | null;
+	try {
+		record = await db
+			.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ? AND status != 'consumed'")
+			.bind(confirmationId)
+			.first<{ tool_name: string }>();
+	} catch (err) {
+		const message = err instanceof Error ? err.message : "D1 query failed";
+		return c.json({ error: `Database error: ${message}` }, 500);
+	}
 
 	if (!record) {
 		return c.json({ error: "Confirmation not found" }, 404);
