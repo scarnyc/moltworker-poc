@@ -48,6 +48,12 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	send_email: { approvalMode: "ask", owaspCategory: "data-write" },
 	create_calendar_event: { approvalMode: "ask", owaspCategory: "data-write" },
 
+	// Google Docs
+	google_docs_read: { approvalMode: "allow", owaspCategory: "data-read" },
+	google_docs_create: { approvalMode: "ask", owaspCategory: "data-write" },
+	google_docs_append: { approvalMode: "ask", owaspCategory: "data-write" },
+	google_docs_update: { approvalMode: "ask", owaspCategory: "data-write-destructive" },
+
 	// Telegram
 	send_telegram_message: { approvalMode: "allow", owaspCategory: "notification" },
 
