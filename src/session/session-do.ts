@@ -27,6 +27,7 @@ interface RpcRequest {
 	method:
 		| "addTurn"
 		| "getActiveSession"
+		| "clearActiveSession"
 		| "lookupTurnSession"
 		| "getContextForInjection"
 		| "checkBudget"
@@ -97,6 +98,8 @@ export class SessionDO extends DurableObject<Env> {
 					return json(await this.#addTurn(body.params));
 				case "getActiveSession":
 					return json(await this.#getActiveSession());
+				case "clearActiveSession":
+					return json(await this.#clearActiveSession());
 				case "lookupTurnSession":
 					return json(await this.#lookupTurnSession(body.params));
 				case "getContextForInjection":
@@ -230,6 +233,20 @@ export class SessionDO extends DurableObject<Env> {
 		);
 
 		return { sessionId };
+	}
+
+	/**
+	 * Expire the active session so the next message creates a fresh container.
+	 * Used by the /new Telegram command to force a config/image refresh.
+	 */
+	async #clearActiveSession(): Promise<{ cleared: boolean }> {
+		const result = this.ctx.storage.sql.exec(
+			`UPDATE sessions SET last_activity_at = datetime('now', '-999 minutes')
+			 WHERE last_activity_at > datetime('now', '-${SESSION_IDLE_MS / 60000} minutes')
+			   AND session_id NOT LIKE 'briefing-%'
+			   AND session_id NOT LIKE 'scheduled-%'`,
+		);
+		return { cleared: result.rowsWritten > 0 };
 	}
 
 	async #lookupTurnSession(params: Record<string, unknown>): Promise<{ sessionId: string | null }> {
