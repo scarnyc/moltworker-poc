@@ -69,7 +69,7 @@ function makeApp(deps?: WebcrawlApprovalDeps) {
 	const app = new Hono<{ Bindings: TestEnv }>();
 	app.post("/request-approval", (c) => handleWebcrawlApprovalRequest(c as never, deps));
 	app.get("/check-approval", (c) => handleWebcrawlApprovalCheck(c as never, deps));
-	app.post("/consume-approval", handleWebcrawlApprovalConsume as never);
+	app.post("/consume-approval", (c) => handleWebcrawlApprovalConsume(c as never, deps));
 	return app;
 }
 
