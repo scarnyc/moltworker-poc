@@ -31,7 +31,7 @@ def main():
     try:
         raw_input = sys.stdin.read()
         params = json.loads(raw_input)
-    except (json.JSONDecodeError, Exception) as e:
+    except Exception as e:
         json.dump({
             "success": False,
             "content": None,
@@ -61,11 +61,13 @@ def main():
 
     # Suppress crawl4ai stdout noise by redirecting to devnull during import
     old_stdout = sys.stdout
-    sys.stdout = open(os.devnull, "w")
+    devnull = open(os.devnull, "w")
+    sys.stdout = devnull
     try:
         from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
     except ImportError as e:
         sys.stdout = old_stdout
+        devnull.close()
         json.dump({
             "success": False,
             "content": None,
@@ -75,6 +77,7 @@ def main():
         return
     finally:
         sys.stdout = old_stdout
+        devnull.close()
 
     # Build extraction strategy based on mode
     extraction_strategy = None
@@ -142,11 +145,16 @@ def main():
             return
         try:
             from crawl4ai.extraction_strategy import LLMExtractionStrategy
-            extraction_strategy = LLMExtractionStrategy(
-                provider="openai/gpt-4o-mini",
-                api_token=openai_key,
-                instruction=llm_instruction,
-            )
+            llm_kwargs = {
+                "provider": "openai/gpt-4o-mini",
+                "api_token": openai_key,
+                "instruction": llm_instruction,
+            }
+            # Route through Worker LLM proxy if OPENAI_API_BASE is set
+            openai_base = os.environ.get("OPENAI_API_BASE")
+            if openai_base:
+                llm_kwargs["base_url"] = openai_base
+            extraction_strategy = LLMExtractionStrategy(**llm_kwargs)
         except Exception as e:
             json.dump({
                 "success": False,
@@ -194,11 +202,13 @@ def main():
     try:
         # Suppress any crawl4ai noise during execution
         old_stdout = sys.stdout
-        sys.stdout = open(os.devnull, "w")
+        devnull2 = open(os.devnull, "w")
+        sys.stdout = devnull2
         try:
             result = asyncio.run(do_crawl())
         finally:
             sys.stdout = old_stdout
+            devnull2.close()
 
         crawl_time_ms = int((time.monotonic() - start_time) * 1000)
 
@@ -227,6 +237,10 @@ def main():
 
     except Exception as e:
         crawl_time_ms = int((time.monotonic() - start_time) * 1000)
+        err_msg = f"{type(e).__name__}: {e}"
+        # Scrub potential credential leaks from error messages (CDP URL contains API key)
+        if api_key and api_key in err_msg:
+            err_msg = err_msg.replace(api_key, "[REDACTED]")
         json.dump({
             "success": False,
             "content": None,
@@ -235,9 +249,20 @@ def main():
                 "mode": mode,
                 "crawl_time_ms": crawl_time_ms,
             },
-            "error": f"{type(e).__name__}: {e}"
+            "error": err_msg
         }, sys.stdout)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException as e:
+        # Catch fatal errors (SyntaxError, KeyboardInterrupt, SystemExit, etc.)
+        # and always produce valid JSON output per contract with local-tools.js
+        json.dump({
+            "success": False,
+            "content": None,
+            "metadata": {},
+            "error": f"Fatal: {type(e).__name__}: {e}"
+        }, sys.stdout)
+        sys.exit(1)

@@ -168,6 +168,7 @@ const CRAWL_MAX_OUTPUT_BYTES = 262_144; // 256KB
 const CRAWL_POLL_INTERVAL_MS = 2_000;
 const CRAWL_MAX_POLL_MS = 65_000; // 65s — matches Worker MCP HITL pattern
 
+// KEEP IN SYNC with src/security/network-policy.ts (defense-in-depth, Worker validates authoritatively)
 const SSRF_PATTERNS = [
 	/^https?:\/\/localhost/i,
 	/^https?:\/\/127\./,
@@ -1452,6 +1453,17 @@ async function handleWebcrawlCall(id, args) {
 				const pollData = await pollRes.json();
 				status = pollData.status;
 				consecutivePollErrors = 0;
+			} else {
+				consecutivePollErrors++;
+				const errText = await pollRes.text().catch(() => "");
+				process.stderr.write(
+					`local-tools: webcrawl poll HTTP ${pollRes.status}: ${errText.slice(0, 200)}\n`,
+				);
+				// Terminal errors — no point continuing to poll
+				if (pollRes.status === 403 || pollRes.status === 404) {
+					status = "error";
+					break;
+				}
 			}
 		} catch (pollErr) {
 			consecutivePollErrors++;
@@ -1460,6 +1472,13 @@ async function handleWebcrawlCall(id, args) {
 					`local-tools: webcrawl approval poll failed ${consecutivePollErrors}x: ${pollErr instanceof Error ? pollErr.message : String(pollErr)}\n`,
 				);
 			}
+		}
+		// Circuit breaker — stop polling after 5 consecutive failures
+		if (consecutivePollErrors >= 5) {
+			process.stderr.write(
+				`local-tools: webcrawl poll aborted after ${consecutivePollErrors} consecutive failures\n`,
+			);
+			break;
 		}
 	}
 
@@ -1586,6 +1605,9 @@ async function handleWebcrawlCall(id, args) {
 			});
 
 			// Write JSON to stdin and close
+			proc.stdin.on("error", (err) => {
+				process.stderr.write(`local-tools: webcrawl stdin pipe error: ${err.message}\n`);
+			});
 			proc.stdin.write(crawlInput);
 			proc.stdin.end();
 		});
@@ -1597,7 +1619,9 @@ async function handleWebcrawlCall(id, args) {
 				content: [
 					{
 						type: "text",
-						text: `Crawl execution error: ${err instanceof Error ? err.message : String(err)}`,
+						text: filterCredentials(
+							`Crawl execution error: ${err instanceof Error ? err.message : String(err)}`,
+						),
 					},
 				],
 				isError: true,
@@ -1625,10 +1649,13 @@ async function handleWebcrawlCall(id, args) {
 				outputText = `Crawl failed: ${parsed.error || "unknown error"}`;
 				isError = true;
 			}
-		} catch {
-			// JSON parse failure — use raw output
-			outputText = crawlResult.stdout || crawlResult.stderr || "(no output)";
-			isError = crawlResult.exitCode !== 0;
+		} catch (parseErr) {
+			// JSON parse failure — always treat as error, use raw output
+			process.stderr.write(
+				`local-tools: webcrawl JSON parse failed: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}\n`,
+			);
+			outputText = `Crawl output parse error. Raw: ${(crawlResult.stdout || crawlResult.stderr || "(no output)").slice(0, 4096)}`;
+			isError = true;
 		}
 	}
 
@@ -1679,8 +1706,10 @@ async function handleWebcrawlCall(id, args) {
 			method: "POST",
 			headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
 		});
-	} catch {
-		// Best-effort — don't block result delivery on consumption failure
+	} catch (consumeErr) {
+		process.stderr.write(
+			`local-tools: webcrawl consume-approval failed for ${confirmationId}: ${consumeErr instanceof Error ? consumeErr.message : String(consumeErr)}\n`,
+		);
 	}
 
 	// 15. Return result

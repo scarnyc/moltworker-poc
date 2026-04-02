@@ -354,6 +354,35 @@ describe("handleWebcrawlApprovalCheck", () => {
 		const data = await res.json();
 		expect(data.error).toContain("DB error");
 	});
+
+	it("returns denied status when user denies approval", async () => {
+		const deps = createMockDeps({
+			pollConfirmationFn: vi.fn().mockResolvedValue({ status: "denied" }),
+		});
+		const app = makeApp(deps);
+		const env = createTestEnv({
+			firstResult: { tool_name: "container_web_crawl" },
+		});
+		const res = await getCheck(app, env, "conf-0123456789abcdef");
+		expect(res.status).toBe(200);
+		const data = await res.json();
+		expect(data.status).toBe("denied");
+	});
+
+	it("returns 500 when D1 query fails", async () => {
+		const app = makeApp();
+		const mockPrepare = vi.fn().mockReturnValue({
+			bind: vi.fn().mockReturnValue({
+				first: vi.fn().mockRejectedValue(new Error("D1 connection error")),
+			}),
+		});
+		const env = createTestEnv();
+		env.DB.prepare = mockPrepare;
+		const res = await getCheck(app, env, "conf-0123456789abcdef");
+		expect(res.status).toBe(500);
+		const data = await res.json();
+		expect(data.error).toContain("Database error");
+	});
 });
 
 // ---------------------------------------------------------------------------

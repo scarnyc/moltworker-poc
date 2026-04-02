@@ -12,7 +12,7 @@ import type { Env } from "../types";
 const CONFIRMATION_ID_RE = /^conf-[a-f0-9]{16}$/;
 
 const ApprovalRequestSchema = z.object({
-	url: z.string().url(),
+	url: z.string().url().max(2048),
 	sessionId: z
 		.string()
 		.min(1)
@@ -54,13 +54,29 @@ export async function handleWebcrawlApprovalRequest(
 	c: Context<{ Bindings: Env }>,
 	deps: WebcrawlApprovalDeps = defaultDeps,
 ): Promise<Response> {
+	// Audit ALL incoming requests before validation (no silent failure zone — Invariant #2)
+	const requestId = `crawl-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+	const auditLogger = deps.createAuditLogger(c.env.DB);
+
 	const body = await c.req.json().catch(() => null);
 	if (!body) {
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "webcrawl_approval_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "invalid_json" }),
+		});
 		return c.json({ error: "Invalid JSON body" }, 400);
 	}
 
 	const parsed = ApprovalRequestSchema.safeParse(body);
 	if (!parsed.success) {
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "webcrawl_approval_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "validation_failed", issues: parsed.error.issues }),
+		});
 		return c.json({ error: "Invalid input", details: parsed.error.issues }, 400);
 	}
 
@@ -71,12 +87,14 @@ export async function handleWebcrawlApprovalRequest(
 		deps.validateBrowserUrlFn(url);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "URL validation failed";
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "webcrawl_approval_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "ssrf_blocked", url, message }),
+		});
 		return c.json({ error: message }, 400);
 	}
-
-	// Audit the approval request (Invariant #2)
-	const requestId = `crawl-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-	const auditLogger = deps.createAuditLogger(c.env.DB);
 	await auditLogger.logBestEffort({
 		request_id: requestId,
 		action: "webcrawl_approval_request",
@@ -129,10 +147,16 @@ export async function handleWebcrawlApprovalCheck(
 	const db = c.env.DB;
 
 	// Verify this confirmation belongs to container_web_crawl (cross-tool reuse prevention)
-	const record = await db
-		.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ?")
-		.bind(confirmationId)
-		.first<{ tool_name: string }>();
+	let record: { tool_name: string } | null;
+	try {
+		record = await db
+			.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ?")
+			.bind(confirmationId)
+			.first<{ tool_name: string }>();
+	} catch (err) {
+		const message = err instanceof Error ? err.message : "D1 query failed";
+		return c.json({ error: `Database error: ${message}` }, 500);
+	}
 
 	if (!record) {
 		return c.json({ error: "Confirmation not found" }, 404);
@@ -173,6 +197,15 @@ export async function handleWebcrawlApprovalConsume(
 
 	const confirmationId = parsed.data.id;
 	const db = c.env.DB;
+
+	// Audit consumption attempt (Invariant #2)
+	const auditLogger = new AuditLogger(db);
+	await auditLogger.logBestEffort({
+		request_id: `consume-${confirmationId}`,
+		action: "webcrawl_approval_consume",
+		actor: "container",
+		details: JSON.stringify({ confirmationId }),
+	});
 
 	// Only consume approvals belonging to container_web_crawl
 	try {
