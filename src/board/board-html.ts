@@ -515,7 +515,7 @@ textarea.modal-input {
 
   // ---- State ----
   var tasks = new Map();
-  var authToken = null;
+  var hasSession = false;
   var dragState = null;
 
   // ---- Auth ----
@@ -523,22 +523,26 @@ textarea.modal-input {
     var params = new URLSearchParams(window.location.search);
     var urlToken = params.get('token');
     if (urlToken) {
-      sessionStorage.setItem('board_token', urlToken);
+      // Token in URL means the server set an HttpOnly cookie on this response.
+      // Strip from URL bar — the cookie handles auth from here.
       history.replaceState(null, '', window.location.pathname);
+      hasSession = true;
+    } else {
+      // Check if we have a session by making a lightweight API call
+      hasSession = false;
     }
-    authToken = sessionStorage.getItem('board_token');
   }
 
   // ---- API ----
   function apiFetch(url, options) {
     options = options || {};
     var headers = { 'Content-Type': 'application/json' };
-    if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
     if (options.headers) {
       var oh = options.headers;
       for (var k in oh) { if (oh.hasOwnProperty(k)) headers[k] = oh[k]; }
     }
     options.headers = headers;
+    options.credentials = 'same-origin';
     return fetch(url, options).then(function(res) {
       if (!res.ok) {
         return res.text().then(function(t) {
@@ -652,10 +656,8 @@ textarea.modal-input {
     function doLogin() {
       var val = input.value.trim();
       if (!val) return;
-      sessionStorage.setItem('board_token', val);
-      authToken = val;
-      renderLoading();
-      loadAndRender();
+      // Navigate with ?token= so the server sets the HttpOnly cookie
+      window.location.href = '/board?token=' + encodeURIComponent(val);
     }
     btn.addEventListener('click', doLogin);
     input.addEventListener('keydown', function(e) { if (e.key === 'Enter') doLogin(); });
@@ -1159,8 +1161,7 @@ textarea.modal-input {
       renderBoard();
     }).catch(function(err) {
       if (err.message && err.message.indexOf('401') !== -1) {
-        sessionStorage.removeItem('board_token');
-        authToken = null;
+        hasSession = false;
         renderLogin();
         showToast('Session expired — please re-enter your token');
       } else {
@@ -1172,12 +1173,10 @@ textarea.modal-input {
 
   // ---- Init ----
   initAuth();
-  if (!authToken) {
-    renderLogin();
-  } else {
-    renderLoading();
-    loadAndRender();
-  }
+  // Always try to load — the HttpOnly cookie is invisible to JS.
+  // If no valid cookie, the 401 handler shows the login screen.
+  renderLoading();
+  loadAndRender();
 })();
 </script>
 </body>

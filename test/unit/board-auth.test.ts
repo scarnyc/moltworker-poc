@@ -30,7 +30,7 @@ describe("Board Auth Middleware", () => {
 		expect(res.status).toBe(200);
 	});
 
-	it("allows request with valid query param token", async () => {
+	it("allows request with valid query param token and sets cookie", async () => {
 		const app = createTestApp();
 		const res = await app.request(
 			new Request("http://localhost/board?token=test-board-token-123"),
@@ -38,9 +38,27 @@ describe("Board Auth Middleware", () => {
 			testEnv,
 		);
 		expect(res.status).toBe(200);
+		const setCookie = res.headers.get("set-cookie");
+		expect(setCookie).toContain("board_session=test-board-token-123");
+		expect(setCookie).toContain("HttpOnly");
+		expect(setCookie).toContain("Secure");
+		expect(setCookie).toContain("SameSite=Strict");
+		expect(setCookie).toContain("Path=/board");
 	});
 
-	it("rejects request with no token", async () => {
+	it("allows request with valid cookie", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Cookie: "board_session=test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+	});
+
+	it("rejects request with no token, cookie, or header", async () => {
 		const app = createTestApp();
 		const res = await app.request(new Request("http://localhost/board"), undefined, testEnv);
 		expect(res.status).toBe(401);
@@ -51,6 +69,18 @@ describe("Board Auth Middleware", () => {
 		const res = await app.request(
 			new Request("http://localhost/board", {
 				headers: { Authorization: "Bearer wrong-token" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("rejects request with wrong cookie", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Cookie: "board_session=wrong-token" },
 			}),
 			undefined,
 			testEnv,
@@ -81,12 +111,14 @@ describe("Board Auth Middleware", () => {
 		expect(res.status).toBe(503);
 	});
 
-	it("prefers Bearer header over query param", async () => {
+	it("prefers Bearer header over cookie", async () => {
 		const app = createTestApp();
-		// Valid header, wrong query param — should pass (header wins)
 		const res = await app.request(
-			new Request("http://localhost/board?token=wrong", {
-				headers: { Authorization: "Bearer test-board-token-123" },
+			new Request("http://localhost/board", {
+				headers: {
+					Authorization: "Bearer test-board-token-123",
+					Cookie: "board_session=wrong-token",
+				},
 			}),
 			undefined,
 			testEnv,
