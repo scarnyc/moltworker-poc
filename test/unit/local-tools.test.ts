@@ -453,6 +453,7 @@ const SSRF_PATTERNS = [
 	/^https?:\/\/169\.254\./,
 	/^https?:\/\/metadata\.google\.internal/i,
 	/^https?:\/\/\[::1\]/,
+	/^https?:\/\/0\./,
 ];
 const EXFILTRATION_DOMAINS =
 	/(ngrok|requestbin|webhook\.site|pipedream|burpcollaborator|interact\.sh|oastify)/i;
@@ -1786,6 +1787,11 @@ describe("Local MCP Tools — container_web_crawl", () => {
 
 		it("rejects IPv6 loopback [::1]", () => {
 			expect(validateCrawlUrl("http://[::1]")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 0.0.0.0/8 range", () => {
+			expect(validateCrawlUrl("http://0.0.0.0")).toBe("URL targets a private/internal address");
+			expect(validateCrawlUrl("http://0.1.2.3/path")).toBe("URL targets a private/internal address");
 		});
 	});
 

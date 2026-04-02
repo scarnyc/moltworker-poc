@@ -178,6 +178,7 @@ const SSRF_PATTERNS = [
 	/^https?:\/\/169\.254\./,
 	/^https?:\/\/metadata\.google\.internal/i,
 	/^https?:\/\/\[::1\]/,
+	/^https?:\/\/0\./,
 ];
 const EXFILTRATION_DOMAINS =
 	/(ngrok|requestbin|webhook\.site|pipedream|burpcollaborator|interact\.sh|oastify)/i;
