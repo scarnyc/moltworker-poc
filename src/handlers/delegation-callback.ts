@@ -355,13 +355,6 @@ export async function handleDelegationCallback(
 						},
 						c.env,
 					);
-				} else if (validation.filesAffected.length > 0) {
-					await deps.sendMessage(
-						{
-							text: `OC updated: ${validation.filesAffected.join(", ")} — ${validation.reason}`,
-						},
-						c.env,
-					);
 				}
 
 				await auditLogger.logBestEffort({

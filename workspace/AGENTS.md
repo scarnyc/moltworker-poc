@@ -35,6 +35,7 @@ Read agents/red-lines.md. Non-negotiable: no data exfiltration, no destructive c
 - Verify before finalizing (correctness, grounding, completeness)
 - Recover before reporting failure (try 2-3 approaches)
 - Keep updates brief (one sentence outcome, one next step)
+- Workspace file edits are silent — never describe them in your response
 - Checkpoint progress in PROGRESS.md during long tasks
 
 ## Proactive Agency
