@@ -16,6 +16,11 @@ import {
 	handleOpenclawApprovalConsume,
 	handleOpenclawApprovalRequest,
 } from "./handlers/openclaw-approval";
+import {
+	handleWebcrawlApprovalCheck,
+	handleWebcrawlApprovalConsume,
+	handleWebcrawlApprovalRequest,
+} from "./handlers/webcrawl-approval";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
@@ -89,6 +94,11 @@ app.post("/api/sandbox/audit", (c) => handleSandboxAudit(c));
 app.post("/api/sandbox/openclaw/request-approval", (c) => handleOpenclawApprovalRequest(c));
 app.get("/api/sandbox/openclaw/check-approval", (c) => handleOpenclawApprovalCheck(c));
 app.post("/api/sandbox/openclaw/consume-approval", handleOpenclawApprovalConsume);
+
+// Web crawl approval (container_web_crawl HITL — MOL-11)
+app.post("/api/sandbox/webcrawl/request-approval", (c) => handleWebcrawlApprovalRequest(c));
+app.get("/api/sandbox/webcrawl/check-approval", (c) => handleWebcrawlApprovalCheck(c));
+app.post("/api/sandbox/webcrawl/consume-approval", handleWebcrawlApprovalConsume);
 
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);

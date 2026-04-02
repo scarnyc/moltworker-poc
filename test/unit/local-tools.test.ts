@@ -305,6 +305,7 @@ function handleGitToolsList(tier: string) {
 		tools.push(CONTAINER_GIT_TOOL);
 	}
 	tools.push(CONTAINER_OPENCLAW_CLI_TOOL);
+	tools.push(CONTAINER_WEB_CRAWL_TOOL);
 	return tools;
 }
 
@@ -436,6 +437,72 @@ const CONTAINER_GIT_TOOL = {
 			},
 		},
 		required: ["subcommand"],
+	},
+};
+
+// ---------------------------------------------------------------------------
+// Web crawl URL validation — KEEP IN SYNC with container/local-tools.js
+// ---------------------------------------------------------------------------
+
+const SSRF_PATTERNS = [
+	/^https?:\/\/localhost/i,
+	/^https?:\/\/127\./,
+	/^https?:\/\/10\./,
+	/^https?:\/\/172\.(1[6-9]|2\d|3[01])\./,
+	/^https?:\/\/192\.168\./,
+	/^https?:\/\/169\.254\./,
+	/^https?:\/\/metadata\.google\.internal/i,
+	/^https?:\/\/\[::1\]/,
+	/^https?:\/\/0\./,
+];
+const EXFILTRATION_DOMAINS =
+	/(ngrok|requestbin|webhook\.site|pipedream|burpcollaborator|interact\.sh|oastify)/i;
+
+function validateCrawlUrl(url: string | null | undefined): string | null {
+	if (!url || typeof url !== "string") return "URL is required";
+	if (!url.startsWith("http://") && !url.startsWith("https://"))
+		return "URL must start with http:// or https://";
+	for (const pattern of SSRF_PATTERNS) {
+		if (pattern.test(url)) return "URL targets a private/internal address";
+	}
+	if (EXFILTRATION_DOMAINS.test(url)) return "URL targets a blocked exfiltration domain";
+	return null;
+}
+
+const CONTAINER_WEB_CRAWL_TOOL = {
+	name: "container_web_crawl",
+	description:
+		"Crawl a web page using Crawl4AI with Browserbase anti-detection browsing. " +
+		"Supports extraction modes: markdown (default), css_selector, regex, llm. " +
+		"Requires human approval via Telegram.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			url: { type: "string", description: "URL to crawl" },
+			mode: {
+				type: "string",
+				enum: ["markdown", "css_selector", "regex", "llm"],
+				description: "Extraction mode (default: markdown)",
+			},
+			css_schema: {
+				type: "object",
+				description:
+					"For css_selector mode: { name, baseSelector, fields: [{name, selector, type, attribute?}] }",
+			},
+			regex_patterns: {
+				type: "object",
+				description: "For regex mode: { label: pattern } dict",
+			},
+			llm_instruction: {
+				type: "string",
+				description: "For llm mode: extraction instruction",
+			},
+			wait_for: {
+				type: "string",
+				description: "CSS selector to wait for before extraction",
+			},
+		},
+		required: ["url"],
 	},
 };
 
@@ -1383,23 +1450,26 @@ describe("Local MCP Tools — container_git workdir validation", () => {
 describe("Local MCP Tools — container_git protocol", () => {
 	it("tools/list includes container_git when tier is 'read'", () => {
 		const tools = handleGitToolsList("read");
-		expect(tools).toHaveLength(3);
+		expect(tools).toHaveLength(4);
 		expect(tools[1].name).toBe("container_git");
 		expect(tools[2].name).toBe("container_openclaw_cli");
+		expect(tools[3].name).toBe("container_web_crawl");
 	});
 
 	it("tools/list includes container_git when tier is 'write'", () => {
 		const tools = handleGitToolsList("write");
-		expect(tools).toHaveLength(3);
+		expect(tools).toHaveLength(4);
 		expect(tools[1].name).toBe("container_git");
 		expect(tools[2].name).toBe("container_openclaw_cli");
+		expect(tools[3].name).toBe("container_web_crawl");
 	});
 
-	it("tools/list excludes container_git when tier is 'none' but includes openclaw_cli", () => {
+	it("tools/list excludes container_git when tier is 'none' but includes openclaw_cli and web_crawl", () => {
 		const tools = handleGitToolsList("none");
-		expect(tools).toHaveLength(2);
+		expect(tools).toHaveLength(3);
 		expect(tools[0].name).toBe("container_shell");
 		expect(tools[1].name).toBe("container_openclaw_cli");
+		expect(tools[2].name).toBe("container_web_crawl");
 	});
 });
 
@@ -1492,9 +1562,7 @@ describe("container_openclaw_cli", () => {
 		});
 
 		it("rejects empty string", () => {
-			expect(validateOpenclawCliInput("")).toBe(
-				"Command not in approved diagnostic allowlist",
-			);
+			expect(validateOpenclawCliInput("")).toBe("Command not in approved diagnostic allowlist");
 		});
 
 		it("rejects partial prefix matches", () => {
@@ -1615,10 +1683,287 @@ describe("container_openclaw_cli", () => {
 		});
 
 		it("returns empty array for normal diagnostic output", () => {
-			const matches = scanForInjection(
-				'{"status": "healthy", "version": "1.0.0", "uptime": 3600}',
-			);
+			const matches = scanForInjection('{"status": "healthy", "version": "1.0.0", "uptime": 3600}');
 			expect(matches).toHaveLength(0);
+		});
+	});
+});
+
+// ---------------------------------------------------------------------------
+// container_web_crawl tests
+// ---------------------------------------------------------------------------
+
+describe("Local MCP Tools — container_web_crawl", () => {
+	describe("validateCrawlUrl — valid URLs", () => {
+		it("accepts https URLs", () => {
+			expect(validateCrawlUrl("https://example.com")).toBeNull();
+		});
+
+		it("accepts http URLs", () => {
+			expect(validateCrawlUrl("http://example.com")).toBeNull();
+		});
+
+		it("accepts URLs with paths", () => {
+			expect(validateCrawlUrl("https://example.com/page/123")).toBeNull();
+		});
+
+		it("accepts URLs with query params", () => {
+			expect(validateCrawlUrl("https://example.com/search?q=test&page=1")).toBeNull();
+		});
+
+		it("accepts URLs with ports", () => {
+			expect(validateCrawlUrl("https://example.com:8080/api")).toBeNull();
+		});
+
+		it("accepts URLs with subdomains", () => {
+			expect(validateCrawlUrl("https://blog.example.com/post")).toBeNull();
+		});
+	});
+
+	describe("validateCrawlUrl — SSRF rejection", () => {
+		it("rejects localhost", () => {
+			expect(validateCrawlUrl("http://localhost")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects localhost with port", () => {
+			expect(validateCrawlUrl("http://localhost:8080")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects LOCALHOST (case insensitive)", () => {
+			expect(validateCrawlUrl("http://LOCALHOST")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 127.0.0.1", () => {
+			expect(validateCrawlUrl("http://127.0.0.1")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 127.x range", () => {
+			expect(validateCrawlUrl("http://127.255.0.1")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 10.x private network", () => {
+			expect(validateCrawlUrl("http://10.0.0.1")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 10.255.255.255", () => {
+			expect(validateCrawlUrl("http://10.255.255.255")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects 172.16.x.x", () => {
+			expect(validateCrawlUrl("http://172.16.0.1")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 172.31.x.x", () => {
+			expect(validateCrawlUrl("http://172.31.255.255")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects 192.168.x.x", () => {
+			expect(validateCrawlUrl("http://192.168.1.1")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 169.254.x.x (link-local)", () => {
+			expect(validateCrawlUrl("http://169.254.169.254")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects metadata.google.internal", () => {
+			expect(validateCrawlUrl("http://metadata.google.internal")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects metadata.google.internal (case insensitive)", () => {
+			expect(validateCrawlUrl("http://METADATA.GOOGLE.INTERNAL")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+
+		it("rejects IPv6 loopback [::1]", () => {
+			expect(validateCrawlUrl("http://[::1]")).toBe("URL targets a private/internal address");
+		});
+
+		it("rejects 0.0.0.0/8 range", () => {
+			expect(validateCrawlUrl("http://0.0.0.0")).toBe("URL targets a private/internal address");
+			expect(validateCrawlUrl("http://0.1.2.3/path")).toBe(
+				"URL targets a private/internal address",
+			);
+		});
+	});
+
+	describe("validateCrawlUrl — exfiltration domain rejection", () => {
+		it("rejects ngrok", () => {
+			expect(validateCrawlUrl("https://abc123.ngrok.io")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects requestbin", () => {
+			expect(validateCrawlUrl("https://requestbin.com/r/test")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects webhook.site", () => {
+			expect(validateCrawlUrl("https://webhook.site/abc-123")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects pipedream", () => {
+			expect(validateCrawlUrl("https://eo123.m.pipedream.net")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects burpcollaborator", () => {
+			expect(validateCrawlUrl("https://abc.burpcollaborator.net")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects interact.sh", () => {
+			expect(validateCrawlUrl("https://abc.interact.sh")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+
+		it("rejects oastify", () => {
+			expect(validateCrawlUrl("https://abc.oastify.com")).toBe(
+				"URL targets a blocked exfiltration domain",
+			);
+		});
+	});
+
+	describe("validateCrawlUrl — invalid inputs", () => {
+		it("rejects null", () => {
+			expect(validateCrawlUrl(null)).toBe("URL is required");
+		});
+
+		it("rejects undefined", () => {
+			expect(validateCrawlUrl(undefined)).toBe("URL is required");
+		});
+
+		it("rejects empty string", () => {
+			expect(validateCrawlUrl("")).toBe("URL is required");
+		});
+
+		it("rejects ftp URLs", () => {
+			expect(validateCrawlUrl("ftp://example.com")).toBe("URL must start with http:// or https://");
+		});
+
+		it("rejects file URLs", () => {
+			expect(validateCrawlUrl("file:///etc/passwd")).toBe(
+				"URL must start with http:// or https://",
+			);
+		});
+
+		it("rejects javascript: URLs", () => {
+			expect(validateCrawlUrl("javascript:alert(1)")).toBe(
+				"URL must start with http:// or https://",
+			);
+		});
+
+		it("rejects data: URLs", () => {
+			expect(validateCrawlUrl("data:text/html,<h1>hi</h1>")).toBe(
+				"URL must start with http:// or https://",
+			);
+		});
+
+		it("rejects URLs without protocol", () => {
+			expect(validateCrawlUrl("example.com")).toBe("URL must start with http:// or https://");
+		});
+	});
+
+	describe("validateCrawlUrl — known limitations (Worker validates authoritatively)", () => {
+		it("does not catch hex-encoded private IPs (Worker-side catches these)", () => {
+			// 0x7f000001 = 127.0.0.1 in hex — container regex doesn't parse this
+			expect(validateCrawlUrl("http://0x7f000001/")).toBeNull();
+		});
+
+		it("does not catch decimal-encoded private IPs (Worker-side catches these)", () => {
+			// 2130706433 = 127.0.0.1 in decimal — container regex doesn't parse this
+			expect(validateCrawlUrl("http://2130706433/")).toBeNull();
+		});
+
+		it("does not catch octal-encoded private IPs (Worker-side catches these)", () => {
+			// 0177.0.0.1 = 127.0.0.1 in octal — container regex doesn't parse this
+			expect(validateCrawlUrl("http://0177.0.0.1/")).toBeNull();
+		});
+
+		it("allows URLs with embedded credentials (Worker-side validates authoritatively)", () => {
+			// Container-side regex check doesn't parse userinfo — Worker's validateBrowserUrl catches this
+			expect(validateCrawlUrl("https://user:pass@example.com/")).toBeNull();
+		});
+	});
+
+	describe("tool registration", () => {
+		it("container_web_crawl appears in tools/list when git tier is 'none'", () => {
+			const tools = handleGitToolsList("none");
+			const names = tools.map((t: { name: string }) => t.name);
+			expect(names).toContain("container_web_crawl");
+		});
+
+		it("container_web_crawl appears in tools/list when git tier is 'read'", () => {
+			const tools = handleGitToolsList("read");
+			const names = tools.map((t: { name: string }) => t.name);
+			expect(names).toContain("container_web_crawl");
+		});
+
+		it("container_web_crawl appears in tools/list when git tier is 'write'", () => {
+			const tools = handleGitToolsList("write");
+			const names = tools.map((t: { name: string }) => t.name);
+			expect(names).toContain("container_web_crawl");
+		});
+	});
+
+	describe("tool schema validation", () => {
+		it("has correct name", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.name).toBe("container_web_crawl");
+		});
+
+		it("requires url field", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.required).toContain("url");
+		});
+
+		it("url is the only required field", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.required).toHaveLength(1);
+		});
+
+		it("has url property with type string", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.url.type).toBe("string");
+		});
+
+		it("has mode property with enum of 4 modes", () => {
+			const modeProp = CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.mode;
+			expect(modeProp.type).toBe("string");
+			expect(modeProp.enum).toEqual(["markdown", "css_selector", "regex", "llm"]);
+		});
+
+		it("has optional css_schema property of type object", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.css_schema.type).toBe("object");
+		});
+
+		it("has optional regex_patterns property of type object", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.regex_patterns.type).toBe("object");
+		});
+
+		it("has optional llm_instruction property of type string", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.llm_instruction.type).toBe("string");
+		});
+
+		it("has optional wait_for property of type string", () => {
+			expect(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties.wait_for.type).toBe("string");
+		});
+
+		it("has 6 properties total", () => {
+			expect(Object.keys(CONTAINER_WEB_CRAWL_TOOL.inputSchema.properties)).toHaveLength(6);
 		});
 	});
 });

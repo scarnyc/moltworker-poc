@@ -72,6 +72,9 @@ export type DelegationEnv = Pick<
 	// OTel tracing — passed to container for diagnostics-otel export
 	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
 	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
+	// Browserbase — anti-detection browsing for container_web_crawl (MOL-11)
+	BROWSERBASE_API_KEY?: string;
+	BROWSERBASE_PROJECT_ID?: string;
 	// MEMORY.md hot cache — optional bindings (graceful skip when absent)
 	R2_WORKSPACE?: R2Bucket;
 	AI_GATEWAY_BASE?: string;
@@ -335,6 +338,8 @@ export async function handleTelegramDelegation(
 			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 			OTEL_EXPORTER_OTLP_ENDPOINT: env.OTEL_EXPORTER_OTLP_ENDPOINT,
 			OTEL_EXPORTER_OTLP_HEADERS_AUTH: env.OTEL_EXPORTER_OTLP_HEADERS_AUTH,
+			BROWSERBASE_API_KEY: env.BROWSERBASE_API_KEY,
+			BROWSERBASE_PROJECT_ID: env.BROWSERBASE_PROJECT_ID,
 		};
 
 		const spawnStart = Date.now();
