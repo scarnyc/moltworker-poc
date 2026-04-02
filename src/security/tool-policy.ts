@@ -241,6 +241,10 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Approval is enforced by the Worker's /api/sandbox/openclaw/* endpoints, not the MCP pipeline.
 	container_openclaw_cli: { approvalMode: "ask", owaspCategory: "code-execution" },
 
+	// Container-local web crawl tool — policy entry enables Telegram HITL formatting.
+	// Approval is enforced by the Worker's /api/sandbox/webcrawl/* endpoints, not the MCP pipeline.
+	container_web_crawl: { approvalMode: "ask", owaspCategory: "web-browse" },
+
 	// Board (5 tools — D1-backed Kanban board)
 	list_board_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
 	create_board_task: { approvalMode: "ask", owaspCategory: "data-write" },

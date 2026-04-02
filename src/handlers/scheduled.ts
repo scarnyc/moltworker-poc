@@ -198,6 +198,8 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 					OTEL_EXPORTER_OTLP_ENDPOINT: env.OTEL_EXPORTER_OTLP_ENDPOINT,
 					OTEL_EXPORTER_OTLP_HEADERS_AUTH: env.OTEL_EXPORTER_OTLP_HEADERS_AUTH,
+					BROWSERBASE_API_KEY: env.BROWSERBASE_API_KEY,
+					BROWSERBASE_PROJECT_ID: env.BROWSERBASE_PROJECT_ID,
 				};
 
 				await createOpenClawContainer(containerEnv, {
@@ -326,6 +328,8 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
 			OTEL_EXPORTER_OTLP_ENDPOINT: env.OTEL_EXPORTER_OTLP_ENDPOINT,
 			OTEL_EXPORTER_OTLP_HEADERS_AUTH: env.OTEL_EXPORTER_OTLP_HEADERS_AUTH,
+			BROWSERBASE_API_KEY: env.BROWSERBASE_API_KEY,
+			BROWSERBASE_PROJECT_ID: env.BROWSERBASE_PROJECT_ID,
 		};
 
 		container = await createOpenClawContainer(containerEnv, {

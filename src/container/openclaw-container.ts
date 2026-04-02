@@ -43,6 +43,8 @@ export type OpenClawContainerEnv = Pick<
 	R2_SECRET_ACCESS_KEY?: string;
 	OTEL_EXPORTER_OTLP_ENDPOINT?: string;
 	OTEL_EXPORTER_OTLP_HEADERS_AUTH?: string;
+	BROWSERBASE_API_KEY?: string;
+	BROWSERBASE_PROJECT_ID?: string;
 };
 
 /** Parameters for spawning a single container session. */
