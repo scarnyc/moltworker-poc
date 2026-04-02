@@ -7,7 +7,7 @@ Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Inf
 Worker live at `https://moltworker.moltworkers.workers.dev`
 Container image in CF registry. Crons: `30 11 * * *` (briefing), `0 4 * * *` (consolidation), `0 * * * *` (scheduled tasks).
 
-Deployed: Worker, container image, Telegram webhook, D1 (6 tables), R2 (×4), KV, secrets configured. Remaining: Zero Trust Access, Openclaw onboarding, smoke test.
+Deployed: Worker, container image, Telegram webhook, D1 (6 tables + board_tasks), R2 (×4), KV, secrets configured. Kanban board at `/board` (cookie auth). Remaining: Zero Trust Access, Openclaw onboarding, smoke test.
 
 Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 
@@ -16,13 +16,14 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | 20 | #60 | 1888 | Merged — OTel tracing: Worker auto-instrumentation + OpenClaw diagnostics-otel |
 | 21 | #62 | 1928 | Merged — Axiom backend + custom Worker spans (tool exec, LLM proxy, HITL, container lifecycle) |
 | 22 | #63 | 1982 | Merged — container config hot-reload + CLI mode detection (MOL-85, MOL-86) |
+| 23 | #65 | 2057 | Merged — Interactive Kanban board with MCP tools, cookie auth, seed parser (MOL-8) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (1982 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (2057 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -37,7 +38,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
-- Worktree test pollution: vitest scans `.claude/worktrees/` — clean up worktrees (`rm -rf .claude/worktrees/ && git worktree prune`) before running `pnpm test`
+- Worktree test pollution: vitest scans `.claude/worktrees/` AND `.worktrees/` at repo root — clean up both (`rm -rf .claude/worktrees/ .worktrees/ && git worktree prune`) before running `pnpm test`
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
 - Tool count assertions: `TOOL_REGISTRY` size (46) checked in `owasp-assessment.test.ts`, `DEFAULT_TOOL_POLICY` size (47) checked in `browser-tools.test.ts`. Policy count > registry count because `container_openclaw_cli` has a policy entry for Telegram HITL formatting but is a container-local tool (not in Worker MCP registry). Update both when adding tools.
 - Container timeout: `onActivityExpired()` in `openclaw-do.ts` self-extends (max 2h). Logic in `activity-policy.ts`. `code-container.ts` has same `defaultSleepAfter: "10m"` — NOT fixed (separate path).
@@ -153,6 +154,10 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - `extractTargetDomain()` in `mcp-server.ts` — maps tool names to target domains for credential scope validation (Invariant #1). Uses `toolName.includes("jira")` pattern. Update when adding tools for new services.
 - `_sessionId` injection: `mcp-server.ts` spreads `{ ...c.env, _sessionId: sessionId }` before `tool.handler()` — tools needing session context (e.g., `propose_action_plan`) read `env._sessionId`.
 - Pre-filter before chunking: always `scrubPii(filterCredentials(fullText))` before `splitAndSend()` — per-chunk filtering can't catch credential patterns spanning 4096-char chunk boundaries.
+- `CallbackBodySchema.workspaceDiff` Zod limit is 500K — workspace git baseline never refreshes between sessions, diff accumulates. If callback delivery breaks silently, check this limit first. Proper fix: refresh baseline each session or truncate diff to behavioral files on container side.
+- Zod validation before audit logging = silent failure zone. Any handler that returns 4xx before `auditLogger.logBestEffort()` is invisible in D1. Always add diagnostic audit entry before early returns.
+- Board auth: cookie-based (`board_session`, HttpOnly/Secure/SameSite=Strict/Path=/board). Three auth paths: Bearer header (MCP tools) → cookie (browser) → `?token=` query param (sets cookie). `src/middleware/board-auth.ts` uses `hono/cookie` helpers. Token never touches JavaScript.
+- `pnpm format` in worktrees reformats ALL files (not just changed ones) — only `git add` the files you actually modified to avoid committing unrelated formatting changes
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
 - MCP server config: `mcp.servers` works in OpenClaw v2026.3.22+ (NOT v2026.3.13 which rejects it as "Unrecognized key"). `mcpServers` (top-level) still crashes due to `.strict()` schema. `commands.mcp` enables the `/mcp` slash command (separate concern). `allow: ["group:fs"]`, `fs.workspaceOnly` — untested on v2026.3.22, deferred to config reconciliation. `consoleLevel: "off"` crashes — use `"error"` instead.
@@ -183,6 +188,11 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - containerEnv construction: 3 call sites build `containerEnv: OpenClawContainerEnv` (telegram-delegation.ts, scheduled.ts x2). Adding optional fields to the type does NOT propagate — must manually add to all 3 sites + DelegationEnv type. `grep -n "containerEnv.*OpenClawContainerEnv" src/` to find them.
 - OpenClaw diagnostics-otel: `diagnostics.otel` config section works WITHOUT the `diagnostics-otel` plugin (plugin doesn't exist in v2026.3.22). Keep `plugins: { "enabled": false }`. Known working otel keys: `enabled`, `endpoint`, `headers`, `protocol`, `serviceName`, `traces`, `metrics`, `logs`, `sampleRate`, `flushIntervalMs`. `captureContent` is NOT a valid key.
 - `container_openclaw_cli` gateway-dependent commands (`openclaw status`, `openclaw gateway status`, `openclaw security audit --deep`) return immediate error in prompt mode (MOL-86 fix). Use standalone alternatives (`openclaw doctor`, `openclaw security audit` without --deep). 16 commands total in allowlist — KEEP IN SYNC across `local-tools.js`, `openclaw-approval.ts`, and `local-tools.test.ts`.
+
+### Crawl4AI + Browserbase (MOL-11, design spec: `docs/specs/2026-04-02-crawl4ai-browserbase-design.md`)
+- Container-local `container_web_crawl` tool (HITL, same pattern as `container_openclaw_cli`). Crawl4AI 0.8.6 via pip in container, Browserbase CDP (`BrowserConfig(cdp_url=...)`), no local Chromium needed.
+- Crawl4AI 0.8.x `RegexExtractionStrategy` API: use `custom={"label": "pattern"}` dict, NOT positional `pattern="..."` string (bitmask flags replaced the old interface)
+- `pip install` in container Dockerfile requires `--break-system-packages` flag (PEP 668, bookworm) and `PLAYWRIGHT_BROWSERS_PATH=0` to skip browser binary download
 
 ### Git
 - Branch: `feature/MW-<number>-<description>`, `bugfix/MW-<number>-<description>`

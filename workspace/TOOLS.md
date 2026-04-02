@@ -2,7 +2,7 @@
 
 ## Tool Tiers
 - **Native** (Read, Write, Edit, Glob) — workspace-scoped, no network hop
-- **Local** (container_shell, container_git, container_openclaw_cli) — container MCP, audited
+- **Local** (container_shell, container_git, container_openclaw_cli, container_web_crawl) — container MCP, audited
 - **Worker MCP** (46 tools) — credential-injected, crosses trust boundary
 
 ## Core Tools (most sessions)
@@ -19,6 +19,11 @@
   USE THIS for any task repeating the same pattern across many targets.
   Returns summary only — intermediate results stay server-side.
   Read tools/batch.md for details.
+
+## Web Crawling
+- **container_web_crawl** — crawl web pages with Crawl4AI + Browserbase anti-detection (requires Telegram approval)
+  Modes: markdown (default), css_selector, regex, llm
+  Read tools/browser.md for extraction mode details and examples.
 
 ## Diagnostics
 - **container_openclaw_cli** — run approved OpenClaw CLI diagnostics (requires Telegram approval, blocks up to 65s during approval wait)
