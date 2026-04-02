@@ -112,6 +112,14 @@ export async function createOpenClawContainer(
 			envVars.CF_ACCOUNT_ID = env.CF_ACCOUNT_ID;
 		}
 
+		// Browserbase credentials for container_web_crawl (CDP anti-detection browsing)
+		if (env.BROWSERBASE_API_KEY) {
+			envVars.BROWSERBASE_API_KEY = env.BROWSERBASE_API_KEY;
+			if (env.BROWSERBASE_PROJECT_ID) {
+				envVars.BROWSERBASE_PROJECT_ID = env.BROWSERBASE_PROJECT_ID;
+			}
+		}
+
 		// OTel tracing — only pass when endpoint is configured.
 		// Auth header is nested: no endpoint → no auth token in container.
 		if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
