@@ -96,7 +96,7 @@ export function resetTokenCache(): void {
 
 function parseDocumentId(input: string): string {
 	const urlMatch = input.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
-	if (urlMatch) return urlMatch[1];
+	if (urlMatch?.[1]) return urlMatch[1];
 	if (/^[a-zA-Z0-9_-]+$/.test(input)) return input;
 	throw new Error(`Invalid document ID or URL: ${input}`);
 }
