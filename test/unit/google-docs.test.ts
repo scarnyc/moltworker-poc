@@ -235,13 +235,13 @@ describe("parseDocumentId (via docsReadTool.handler)", () => {
 
 	it("throws on invalid input with spaces", async () => {
 		await expect(docsReadTool.handler({ documentId: "invalid doc id" }, readEnv)).rejects.toThrow(
-			"Invalid document ID or URL",
+			"Must be a Google Docs URL or document ID",
 		);
 	});
 
 	it("throws on invalid input with special characters", async () => {
 		await expect(docsReadTool.handler({ documentId: "doc@#$%!" }, readEnv)).rejects.toThrow(
-			"Invalid document ID or URL",
+			"Must be a Google Docs URL or document ID",
 		);
 	});
 });
