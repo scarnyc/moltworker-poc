@@ -19,6 +19,12 @@ import { gitPushTool } from "./git";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
 import {
+	googleDocsReadTool,
+	googleDocsCreateTool,
+	googleDocsAppendTool,
+	googleDocsUpdateTool,
+} from "./google-docs";
+import {
 	getGranolaMeetingTool,
 	listGranolaMeetingsTool,
 	queryGranolaMeetingsTool,
@@ -105,6 +111,12 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Google Write (2 tools)
 	asToolDef(sendEmailTool, "google"),
 	asToolDef(createCalendarEventTool, "google"),
+
+	// Google Docs (4 tools — Worker-side, credential injection)
+	asToolDef(googleDocsReadTool, "google"),
+	asToolDef(googleDocsCreateTool, "google"),
+	asToolDef(googleDocsAppendTool, "google"),
+	asToolDef(googleDocsUpdateTool, "google"),
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),
