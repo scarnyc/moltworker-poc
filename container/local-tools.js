@@ -1654,9 +1654,9 @@ async function handleWebcrawlCall(id, args) {
 	// 11. Filter credentials from output (Invariant #1)
 	outputText = filterCredentials(outputText);
 
-	// 12. Truncate to 256KB
+	// 12. Truncate to 256KB (slice bytes, not UTF-16 code units)
 	if (Buffer.byteLength(outputText, "utf8") > CRAWL_MAX_OUTPUT_BYTES) {
-		outputText = `${outputText.slice(0, CRAWL_MAX_OUTPUT_BYTES)}\n[TRUNCATED at 256KB]`;
+		outputText = `${Buffer.from(outputText, "utf8").subarray(0, CRAWL_MAX_OUTPUT_BYTES).toString("utf8")}\n[TRUNCATED at 256KB]`;
 	}
 
 	// 13. Audit post-execution

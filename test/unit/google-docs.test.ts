@@ -8,8 +8,8 @@ import {
 	docsCreateTool,
 	docsReadTool,
 	docsUpdateTool,
-	resetTokenCache,
 } from "../../src/tools/google-docs";
+import { resetTokenCache } from "../../src/tools/google-read";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);

@@ -61,11 +61,13 @@ def main():
 
     # Suppress crawl4ai stdout noise by redirecting to devnull during import
     old_stdout = sys.stdout
-    sys.stdout = open(os.devnull, "w")
+    devnull_fd = open(os.devnull, "w")
+    sys.stdout = devnull_fd
     try:
         from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
     except ImportError as e:
         sys.stdout = old_stdout
+        devnull_fd.close()
         json.dump({
             "success": False,
             "content": None,
@@ -75,6 +77,7 @@ def main():
         return
     finally:
         sys.stdout = old_stdout
+        devnull_fd.close()
 
     # Build extraction strategy based on mode
     extraction_strategy = None
@@ -132,6 +135,7 @@ def main():
             }, sys.stdout)
             return
         openai_key = os.environ.get("OPENAI_API_KEY")
+        openai_base = os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_BASE")
         if not openai_key:
             json.dump({
                 "success": False,
@@ -140,6 +144,9 @@ def main():
                 "error": "OPENAI_API_KEY not set — required for LLM extraction"
             }, sys.stdout)
             return
+        # Ensure LLM calls route through Worker proxy (not direct to OpenAI)
+        if openai_base:
+            os.environ["OPENAI_API_BASE"] = openai_base
         try:
             from crawl4ai.extraction_strategy import LLMExtractionStrategy
             extraction_strategy = LLMExtractionStrategy(
@@ -165,9 +172,21 @@ def main():
         }, sys.stdout)
         return
 
-    # Build configs
+    # Build configs — keep API key separate from URL string so it doesn't leak
+    # in exception tracebacks (Invariant #1: no credentials in agent-visible output)
     cdp_url = f"wss://connect.browserbase.com?apiKey={api_key}"
-    browser_config = BrowserConfig(cdp_url=cdp_url)
+    try:
+        browser_config = BrowserConfig(cdp_url=cdp_url)
+    except Exception as e:
+        # Sanitize: strip the API key from any exception message
+        sanitized = str(e).replace(api_key, "[REDACTED]")
+        json.dump({
+            "success": False,
+            "content": None,
+            "metadata": {"url": url, "mode": mode},
+            "error": f"BrowserConfig failed: {sanitized}"
+        }, sys.stdout)
+        return
 
     crawler_kwargs = {
         "cache_mode": CacheMode.BYPASS,
@@ -194,13 +213,30 @@ def main():
     try:
         # Suppress any crawl4ai noise during execution
         old_stdout = sys.stdout
-        sys.stdout = open(os.devnull, "w")
+        devnull_fd2 = open(os.devnull, "w")
+        sys.stdout = devnull_fd2
         try:
             result = asyncio.run(do_crawl())
         finally:
             sys.stdout = old_stdout
+            devnull_fd2.close()
 
         crawl_time_ms = int((time.monotonic() - start_time) * 1000)
+
+        # Check result.success — Crawl4AI doesn't raise on failed crawls
+        if not result.success:
+            error_msg = getattr(result, "error_message", None) or "Crawl failed (no error message)"
+            json.dump({
+                "success": False,
+                "content": None,
+                "metadata": {
+                    "url": url,
+                    "mode": mode,
+                    "crawl_time_ms": crawl_time_ms,
+                },
+                "error": error_msg
+            }, sys.stdout)
+            return
 
         # Extract content based on mode
         if mode == "markdown":
@@ -227,6 +263,10 @@ def main():
 
     except Exception as e:
         crawl_time_ms = int((time.monotonic() - start_time) * 1000)
+        # Sanitize: strip API key from exception messages (Invariant #1)
+        error_str = f"{type(e).__name__}: {e}"
+        if api_key:
+            error_str = error_str.replace(api_key, "[REDACTED]")
         json.dump({
             "success": False,
             "content": None,
@@ -235,7 +275,7 @@ def main():
                 "mode": mode,
                 "crawl_time_ms": crawl_time_ms,
             },
-            "error": f"{type(e).__name__}: {e}"
+            "error": error_str
         }, sys.stdout)
 
 

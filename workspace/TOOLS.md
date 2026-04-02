@@ -3,7 +3,7 @@
 ## Tool Tiers
 - **Native** (Read, Write, Edit, Glob) — workspace-scoped, no network hop
 - **Local** (container_shell, container_git, container_openclaw_cli, container_web_crawl) — container MCP, audited
-- **Worker MCP** (46 tools) — credential-injected, crosses trust boundary
+- **Worker MCP** (50 tools) — credential-injected, crosses trust boundary
 
 ## Core Tools (most sessions)
 - mem_observe, mem_search — memory read/write
