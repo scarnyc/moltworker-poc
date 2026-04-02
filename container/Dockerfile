@@ -17,6 +17,10 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # TODO: Add --check-integrity or verify SHA for supply chain security
 RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
 
+# Crawl4AI for container_web_crawl tool (Browserbase CDP, no local Chromium)
+RUN PLAYWRIGHT_BROWSERS_PATH=0 pip3 install --break-system-packages "crawl4ai>=0.8.6,<0.9" \
+    && python3 -c "import crawl4ai; print('crawl4ai', crawl4ai.__version__, 'ok')"
+
 # OpenClaw environment
 ENV OPENCLAW_HOME=/root/.openclaw
 ENV OPENCLAW_STATE_DIR=/root/.openclaw
@@ -29,9 +33,12 @@ RUN cat /root/.openclaw/openclaw.json | python3 -c "import sys,json; c=json.load
 # MCP stdio bridge — forwards JSON-RPC from OpenClaw to Worker HTTP endpoint
 COPY mcp-bridge.js /root/mcp-bridge.js
 
-# Local MCP tools server — container_shell, container_git, container_openclaw_cli
-RUN echo "bust-20260401-mol85-86-cli-hotreload" > /dev/null
+# Local MCP tools server — container_shell, container_git, container_openclaw_cli, container_web_crawl
+RUN echo "bust-20260402-mol11-webcrawl" > /dev/null
 COPY local-tools.js /root/local-tools.js
+
+# Crawl4AI runner — Python wrapper for web crawling
+COPY crawl4ai-runner.py /root/crawl4ai-runner.py
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
 COPY entrypoint.sh /root/entrypoint.sh
