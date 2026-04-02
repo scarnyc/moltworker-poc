@@ -18,6 +18,12 @@ export interface ParsedTask {
 	source: string;
 }
 
+export interface ParseResult {
+	tasks: ParsedTask[];
+	skippedLines: number;
+	unknownSections: string[];
+}
+
 const SECTION_MAP: Record<string, string> = {
 	critical: "critical",
 	high: "high",
@@ -41,11 +47,13 @@ const SECTION_MAP: Record<string, string> = {
  * Checked items (`[x]`) are placed in the "done" column with done_at set.
  * Position is assigned sequentially (1.0, 2.0, ...) within each column.
  */
-export function parseTasks(markdown: string): ParsedTask[] {
+export function parseTasks(markdown: string): ParseResult {
 	const lines = markdown.split("\n");
 	const tasks: ParsedTask[] = [];
 	let currentSection: string | null = null;
 	const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+	let skippedLines = 0;
+	const unknownSections: string[] = [];
 
 	// Track position per column
 	const columnPositions: Record<string, number> = {};
@@ -59,6 +67,7 @@ export function parseTasks(markdown: string): ParsedTask[] {
 				currentSection = SECTION_MAP[sectionName] ?? null;
 			} else {
 				currentSection = null;
+				unknownSections.push(sectionMatch[1] ?? "");
 			}
 			continue;
 		}
@@ -67,7 +76,12 @@ export function parseTasks(markdown: string): ParsedTask[] {
 
 		// Match task lines: - [ ] or - [x]
 		const taskMatch = line.match(/^-\s+\[([ xX])\]\s+(.+)$/);
-		if (!taskMatch) continue;
+		if (!taskMatch) {
+			if (line.match(/^[-*]\s+/)) {
+				skippedLines++;
+			}
+			continue;
+		}
 
 		const isChecked = (taskMatch[1] ?? "").toLowerCase() === "x";
 		const title = (taskMatch[2] ?? "").trim();
@@ -91,5 +105,5 @@ export function parseTasks(markdown: string): ParsedTask[] {
 		});
 	}
 
-	return tasks;
+	return { tasks, skippedLines, unknownSections };
 }

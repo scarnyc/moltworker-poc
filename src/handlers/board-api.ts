@@ -261,6 +261,32 @@ export async function moveTask(
 			.first<{ position: number }>();
 
 		position = nextTask ? (afterTask.position + nextTask.position) / 2 : afterTask.position + 1;
+
+		// F10: Renumber column when precision gets too low (gap < 0.001)
+		if (nextTask && Math.abs(position - afterTask.position) < 0.001) {
+			const allInColumn = await db
+				.prepare('SELECT id FROM board_tasks WHERE "column" = ? ORDER BY position')
+				.bind(column)
+				.all<{ id: string }>();
+			const renumberStmts = (allInColumn.results ?? []).map((row, i) =>
+				db.prepare("UPDATE board_tasks SET position = ? WHERE id = ?").bind((i + 1) * 1.0, row.id),
+			);
+			await db.batch(renumberStmts);
+			// Recompute position after renumbering
+			const afterRenumbered = await db
+				.prepare("SELECT position FROM board_tasks WHERE id = ?")
+				.bind(afterId)
+				.first<{ position: number }>();
+			const nextRenumbered = await db
+				.prepare(
+					'SELECT position FROM board_tasks WHERE "column" = ? AND position > ? ORDER BY position LIMIT 1',
+				)
+				.bind(column, afterRenumbered?.position ?? 0)
+				.first<{ position: number }>();
+			position = nextRenumbered
+				? ((afterRenumbered?.position ?? 0) + nextRenumbered.position) / 2
+				: (afterRenumbered?.position ?? 0) + 1;
+		}
 	} else {
 		// Position = max in target column + 1
 		const maxRow = await db
@@ -342,9 +368,15 @@ export async function seedTasks(
 		return c.json({ error: "TASKS.md not found" }, 404);
 	}
 
-	const tasks = parseTasks(markdown);
+	const result = parseTasks(markdown);
+	const { tasks } = result;
 	if (tasks.length === 0) {
-		return c.json({ seeded: 0 });
+		return c.json({
+			seeded: 0,
+			expected: 0,
+			skippedLines: result.skippedLines,
+			unknownSections: result.unknownSections,
+		});
 	}
 
 	// Batch insert
@@ -369,5 +401,15 @@ export async function seedTasks(
 
 	await db.batch(stmts);
 
-	return c.json({ seeded: tasks.length });
+	const insertedCount = await db
+		.prepare("SELECT COUNT(*) as count FROM board_tasks WHERE source = 'seed:TASKS.md'")
+		.first<{ count: number }>();
+	const actualCount = insertedCount?.count ?? 0;
+
+	return c.json({
+		seeded: actualCount,
+		expected: tasks.length,
+		skippedLines: result.skippedLines,
+		unknownSections: result.unknownSections,
+	});
 }

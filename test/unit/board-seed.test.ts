@@ -6,12 +6,12 @@ describe("parseTasks — TASKS.md parser", () => {
 		const md = `## Critical
 - [ ] Task one
 - [ ] Task two`;
-		const tasks = parseTasks(md);
-		expect(tasks).toHaveLength(2);
-		expect(tasks[0]!.column).toBe("critical");
-		expect(tasks[0]!.title).toBe("Task one");
-		expect(tasks[1]!.column).toBe("critical");
-		expect(tasks[1]!.title).toBe("Task two");
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(2);
+		expect(result.tasks[0]!.column).toBe("critical");
+		expect(result.tasks[0]!.title).toBe("Task one");
+		expect(result.tasks[1]!.column).toBe("critical");
+		expect(result.tasks[1]!.title).toBe("Task two");
 	});
 
 	it("parses checked items as done", () => {
@@ -19,14 +19,14 @@ describe("parseTasks — TASKS.md parser", () => {
 - [ ] Open task
 - [x] Completed task
 - [X] Also completed`;
-		const tasks = parseTasks(md);
-		expect(tasks).toHaveLength(3);
-		expect(tasks[0]!.column).toBe("critical");
-		expect(tasks[0]!.done_at).toBeNull();
-		expect(tasks[1]!.column).toBe("done");
-		expect(tasks[1]!.done_at).not.toBeNull();
-		expect(tasks[2]!.column).toBe("done");
-		expect(tasks[2]!.done_at).not.toBeNull();
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(3);
+		expect(result.tasks[0]!.column).toBe("critical");
+		expect(result.tasks[0]!.done_at).toBeNull();
+		expect(result.tasks[1]!.column).toBe("done");
+		expect(result.tasks[1]!.done_at).not.toBeNull();
+		expect(result.tasks[2]!.column).toBe("done");
+		expect(result.tasks[2]!.done_at).not.toBeNull();
 	});
 
 	it("handles all 5 priority sections", () => {
@@ -40,18 +40,18 @@ describe("parseTasks — TASKS.md parser", () => {
 - [ ] L1
 ## Someday
 - [ ] S1`;
-		const tasks = parseTasks(md);
-		expect(tasks).toHaveLength(5);
-		expect(tasks[0]!.column).toBe("critical");
-		expect(tasks[1]!.column).toBe("high");
-		expect(tasks[2]!.column).toBe("medium");
-		expect(tasks[3]!.column).toBe("low");
-		expect(tasks[4]!.column).toBe("someday");
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(5);
+		expect(result.tasks[0]!.column).toBe("critical");
+		expect(result.tasks[1]!.column).toBe("high");
+		expect(result.tasks[2]!.column).toBe("medium");
+		expect(result.tasks[3]!.column).toBe("low");
+		expect(result.tasks[4]!.column).toBe("someday");
 	});
 
 	it("handles empty input", () => {
-		expect(parseTasks("")).toHaveLength(0);
-		expect(parseTasks("# Tasks\n\nSome text")).toHaveLength(0);
+		expect(parseTasks("").tasks).toHaveLength(0);
+		expect(parseTasks("# Tasks\n\nSome text").tasks).toHaveLength(0);
 	});
 
 	it("assigns sequential positions within each column", () => {
@@ -59,10 +59,10 @@ describe("parseTasks — TASKS.md parser", () => {
 - [ ] C1
 - [ ] C2
 - [ ] C3`;
-		const tasks = parseTasks(md);
-		expect(tasks[0]!.position).toBe(1);
-		expect(tasks[1]!.position).toBe(2);
-		expect(tasks[2]!.position).toBe(3);
+		const result = parseTasks(md);
+		expect(result.tasks[0]!.position).toBe(1);
+		expect(result.tasks[1]!.position).toBe(2);
+		expect(result.tasks[2]!.position).toBe(3);
 	});
 
 	it("assigns sequential positions in done column for checked items across sections", () => {
@@ -70,8 +70,8 @@ describe("parseTasks — TASKS.md parser", () => {
 - [x] Done1
 ## High
 - [x] Done2`;
-		const tasks = parseTasks(md);
-		const doneTasks = tasks.filter((t) => t.column === "done");
+		const result = parseTasks(md);
+		const doneTasks = result.tasks.filter((t) => t.column === "done");
 		expect(doneTasks).toHaveLength(2);
 		expect(doneTasks[0]!.position).toBe(1);
 		expect(doneTasks[1]!.position).toBe(2);
@@ -80,31 +80,31 @@ describe("parseTasks — TASKS.md parser", () => {
 	it("sets source to 'seed:TASKS.md'", () => {
 		const md = `## High
 - [ ] Task one`;
-		const tasks = parseTasks(md);
-		expect(tasks[0]!.source).toBe("seed:TASKS.md");
+		const result = parseTasks(md);
+		expect(result.tasks[0]!.source).toBe("seed:TASKS.md");
 	});
 
 	it("sets body to empty string", () => {
 		const md = `## Low
 - [ ] A task`;
-		const tasks = parseTasks(md);
-		expect(tasks[0]!.body).toBe("");
+		const result = parseTasks(md);
+		expect(result.tasks[0]!.body).toBe("");
 	});
 
 	it("sets tags to empty JSON array", () => {
 		const md = `## Medium
 - [ ] A task`;
-		const tasks = parseTasks(md);
-		expect(tasks[0]!.tags).toBe("[]");
+		const result = parseTasks(md);
+		expect(result.tasks[0]!.tags).toBe("[]");
 	});
 
 	it("generates unique IDs", () => {
 		const md = `## Critical
 - [ ] T1
 - [ ] T2`;
-		const tasks = parseTasks(md);
-		expect(tasks[0]!.id).not.toBe(tasks[1]!.id);
-		expect(tasks[0]!.id).toMatch(/^[a-f0-9]{32}$/);
+		const result = parseTasks(md);
+		expect(result.tasks[0]!.id).not.toBe(result.tasks[1]!.id);
+		expect(result.tasks[0]!.id).toMatch(/^[a-f0-9]{32}$/);
 	});
 
 	it("ignores lines that are not task items", () => {
@@ -113,9 +113,9 @@ Some random text
 - [ ] Real task
 - Not a checkbox item
   - [ ] Indented (not matched)`;
-		const tasks = parseTasks(md);
-		expect(tasks).toHaveLength(1);
-		expect(tasks[0]!.title).toBe("Real task");
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(1);
+		expect(result.tasks[0]!.title).toBe("Real task");
 	});
 
 	it("ignores unknown sections", () => {
@@ -123,8 +123,27 @@ Some random text
 - [ ] Should be ignored
 ## High
 - [ ] Should be included`;
-		const tasks = parseTasks(md);
-		expect(tasks).toHaveLength(1);
-		expect(tasks[0]!.column).toBe("high");
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(1);
+		expect(result.tasks[0]!.column).toBe("high");
+	});
+
+	it("tracks skippedLines for non-checkbox list items under valid sections", () => {
+		const md = `## Critical
+- [ ] Valid task
+* [ ] asterisk task`;
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(1);
+		expect(result.skippedLines).toBe(1);
+	});
+
+	it("tracks unknownSections for unrecognized headers", () => {
+		const md = `## Urgent
+- [ ] Task in unknown section
+## High
+- [ ] Valid task`;
+		const result = parseTasks(md);
+		expect(result.tasks).toHaveLength(1);
+		expect(result.unknownSections).toContain("Urgent");
 	});
 });

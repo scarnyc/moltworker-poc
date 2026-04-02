@@ -11,6 +11,7 @@ import {
 	moveBoardTaskTool,
 	updateBoardTaskTool,
 } from "../../src/tools/board";
+import { DEFAULT_TOOL_POLICY } from "../../src/security/tool-policy";
 import { registerAllTools } from "../../src/tools/register-all";
 import { TOOL_REGISTRY } from "../../src/tools/registry";
 
@@ -335,30 +336,59 @@ describe("Board MCP Tools", () => {
 			expect(result.success).toBe(true);
 		});
 
-		it("tags limited to 10 items", () => {
+		it("tags limited to 20 items", () => {
 			const result = CreateBoardTaskSchema.safeParse({
 				title: "Test",
 				column: "high",
-				tags: Array.from({ length: 11 }, (_, i) => `tag${i}`),
+				tags: Array.from({ length: 21 }, (_, i) => `tag${i}`),
 			});
 			expect(result.success).toBe(false);
 		});
 
-		it("title limited to 500 chars", () => {
+		it("title limited to 1000 chars", () => {
 			const result = CreateBoardTaskSchema.safeParse({
-				title: "x".repeat(501),
+				title: "x".repeat(1001),
 				column: "high",
 			});
 			expect(result.success).toBe(false);
 		});
 
-		it("body limited to 5000 chars", () => {
+		it("body limited to 10000 chars", () => {
 			const result = CreateBoardTaskSchema.safeParse({
 				title: "Test",
 				column: "high",
-				body: "x".repeat(5001),
+				body: "x".repeat(10001),
 			});
 			expect(result.success).toBe(false);
+		});
+	});
+
+	describe("tool-policy alignment", () => {
+		it("requiresHitl matches DEFAULT_TOOL_POLICY approvalMode for all board tools", () => {
+			const boardTools = [
+				listBoardTasksTool,
+				createBoardTaskTool,
+				updateBoardTaskTool,
+				moveBoardTaskTool,
+				completeBoardTaskTool,
+			];
+
+			for (const tool of boardTools) {
+				const policy = DEFAULT_TOOL_POLICY[tool.name];
+				expect(policy, `Missing policy entry for "${tool.name}"`).toBeDefined();
+
+				if (tool.requiresHitl) {
+					expect(
+						policy!.approvalMode,
+						`${tool.name}: requiresHitl=true but policy is not 'ask'`,
+					).toBe("ask");
+				} else {
+					expect(
+						policy!.approvalMode,
+						`${tool.name}: requiresHitl=false but policy is not 'allow'`,
+					).toBe("allow");
+				}
+			}
 		});
 	});
 });
