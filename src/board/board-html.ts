@@ -14,6 +14,7 @@ export function renderBoardHtml(): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Task Board</title>
 <style>
@@ -604,6 +605,7 @@ textarea.modal-input {
       var parsed = JSON.parse(tagStr);
       return Array.isArray(parsed) ? parsed : [];
     } catch(e) {
+      console.warn('Malformed tags JSON:', tagStr);
       return [];
     }
   }
@@ -694,7 +696,17 @@ textarea.modal-input {
       title: 'Delete task',
       'aria-label': 'Delete task'
     });
-    delBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14"/></svg>';
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14');
+    svg.appendChild(path);
+    delBtn.appendChild(svg);
     card.appendChild(delBtn);
 
     // Title
@@ -1146,8 +1158,15 @@ textarea.modal-input {
     fetchTasks().then(function() {
       renderBoard();
     }).catch(function(err) {
-      showToast('Failed to load tasks: ' + err.message);
-      renderBoard();
+      if (err.message && err.message.indexOf('401') !== -1) {
+        sessionStorage.removeItem('board_token');
+        authToken = null;
+        renderLogin();
+        showToast('Session expired — please re-enter your token');
+      } else {
+        showToast('Failed to load tasks: ' + err.message);
+        renderBoard();
+      }
     });
   }
 

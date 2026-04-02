@@ -23,6 +23,9 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 		const authHeader = c.req.header("Authorization");
 		if (authHeader?.startsWith("Bearer ")) {
 			const token = authHeader.slice(7);
+			if (!token.trim()) {
+				return c.json({ error: "Missing or invalid auth token" }, 401);
+			}
 			if (timingSafeEqual(token, expected)) {
 				await next();
 				return;
@@ -32,7 +35,7 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 
 		// Fall back to query param
 		const queryToken = c.req.query("token");
-		if (queryToken && timingSafeEqual(queryToken, expected)) {
+		if (queryToken?.trim() && timingSafeEqual(queryToken, expected)) {
 			await next();
 			return;
 		}

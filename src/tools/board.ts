@@ -19,17 +19,17 @@ export const ListBoardTasksSchema = z.object({
 });
 
 export const CreateBoardTaskSchema = z.object({
-	title: z.string().min(1).max(500),
+	title: z.string().min(1).max(1000),
 	column: ColumnSchema,
-	body: z.string().max(5000).optional(),
-	tags: z.array(z.string().max(50)).max(10).optional(),
+	body: z.string().max(10000).optional(),
+	tags: z.array(z.string().max(100)).max(20).optional(),
 });
 
 export const UpdateBoardTaskSchema = z.object({
 	taskId: TaskIdSchema,
-	title: z.string().min(1).max(500).optional(),
-	body: z.string().max(5000).optional(),
-	tags: z.array(z.string().max(50)).max(10).optional(),
+	title: z.string().min(1).max(1000).optional(),
+	body: z.string().max(10000).optional(),
+	tags: z.array(z.string().max(100)).max(20).optional(),
 });
 
 export const MoveBoardTaskSchema = z.object({

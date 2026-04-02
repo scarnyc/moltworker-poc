@@ -422,6 +422,220 @@ describe("Board API — moveTask", () => {
 		);
 		expect(res.status).toBe(400);
 	});
+
+	it("moves task with afterId — midpoint between two tasks", async () => {
+		const currentTask = {
+			id: "task1",
+			title: "T",
+			body: "",
+			column: "critical",
+			position: 1,
+			created_at: "",
+			updated_at: "",
+			done_at: null,
+			tags: "[]",
+			source: null,
+		};
+		const movedTask = { ...currentTask, column: "high", position: 3.0 };
+
+		let callCount = 0;
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				bound.first = async () => {
+					callCount++;
+					// 1st call: current task lookup
+					if (callCount === 1) return currentTask as unknown as null;
+					// 2nd call: afterId task position
+					if (callCount === 2) return { position: 2.0 } as unknown as null;
+					// 3rd call: next task position
+					if (callCount === 3) return { position: 4.0 } as unknown as null;
+					// 4th call: updated task
+					return movedTask as unknown as null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high", afterId: "task-after" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { task: BoardTask };
+		expect(body.task.position).toBe(3.0);
+	});
+
+	it("moves task with afterId — no next task (append)", async () => {
+		const currentTask = {
+			id: "task1",
+			title: "T",
+			body: "",
+			column: "high",
+			position: 1,
+			created_at: "",
+			updated_at: "",
+			done_at: null,
+			tags: "[]",
+			source: null,
+		};
+		const movedTask = { ...currentTask, column: "high", position: 6.0 };
+
+		let callCount = 0;
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				bound.first = async () => {
+					callCount++;
+					// 1st call: current task lookup
+					if (callCount === 1) return currentTask as unknown as null;
+					// 2nd call: afterId task position
+					if (callCount === 2) return { position: 5.0 } as unknown as null;
+					// 3rd call: no next task
+					if (callCount === 3) return null;
+					// 4th call: updated task
+					return movedTask as unknown as null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high", afterId: "task-after" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { task: BoardTask };
+		expect(body.task.position).toBe(6.0);
+	});
+
+	it("moves task with afterId — afterId not found returns 404", async () => {
+		const currentTask = {
+			id: "task1",
+			title: "T",
+			body: "",
+			column: "critical",
+			position: 1,
+			created_at: "",
+			updated_at: "",
+			done_at: null,
+			tags: "[]",
+			source: null,
+		};
+
+		let callCount = 0;
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				bound.first = async () => {
+					callCount++;
+					// 1st call: current task lookup — task exists
+					if (callCount === 1) return currentTask as unknown as null;
+					// 2nd call: afterId task — not found
+					return null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high", afterId: "nonexistent" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(404);
+	});
+
+	it("clears done_at when moving from done to another column", async () => {
+		const currentTask = {
+			id: "task1",
+			title: "T",
+			body: "",
+			column: "done",
+			position: 1,
+			created_at: "",
+			updated_at: "",
+			done_at: "2026-01-01 00:00:00",
+			tags: "[]",
+			source: null,
+		};
+		const movedTask = { ...currentTask, column: "high", position: 1, done_at: null };
+
+		let callCount = 0;
+		const capturedBindArgs: unknown[][] = [];
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				capturedBindArgs.push(args);
+				bound.first = async () => {
+					callCount++;
+					if (callCount === 1) return currentTask as unknown as null;
+					if (callCount === 2) return { maxPos: 0 } as unknown as null;
+					return movedTask as unknown as null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		// The UPDATE bind args are: [column, position, doneAt, id]
+		// Find the UPDATE call — the one with 4+ args where first arg is the target column
+		const updateArgs = capturedBindArgs.find((args) => args[0] === "high" && args.length >= 4);
+		expect(updateArgs).toBeDefined();
+		// done_at should be null (3rd positional arg in UPDATE bind)
+		expect(updateArgs![2]).toBeNull();
+	});
 });
 
 describe("Board API — deleteTask", () => {
@@ -464,7 +678,23 @@ describe("Board API — seedTasks", () => {
 ## High
 - [ ] Task three`;
 
+		let firstCallCount = 0;
 		const db = makeDb({ firstResult: { count: 0 } });
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			// Unbounded first (no bind) — used by initial COUNT check
+			const origFirst = stmt.first;
+			stmt.first = async () => {
+				firstCallCount++;
+				// 1st call: initial COUNT(*) — empty table
+				if (firstCallCount === 1) return { count: 0 } as unknown as null;
+				// 2nd call: post-insert COUNT(*) — 3 tasks inserted
+				return { count: 3 } as unknown as null;
+			};
+			return stmt;
+		};
 		const app = createTestApp(makeDeps(db, markdown));
 
 		const res = await app.request(
