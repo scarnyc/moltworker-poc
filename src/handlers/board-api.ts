@@ -72,12 +72,8 @@ export interface BoardApiDeps {
 const defaultDeps: BoardApiDeps = {
 	getDb: (env) => env.DB,
 	readTasksMd: async (env) => {
-		try {
-			const obj = await env.R2_WORKSPACE.get("workspace/TASKS.md");
-			return obj ? await obj.text() : null;
-		} catch {
-			return null;
-		}
+		const obj = await env.R2_WORKSPACE.get("workspace/TASKS.md");
+		return obj ? await obj.text() : null;
 	},
 };
 
@@ -333,7 +329,15 @@ export async function seedTasks(
 		return c.json({ seeded: 0 });
 	}
 
-	const markdown = await deps.readTasksMd(c.env).catch(() => null);
+	let markdown: string | null;
+	try {
+		markdown = await deps.readTasksMd(c.env);
+	} catch (err) {
+		return c.json(
+			{ error: `Failed to read TASKS.md: ${err instanceof Error ? err.message : "unknown"}` },
+			500,
+		);
+	}
 	if (!markdown) {
 		return c.json({ error: "TASKS.md not found" }, 404);
 	}
