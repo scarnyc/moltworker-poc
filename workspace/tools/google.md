@@ -53,3 +53,31 @@ When checking "any meetings today?", always list calendars first and check each 
 Before calling google_calendar_events or create_calendar_event, ALWAYS call
 get_current_datetime first to get the real current date in America/New_York.
 Never derive "today" or "tomorrow" from training data — read tools/datetime.md.
+
+## Google Docs
+
+Read, create, and edit Google Docs. Write operations require HITL approval.
+
+## google_docs_read
+Read a Google Doc and return its content as plain text.
+**Input:** documentId (string, required) — Google Doc ID or full URL (e.g., `https://docs.google.com/document/d/1abc123/edit`)
+**Returns:** Document title and body text
+**Policy:** allow
+
+## google_docs_create
+Create a new Google Doc. Requires approval.
+**Input:** title (string, required, max 256 chars), content (string, optional, max 500K chars)
+**Returns:** Document URL
+**Policy:** ask (requires HITL confirmation)
+
+## google_docs_append
+Append text to an existing Google Doc. Requires approval.
+**Input:** documentId (string, required) — Google Doc ID or full URL, content (string, required, max 500K chars)
+**Policy:** ask (requires HITL confirmation)
+
+## google_docs_update
+Replace all body content in an existing Google Doc. Requires approval.
+**Input:** documentId (string, required) — Google Doc ID or full URL, content (string, required, max 500K chars)
+**Policy:** ask (requires HITL confirmation)
+
+**Note:** Content is inserted as plain text (no formatting). Pass full URLs or document IDs.

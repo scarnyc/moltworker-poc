@@ -13,6 +13,7 @@
 - resolve_library_id, query_library_docs — library documentation lookup
 - browser_navigate, browser_evaluate — web interaction
 - google_gmail_list — email
+- google_docs_read — read Google Docs
 
 ## Batch Operations
 - **batch_web_action** — execute repeated search/navigate/fill sequences in one call.
@@ -52,7 +53,7 @@ Read tools/board.md for details.
 Read ONLY what the current task needs:
 - tools/search.md — brave_search
 - tools/browser.md — browser_* (7 tools)
-- tools/google.md — gmail, calendar, drive (7 tools)
+- tools/google.md — gmail, calendar, drive, docs (11 tools)
 - tools/memory.md — mem_*, workspace_*
 - tools/code.md — delegate_code_task, git_push, container_openclaw_cli
 - tools/comms.md — jira_*, granola_*, telegram
