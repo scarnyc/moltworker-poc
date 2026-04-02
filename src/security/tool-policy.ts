@@ -240,6 +240,13 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Container-local OpenClaw CLI tool — policy entry enables Telegram HITL formatting.
 	// Approval is enforced by the Worker's /api/sandbox/openclaw/* endpoints, not the MCP pipeline.
 	container_openclaw_cli: { approvalMode: "ask", owaspCategory: "code-execution" },
+
+	// Board (5 tools — D1-backed Kanban board)
+	list_board_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
+	create_board_task: { approvalMode: "ask", owaspCategory: "data-write" },
+	update_board_task: { approvalMode: "ask", owaspCategory: "data-write" },
+	move_board_task: { approvalMode: "allow", owaspCategory: "data-write" },
+	complete_board_task: { approvalMode: "allow", owaspCategory: "data-write" },
 };
 
 /**
