@@ -24,6 +24,13 @@ import {
 	queryGranolaMeetingsTool,
 } from "./granola";
 import {
+	completeBoardTaskTool,
+	createBoardTaskTool,
+	listBoardTasksTool,
+	moveBoardTaskTool,
+	updateBoardTaskTool,
+} from "./board";
+import {
 	addJiraCommentTool,
 	createJiraIssueTool,
 	getJiraBoardTool,
@@ -145,6 +152,13 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Context7 Documentation (2 tools — external MCP, read-only)
 	asToolDef(resolveLibraryIdTool, "external:context7"),
 	asToolDef(queryLibraryDocsTool, "external:context7"),
+
+	// Board (5 tools — D1-backed Kanban board)
+	asToolDef(listBoardTasksTool, "board"),
+	asToolDef(createBoardTaskTool, "board"),
+	asToolDef(updateBoardTaskTool, "board"),
+	asToolDef(moveBoardTaskTool, "board"),
+	asToolDef(completeBoardTaskTool, "board"),
 ];
 
 export function registerAllTools(): void {

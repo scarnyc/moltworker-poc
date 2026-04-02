@@ -28,6 +28,16 @@ import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
+import { boardAuth } from "./middleware/board-auth";
+import {
+	listTasks,
+	createTask,
+	updateTask,
+	moveTask,
+	deleteTask,
+	seedTasks,
+} from "./handlers/board-api";
+import { renderBoardHtml } from "./board/board-html";
 import { registerAllTools } from "./tools/register-all";
 
 // Register all MCP tools before route handling
@@ -85,6 +95,15 @@ app.use("/api/admin/*", jwtValidationMiddleware);
 app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
 app.post("/api/admin/memory/observe", adminAuth(), handleMemoryObserve);
 app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
+
+// Board routes — Kanban UI + REST API (bearer token auth via BOARD_AUTH_TOKEN)
+app.get("/board", boardAuth(), (c) => c.html(renderBoardHtml()));
+app.get("/board/api/tasks", boardAuth(), (c) => listTasks(c));
+app.post("/board/api/tasks", boardAuth(), (c) => createTask(c));
+app.put("/board/api/tasks/:id", boardAuth(), (c) => updateTask(c));
+app.patch("/board/api/tasks/:id/move", boardAuth(), (c) => moveTask(c));
+app.delete("/board/api/tasks/:id", boardAuth(), (c) => deleteTask(c));
+app.post("/board/api/tasks/seed", boardAuth(), (c) => seedTasks(c));
 
 // OTel instrumentation — wraps all exported handlers (fetch, scheduled).
 // Traces silently discarded when OTEL_EXPORTER_OTLP_ENDPOINT is not set.

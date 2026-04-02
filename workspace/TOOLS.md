@@ -3,7 +3,7 @@
 ## Tool Tiers
 - **Native** (Read, Write, Edit, Glob) — workspace-scoped, no network hop
 - **Local** (container_shell, container_git, container_openclaw_cli) — container MCP, audited
-- **Worker MCP** (41 tools) — credential-injected, crosses trust boundary
+- **Worker MCP** (46 tools) — credential-injected, crosses trust boundary
 
 ## Core Tools (most sessions)
 - mem_observe, mem_search — memory read/write
@@ -35,6 +35,14 @@ Write tools require Telegram approval. After calling, poll check_confirmation ev
 - Large results are summarized automatically (search, browser, email)
 - Your API key is a placeholder — real credentials injected by Worker
 
+## Board (Task Management)
+- list_board_tasks — list tasks, optional column filter
+- create_board_task — create a task (HITL required)
+- update_board_task — update title/body/tags (HITL required)
+- move_board_task — move task between priority columns
+- complete_board_task — mark task done
+Read tools/board.md for details.
+
 ## Per-Category Reference
 Read ONLY what the current task needs:
 - tools/search.md — brave_search
@@ -46,3 +54,4 @@ Read ONLY what the current task needs:
 - tools/batch.md — batch_web_action
 - tools/docs.md — resolve_library_id, query_library_docs
 - tools/datetime.md — get_current_datetime
+- tools/board.md — board task management (5 tools)
