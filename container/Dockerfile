@@ -34,7 +34,7 @@ RUN cat /root/.openclaw/openclaw.json | python3 -c "import sys,json; c=json.load
 COPY mcp-bridge.js /root/mcp-bridge.js
 
 # Local MCP tools server — container_shell, container_git, container_openclaw_cli, container_web_crawl
-RUN echo "bust-20260402-mol11-webcrawl" > /dev/null
+RUN echo "bust-20260402-sonnet46-primary" > /dev/null
 COPY local-tools.js /root/local-tools.js
 
 # Crawl4AI runner — Python wrapper for web crawling

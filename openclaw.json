@@ -9,18 +9,26 @@
 				"api": "openai-responses",
 				"models": [
 					{
+						"id": "claude-sonnet-4-6",
+						"name": "Claude Sonnet 4.6",
+						"api": "openai-completions",
+						"reasoning": true,
+						"contextWindow": 1000000,
+						"maxTokens": 16384
+					},
+					{
 						"id": "gpt-5.4",
 						"name": "GPT 5.4",
 						"reasoning": true,
-						"contextWindow": 200000,
-						"maxTokens": 32768
+						"contextWindow": 272000,
+						"maxTokens": 16384
 					},
 					{
 						"id": "claude-opus-4-6",
 						"name": "Claude Opus 4.6",
 						"api": "openai-completions",
 						"reasoning": true,
-						"contextWindow": 200000,
+						"contextWindow": 1000000,
 						"maxTokens": 16384
 					},
 					{
@@ -28,8 +36,8 @@
 						"name": "Gemini 3.1 Flash Lite",
 						"api": "openai-completions",
 						"reasoning": true,
-						"contextWindow": 200000,
-						"maxTokens": 8192
+						"contextWindow": 1000000,
+						"maxTokens": 16384
 					}
 				]
 			}
@@ -44,8 +52,8 @@
 			"imageMaxDimensionPx": 1200,
 
 			"model": {
-				"primary": "moltworker/claude-opus-4-6",
-				"fallbacks": ["moltworker/gpt-5.4", "moltworker/gemini-3.1-flash-lite-preview"]
+				"primary": "moltworker/claude-sonnet-4-6",
+				"fallbacks": ["moltworker/gemini-3.1-flash-lite-preview", "moltworker/gpt-5.4"]
 			},
 
 			"thinkingDefault": "adaptive",
