@@ -125,10 +125,18 @@ async function createBoardTaskHandler(
 	const now = new Date().toISOString();
 	const tagsJson = input.tags ? JSON.stringify(input.tags) : null;
 
+	// Use MAX(position)+1 for consistent ordering with REST API
+	const maxRow = await env.DB.prepare(
+		'SELECT COALESCE(MAX(position), 0) as maxPos FROM board_tasks WHERE "column" = ?',
+	)
+		.bind(input.column)
+		.first<{ maxPos: number }>();
+	const position = (maxRow?.maxPos ?? 0) + 1;
+
 	await env.DB.prepare(
 		'INSERT INTO board_tasks (id, title, body, "column", tags, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 	)
-		.bind(id, input.title, input.body ?? null, input.column, tagsJson, Date.now(), now, now)
+		.bind(id, input.title, input.body ?? null, input.column, tagsJson, position, now, now)
 		.run();
 
 	const receipt: ActionReceipt = {
@@ -215,7 +223,7 @@ async function updateBoardTaskHandler(
 async function moveBoardTaskHandler(
 	args: z.infer<typeof MoveBoardTaskSchema>,
 	env: BoardEnv,
-): Promise<{ content: string }> {
+): Promise<{ content: string; receipt: ActionReceipt }> {
 	const input = MoveBoardTaskSchema.parse(args);
 
 	const existing = await env.DB.prepare("SELECT * FROM board_tasks WHERE id = ?")
@@ -226,8 +234,13 @@ async function moveBoardTaskHandler(
 		throw new Error(`Task "${input.taskId}" not found`);
 	}
 
-	await env.DB.prepare('UPDATE board_tasks SET "column" = ?, updated_at = ? WHERE id = ?')
-		.bind(input.column, new Date().toISOString(), input.taskId)
+	const now = new Date().toISOString();
+	const doneAt = input.column === "done" ? now : null;
+
+	await env.DB.prepare(
+		'UPDATE board_tasks SET "column" = ?, done_at = ?, updated_at = ? WHERE id = ?',
+	)
+		.bind(input.column, doneAt, now, input.taskId)
 		.run();
 
 	return {
@@ -236,13 +249,20 @@ async function moveBoardTaskHandler(
 			from: existing.column,
 			to: input.column,
 		}),
+		receipt: {
+			action: "move_board_task",
+			resourceId: input.taskId,
+			resourceUrl: env.WORKER_URL ? `${env.WORKER_URL}/board` : undefined,
+			verified: true,
+			verificationNote: `Moved from "${existing.column}" to "${input.column}"`,
+		},
 	};
 }
 
 async function completeBoardTaskHandler(
 	args: z.infer<typeof CompleteBoardTaskSchema>,
 	env: BoardEnv,
-): Promise<{ content: string }> {
+): Promise<{ content: string; receipt: ActionReceipt }> {
 	const input = CompleteBoardTaskSchema.parse(args);
 
 	const existing = await env.DB.prepare("SELECT * FROM board_tasks WHERE id = ?")
@@ -253,8 +273,12 @@ async function completeBoardTaskHandler(
 		throw new Error(`Task "${input.taskId}" not found`);
 	}
 
-	await env.DB.prepare('UPDATE board_tasks SET "column" = ?, updated_at = ? WHERE id = ?')
-		.bind("done", new Date().toISOString(), input.taskId)
+	const now = new Date().toISOString();
+
+	await env.DB.prepare(
+		'UPDATE board_tasks SET "column" = ?, done_at = ?, updated_at = ? WHERE id = ?',
+	)
+		.bind("done", now, now, input.taskId)
 		.run();
 
 	return {
@@ -263,6 +287,13 @@ async function completeBoardTaskHandler(
 			from: existing.column,
 			to: "done",
 		}),
+		receipt: {
+			action: "complete_board_task",
+			resourceId: input.taskId,
+			resourceUrl: env.WORKER_URL ? `${env.WORKER_URL}/board` : undefined,
+			verified: true,
+			verificationNote: `Completed from "${existing.column}"`,
+		},
 	};
 }
 

@@ -1054,7 +1054,7 @@ textarea.modal-input {
       updateTask(task.id, {
         title: newTitle,
         body: newBody,
-        tags: JSON.stringify(newTags)
+        tags: newTags
       }).then(function() {
         backdrop.remove();
         showToast('Task updated', 'success');
