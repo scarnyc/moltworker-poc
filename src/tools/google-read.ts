@@ -35,7 +35,7 @@ type GoogleReadEnv = Pick<
  */
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
-async function getReadToken(env: GoogleReadEnv): Promise<string> {
+export async function getReadToken(env: GoogleReadEnv): Promise<string> {
 	if (cachedToken && Date.now() < cachedToken.expiresAt) {
 		return cachedToken.value;
 	}

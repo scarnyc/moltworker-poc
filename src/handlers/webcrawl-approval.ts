@@ -12,7 +12,7 @@ import type { Env } from "../types";
 const CONFIRMATION_ID_RE = /^conf-[a-f0-9]{16}$/;
 
 const ApprovalRequestSchema = z.object({
-	url: z.string().url().max(2048),
+	url: z.string().url(),
 	sessionId: z
 		.string()
 		.min(1)
@@ -54,15 +54,13 @@ export async function handleWebcrawlApprovalRequest(
 	c: Context<{ Bindings: Env }>,
 	deps: WebcrawlApprovalDeps = defaultDeps,
 ): Promise<Response> {
-	// Audit ALL incoming requests before validation (no silent failure zone — Invariant #2)
-	const requestId = `crawl-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 	const auditLogger = deps.createAuditLogger(c.env.DB);
 
 	const body = await c.req.json().catch(() => null);
 	if (!body) {
 		await auditLogger.logBestEffort({
-			request_id: requestId,
-			action: "webcrawl_approval_rejected",
+			request_id: `crawl-req-${Date.now()}`,
+			action: "webcrawl_request_rejected",
 			actor: "container",
 			details: JSON.stringify({ reason: "invalid_json" }),
 		});
@@ -72,8 +70,8 @@ export async function handleWebcrawlApprovalRequest(
 	const parsed = ApprovalRequestSchema.safeParse(body);
 	if (!parsed.success) {
 		await auditLogger.logBestEffort({
-			request_id: requestId,
-			action: "webcrawl_approval_rejected",
+			request_id: `crawl-req-${Date.now()}`,
+			action: "webcrawl_request_rejected",
 			actor: "container",
 			details: JSON.stringify({ reason: "validation_failed", issues: parsed.error.issues }),
 		});
@@ -88,13 +86,16 @@ export async function handleWebcrawlApprovalRequest(
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "URL validation failed";
 		await auditLogger.logBestEffort({
-			request_id: requestId,
-			action: "webcrawl_approval_rejected",
+			request_id: `crawl-req-${Date.now()}`,
+			action: "webcrawl_request_ssrf_blocked",
 			actor: "container",
-			details: JSON.stringify({ reason: "ssrf_blocked", url, message }),
+			details: JSON.stringify({ url, reason: message }),
 		});
 		return c.json({ error: message }, 400);
 	}
+
+	// Audit the approval request (Invariant #2)
+	const requestId = `crawl-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 	await auditLogger.logBestEffort({
 		request_id: requestId,
 		action: "webcrawl_approval_request",
@@ -133,66 +134,30 @@ export async function handleWebcrawlApprovalCheck(
 	c: Context<{ Bindings: Env }>,
 	deps: WebcrawlApprovalDeps = defaultDeps,
 ): Promise<Response> {
-	const auditLogger = deps.createAuditLogger(c.env.DB);
-
 	const idParam = c.req.query("id");
 	if (!idParam) {
-		await auditLogger.logBestEffort({
-			request_id: "check-unknown",
-			action: "webcrawl_check_rejected",
-			actor: "container",
-			details: JSON.stringify({ reason: "missing_id" }),
-		});
 		return c.json({ error: "Missing 'id' query parameter" }, 400);
 	}
 
 	const parsed = ApprovalCheckSchema.safeParse({ id: idParam });
 	if (!parsed.success) {
-		await auditLogger.logBestEffort({
-			request_id: `check-${idParam}`,
-			action: "webcrawl_check_rejected",
-			actor: "container",
-			details: JSON.stringify({ reason: "invalid_format", id: idParam }),
-		});
 		return c.json({ error: "Invalid confirmation ID format" }, 400);
 	}
 
 	const confirmationId = parsed.data.id;
 	const db = c.env.DB;
 
-	// Verify this confirmation belongs to container_web_crawl (cross-tool reuse prevention)
-	let record: { tool_name: string } | null;
-	try {
-		record = await db
-			.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ?")
-			.bind(confirmationId)
-			.first<{ tool_name: string }>();
-	} catch (err) {
-		const message = err instanceof Error ? err.message : "D1 query failed";
-		return c.json({ error: `Database error: ${message}` }, 500);
-	}
+	// Verify this confirmation belongs to container_web_crawl and isn't consumed (cross-tool + replay prevention)
+	const record = await db
+		.prepare("SELECT tool_name FROM pending_confirmations WHERE id = ? AND status != 'consumed'")
+		.bind(confirmationId)
+		.first<{ tool_name: string }>();
 
 	if (!record) {
-		await auditLogger.logBestEffort({
-			request_id: `check-${confirmationId}`,
-			action: "webcrawl_check_rejected",
-			actor: "container",
-			details: JSON.stringify({ reason: "not_found", confirmationId }),
-		});
 		return c.json({ error: "Confirmation not found" }, 404);
 	}
 
 	if (record.tool_name !== "container_web_crawl") {
-		await auditLogger.logBestEffort({
-			request_id: `check-${confirmationId}`,
-			action: "webcrawl_check_rejected",
-			actor: "container",
-			details: JSON.stringify({
-				reason: "cross_tool_reuse",
-				confirmationId,
-				tool_name: record.tool_name,
-			}),
-		});
 		return c.json({ error: "Confirmation does not belong to container_web_crawl" }, 403);
 	}
 
@@ -214,14 +179,15 @@ export async function handleWebcrawlApprovalCheck(
  */
 export async function handleWebcrawlApprovalConsume(
 	c: Context<{ Bindings: Env }>,
+	deps: WebcrawlApprovalDeps = defaultDeps,
 ): Promise<Response> {
 	const db = c.env.DB;
-	const auditLogger = new AuditLogger(db);
+	const auditLogger = deps.createAuditLogger(db);
 
 	const idParam = c.req.query("id");
 	if (!idParam) {
 		await auditLogger.logBestEffort({
-			request_id: "consume-unknown",
+			request_id: `crawl-consume-${Date.now()}`,
 			action: "webcrawl_consume_rejected",
 			actor: "container",
 			details: JSON.stringify({ reason: "missing_id" }),
@@ -232,7 +198,7 @@ export async function handleWebcrawlApprovalConsume(
 	const parsed = ApprovalCheckSchema.safeParse({ id: idParam });
 	if (!parsed.success) {
 		await auditLogger.logBestEffort({
-			request_id: `consume-${idParam}`,
+			request_id: `crawl-consume-${Date.now()}`,
 			action: "webcrawl_consume_rejected",
 			actor: "container",
 			details: JSON.stringify({ reason: "invalid_format", id: idParam }),
@@ -241,14 +207,6 @@ export async function handleWebcrawlApprovalConsume(
 	}
 
 	const confirmationId = parsed.data.id;
-
-	// Audit consumption attempt (Invariant #2)
-	await auditLogger.logBestEffort({
-		request_id: `consume-${confirmationId}`,
-		action: "webcrawl_approval_consume",
-		actor: "container",
-		details: JSON.stringify({ confirmationId }),
-	});
 
 	// Only consume approvals belonging to container_web_crawl
 	try {
@@ -260,14 +218,8 @@ export async function handleWebcrawlApprovalConsume(
 			.run();
 	} catch (err) {
 		// Best-effort — don't fail the response, but log for observability
-		// Structured JSON for Workers log parsing (audit logger unavailable — it uses D1 too)
 		console.error(
-			JSON.stringify({
-				handler: "webcrawl-consume-approval",
-				confirmationId,
-				error: err instanceof Error ? err.message : String(err),
-				ts: new Date().toISOString(),
-			}),
+			`consume-approval: D1 update failed for ${confirmationId}: ${err instanceof Error ? err.message : String(err)}`,
 		);
 	}
 

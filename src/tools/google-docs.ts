@@ -10,8 +10,9 @@
 
 import { z } from "zod";
 import { validateEgressUrl } from "../security/network-policy";
-import { refreshFullScopeToken, refreshReadOnlyToken } from "../services/google-oauth";
+import { refreshFullScopeToken } from "../services/google-oauth";
 import type { Env } from "../types";
+import { getReadToken } from "./google-read";
 import type { ActionReceipt } from "./registry";
 
 // ---------------------------------------------------------------------------
@@ -56,30 +57,6 @@ type GoogleWriteEnv = Pick<
 	"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_FULL_SCOPE_REFRESH_TOKEN"
 >;
 
-/**
- * Module-level OAuth token cache for read-only token. Google access tokens
- * last 1 hour; we cache within a single Worker isolate to avoid redundant
- * refreshes when the agent loop calls multiple Google tools in sequence.
- */
-let cachedToken: { value: string; expiresAt: number } | null = null;
-
-async function getReadToken(env: GoogleReadEnv): Promise<string> {
-	if (cachedToken && Date.now() < cachedToken.expiresAt) {
-		return cachedToken.value;
-	}
-	const result = await refreshReadOnlyToken({
-		clientId: env.GOOGLE_CLIENT_ID,
-		clientSecret: env.GOOGLE_CLIENT_SECRET,
-		refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
-	});
-	// Cache with 5-minute safety margin
-	cachedToken = {
-		value: result.accessToken,
-		expiresAt: Date.now() + (result.expiresIn - 300) * 1000,
-	};
-	return result.accessToken;
-}
-
 async function getWriteToken(env: GoogleWriteEnv): Promise<string> {
 	const result = await refreshFullScopeToken({
 		clientId: env.GOOGLE_CLIENT_ID,
@@ -87,11 +64,6 @@ async function getWriteToken(env: GoogleWriteEnv): Promise<string> {
 		refreshToken: env.GOOGLE_FULL_SCOPE_REFRESH_TOKEN,
 	});
 	return result.accessToken;
-}
-
-/** Reset token cache — exposed for testing */
-export function resetTokenCache(): void {
-	cachedToken = null;
 }
 
 function parseDocumentId(input: string): string {
@@ -163,6 +135,7 @@ export const docsReadTool = {
 	inputSchema: DocsReadSchema,
 	requiresHitl: false as const,
 	credentialKey: "GOOGLE_REFRESH_TOKEN_READONLY",
+	summarizable: true as const,
 	handler: docsReadHandler,
 };
 
@@ -211,8 +184,11 @@ async function docsCreateHandler(
 
 	const doc = (await createRes.json()) as { documentId?: string; title?: string };
 	const documentId = doc.documentId;
+	if (!documentId) {
+		throw new Error("Google Docs API returned success but no documentId");
+	}
 
-	if (input.content && documentId) {
+	if (input.content) {
 		const batchUrl = `https://docs.googleapis.com/v1/documents/${documentId}:batchUpdate`;
 		validateEgressUrl(batchUrl);
 
@@ -243,9 +219,7 @@ async function docsCreateHandler(
 		}
 	}
 
-	const resourceUrl = documentId
-		? `https://docs.google.com/document/d/${documentId}/edit`
-		: undefined;
+	const resourceUrl = `https://docs.google.com/document/d/${documentId}/edit`;
 	const receipt: ActionReceipt = {
 		action: "created",
 		resourceId: documentId,
