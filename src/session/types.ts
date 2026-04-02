@@ -47,6 +47,10 @@ export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.fre
 	batch_web_action: 3,
 	propose_action_plan: 5,
 	schedule_task: 5,
+	create_board_task: 10,
+	update_board_task: 15,
+	move_board_task: 20,
+	complete_board_task: 20,
 });
 
 /** Max active scheduled tasks across all sessions (global cap). */

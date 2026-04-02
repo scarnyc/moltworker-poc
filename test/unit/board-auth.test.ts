@@ -1,0 +1,132 @@
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { boardAuth } from "../../src/middleware/board-auth";
+import type { Env } from "../../src/types";
+
+function createTestApp() {
+	const app = new Hono<{ Bindings: Env }>();
+
+	app.use("/board/*", boardAuth());
+	app.get("/board", (c) => c.html("<h1>Board</h1>"));
+	app.get("/board/api/tasks", (c) => c.json({ tasks: [] }));
+
+	return app;
+}
+
+const testEnv = {
+	BOARD_AUTH_TOKEN: "test-board-token-123",
+} as unknown as Env;
+
+describe("Board Auth Middleware", () => {
+	it("allows request with valid Bearer token", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Authorization: "Bearer test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+	});
+
+	it("allows request with valid query param token", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board?token=test-board-token-123"),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+	});
+
+	it("rejects request with no token", async () => {
+		const app = createTestApp();
+		const res = await app.request(new Request("http://localhost/board"), undefined, testEnv);
+		expect(res.status).toBe(401);
+	});
+
+	it("rejects request with wrong Bearer token", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Authorization: "Bearer wrong-token" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("rejects request with wrong query param token", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board?token=wrong-token"),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("returns 503 when BOARD_AUTH_TOKEN is not configured", async () => {
+		const app = createTestApp();
+		const envNoToken = {} as unknown as Env;
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Authorization: "Bearer anything" },
+			}),
+			undefined,
+			envNoToken,
+		);
+		expect(res.status).toBe(503);
+	});
+
+	it("prefers Bearer header over query param", async () => {
+		const app = createTestApp();
+		// Valid header, wrong query param — should pass (header wins)
+		const res = await app.request(
+			new Request("http://localhost/board?token=wrong", {
+				headers: { Authorization: "Bearer test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+	});
+
+	it("rejects non-Bearer auth schemes", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Authorization: "Basic test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("protects API sub-routes", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks"),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("does not leak token details in error response", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board", {
+				headers: { Authorization: "Bearer wrong" },
+			}),
+			undefined,
+			testEnv,
+		);
+		const body = await res.json();
+		expect(JSON.stringify(body)).not.toContain("test-board-token-123");
+		expect(JSON.stringify(body)).not.toContain("wrong");
+	});
+});
