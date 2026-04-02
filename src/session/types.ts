@@ -51,6 +51,9 @@ export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.fre
 	update_board_task: 15,
 	move_board_task: 20,
 	complete_board_task: 20,
+	google_docs_create: 5,
+	google_docs_append: 10,
+	google_docs_update: 5,
 });
 
 /** Max active scheduled tasks across all sessions (global cap). */

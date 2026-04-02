@@ -106,6 +106,7 @@ const HIGH_RISK_TOOLS = new Set([
 	"google_calendar_events",
 	"google_calendar_list",
 	"google_drive_list",
+	"google_docs_read",
 	"batch_web_action",
 	"get_jira_board",
 	"transition_jira_issue",
