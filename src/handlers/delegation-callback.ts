@@ -369,9 +369,26 @@ export async function handleDelegationCallback(
 					}),
 				});
 			} catch (wsErr) {
+				const wsErrMsg = wsErr instanceof Error ? wsErr.message : String(wsErr);
 				console.error(
-					`[delegation-callback] Workspace validation failed (non-fatal): ${wsErr instanceof Error ? wsErr.message : String(wsErr)}`,
+					`[delegation-callback] Workspace validation failed (non-fatal): ${wsErrMsg}`,
 				);
+				await auditLogger.logBestEffort({
+					request_id: metadata.requestId,
+					action: "workspace_validation_error",
+					actor: "worker",
+					details: JSON.stringify({
+						sessionId,
+						error: filterCredentials(wsErrMsg.slice(0, 500)),
+					}),
+				});
+				// Notify user — validation crash means edits were neither verified nor reverted
+				await deps.sendMessage(
+					{
+						text: `Workspace validation failed — edits were not verified. Check audit log for details.`,
+					},
+					c.env,
+				).catch(() => {});
 			}
 		}
 
