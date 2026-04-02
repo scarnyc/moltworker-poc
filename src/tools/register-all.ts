@@ -18,6 +18,7 @@ import { delegateCodeTaskTool } from "./delegate-code-task";
 import { gitPushTool } from "./git";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
+import { docsReadTool, docsCreateTool, docsAppendTool, docsUpdateTool } from "./google-docs";
 import {
 	getGranolaMeetingTool,
 	listGranolaMeetingsTool,
@@ -105,6 +106,12 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Google Write (2 tools)
 	asToolDef(sendEmailTool, "google"),
 	asToolDef(createCalendarEventTool, "google"),
+
+	// Google Docs (4 tools — Worker-side, credential injection)
+	asToolDef(docsReadTool, "google"),
+	asToolDef(docsCreateTool, "google"),
+	asToolDef(docsAppendTool, "google"),
+	asToolDef(docsUpdateTool, "google"),
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),

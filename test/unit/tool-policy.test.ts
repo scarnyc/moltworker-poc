@@ -300,6 +300,7 @@ describe("Tool Policy Engine", () => {
 			const validCategories = [
 				"data-read",
 				"data-write",
+				"data-write-destructive",
 				"web-search",
 				"web-browse",
 				"notification",
