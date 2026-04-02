@@ -49,3 +49,21 @@ Execute approved OpenClaw CLI diagnostic commands. Requires human approval via T
 - Gateway-dependent commands return an immediate error in prompt mode (instead of hanging)
 - Use `openclaw doctor` or `openclaw security audit` (no --deep) for prompt-mode diagnostics
 - Output is credential-filtered before returning
+
+## container_web_crawl
+Crawl a web page using Crawl4AI + Browserbase anti-detection browser. Requires human approval via Telegram before execution.
+**Input:** url (string), mode (string — markdown|css_selector|regex|llm), css_schema (object, for css_selector mode), regex_patterns (dict, for regex mode), llm_instruction (string, for llm mode), wait_for (string — CSS selector to wait for), page_timeout_ms (number, default 30000)
+**Policy:** ask (Worker-mediated Telegram HITL — blocks up to 65s during approval)
+**Timeout:** 120s
+
+### Extraction modes
+- **markdown** (default) — returns page content as clean markdown
+- **css_selector** — extracts structured data using CSS selectors (requires css_schema)
+- **regex** — extracts data using regex patterns (requires regex_patterns as `{label: pattern}` dict)
+- **llm** — uses LLM to extract content per instruction (requires llm_instruction, routes through Worker LLM proxy)
+
+### Tips
+- URL is SSRF-validated by the Worker before approval — private IPs, metadata endpoints, and exfiltration domains are blocked
+- Output is credential-filtered and truncated to 256KB
+- Browserbase provides anti-detection browser sessions (no local Chromium needed)
+- For repeated crawls across many targets, consider batch_web_action instead

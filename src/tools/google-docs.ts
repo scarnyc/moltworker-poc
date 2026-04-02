@@ -66,6 +66,15 @@ async function getWriteToken(env: GoogleWriteEnv): Promise<string> {
 	return result.accessToken;
 }
 
+/** Zod-level validation: must be a Google Docs URL or bare alphanumeric ID (path traversal prevention) */
+const documentIdSchema = z
+	.string()
+	.min(1)
+	.refine(
+		(v) => /\/document\/d\/[a-zA-Z0-9_-]+/.test(v) || /^[a-zA-Z0-9_-]+$/.test(v),
+		"Must be a Google Docs URL or document ID (alphanumeric, hyphens, underscores)",
+	);
+
 function parseDocumentId(input: string): string {
 	const urlMatch = input.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
 	if (urlMatch?.[1]) return urlMatch[1];
@@ -91,7 +100,7 @@ function docsToText(document: GoogleDocsDocument): string {
 // ---------------------------------------------------------------------------
 
 export const DocsReadSchema = z.object({
-	documentId: z.string().min(1),
+	documentId: documentIdSchema,
 });
 
 async function docsReadHandler(
@@ -247,7 +256,7 @@ export const docsCreateTool = {
 // ---------------------------------------------------------------------------
 
 export const DocsAppendSchema = z.object({
-	documentId: z.string().min(1),
+	documentId: documentIdSchema,
 	content: z.string().min(1).max(500_000),
 });
 
@@ -342,7 +351,7 @@ export const docsAppendTool = {
 // ---------------------------------------------------------------------------
 
 export const DocsUpdateSchema = z.object({
-	documentId: z.string().min(1),
+	documentId: documentIdSchema,
 	content: z.string().min(1).max(500_000),
 });
 
