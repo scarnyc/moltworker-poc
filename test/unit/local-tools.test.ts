@@ -1791,7 +1791,9 @@ describe("Local MCP Tools — container_web_crawl", () => {
 
 		it("rejects 0.0.0.0/8 range", () => {
 			expect(validateCrawlUrl("http://0.0.0.0")).toBe("URL targets a private/internal address");
-			expect(validateCrawlUrl("http://0.1.2.3/path")).toBe("URL targets a private/internal address");
+			expect(validateCrawlUrl("http://0.1.2.3/path")).toBe(
+				"URL targets a private/internal address",
+			);
 		});
 	});
 
@@ -1876,6 +1878,28 @@ describe("Local MCP Tools — container_web_crawl", () => {
 
 		it("rejects URLs without protocol", () => {
 			expect(validateCrawlUrl("example.com")).toBe("URL must start with http:// or https://");
+		});
+	});
+
+	describe("validateCrawlUrl — known limitations (Worker validates authoritatively)", () => {
+		it("does not catch hex-encoded private IPs (Worker-side catches these)", () => {
+			// 0x7f000001 = 127.0.0.1 in hex — container regex doesn't parse this
+			expect(validateCrawlUrl("http://0x7f000001/")).toBeNull();
+		});
+
+		it("does not catch decimal-encoded private IPs (Worker-side catches these)", () => {
+			// 2130706433 = 127.0.0.1 in decimal — container regex doesn't parse this
+			expect(validateCrawlUrl("http://2130706433/")).toBeNull();
+		});
+
+		it("does not catch octal-encoded private IPs (Worker-side catches these)", () => {
+			// 0177.0.0.1 = 127.0.0.1 in octal — container regex doesn't parse this
+			expect(validateCrawlUrl("http://0177.0.0.1/")).toBeNull();
+		});
+
+		it("allows URLs with embedded credentials (Worker-side validates authoritatively)", () => {
+			// Container-side regex check doesn't parse userinfo — Worker's validateBrowserUrl catches this
+			expect(validateCrawlUrl("https://user:pass@example.com/")).toBeNull();
 		});
 	});
 

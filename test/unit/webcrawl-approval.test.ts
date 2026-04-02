@@ -416,4 +416,34 @@ describe("handleWebcrawlApprovalConsume", () => {
 		const data = await res.json();
 		expect(data.ok).toBe(true);
 	});
+
+	it("consume SQL includes tool_name guard (cross-tool reuse prevention)", async () => {
+		const app = makeApp();
+		const mockRun = vi.fn().mockResolvedValue({ success: true });
+		const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+		const mockPrepare = vi.fn().mockReturnValue({
+			bind: mockBind,
+			first: vi.fn().mockResolvedValue(null), // AuditLogger.fetchPrevHash
+		});
+		const env = createTestEnv();
+		env.DB.prepare = mockPrepare;
+		(env.DB as unknown as { batch: ReturnType<typeof vi.fn> }).batch = vi
+			.fn()
+			.mockResolvedValue([{ success: true }]);
+
+		const res = await app.request(
+			"/consume-approval?id=conf-0123456789abcdef",
+			{ method: "POST" },
+			env,
+		);
+		expect(res.status).toBe(200);
+
+		// Find the UPDATE call among prepare calls (audit logger also calls prepare)
+		const updateCall = mockPrepare.mock.calls.find(
+			(call: unknown[]) => typeof call[0] === "string" && call[0].includes("UPDATE"),
+		);
+		expect(updateCall).toBeDefined();
+		expect(updateCall![0]).toContain("tool_name = 'container_web_crawl'");
+		expect(updateCall![0]).toContain("status = 'approved'");
+	});
 });

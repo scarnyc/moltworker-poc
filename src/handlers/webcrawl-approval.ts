@@ -133,13 +133,27 @@ export async function handleWebcrawlApprovalCheck(
 	c: Context<{ Bindings: Env }>,
 	deps: WebcrawlApprovalDeps = defaultDeps,
 ): Promise<Response> {
+	const auditLogger = deps.createAuditLogger(c.env.DB);
+
 	const idParam = c.req.query("id");
 	if (!idParam) {
+		await auditLogger.logBestEffort({
+			request_id: "check-unknown",
+			action: "webcrawl_check_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "missing_id" }),
+		});
 		return c.json({ error: "Missing 'id' query parameter" }, 400);
 	}
 
 	const parsed = ApprovalCheckSchema.safeParse({ id: idParam });
 	if (!parsed.success) {
+		await auditLogger.logBestEffort({
+			request_id: `check-${idParam}`,
+			action: "webcrawl_check_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "invalid_format", id: idParam }),
+		});
 		return c.json({ error: "Invalid confirmation ID format" }, 400);
 	}
 
@@ -159,10 +173,26 @@ export async function handleWebcrawlApprovalCheck(
 	}
 
 	if (!record) {
+		await auditLogger.logBestEffort({
+			request_id: `check-${confirmationId}`,
+			action: "webcrawl_check_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "not_found", confirmationId }),
+		});
 		return c.json({ error: "Confirmation not found" }, 404);
 	}
 
 	if (record.tool_name !== "container_web_crawl") {
+		await auditLogger.logBestEffort({
+			request_id: `check-${confirmationId}`,
+			action: "webcrawl_check_rejected",
+			actor: "container",
+			details: JSON.stringify({
+				reason: "cross_tool_reuse",
+				confirmationId,
+				tool_name: record.tool_name,
+			}),
+		});
 		return c.json({ error: "Confirmation does not belong to container_web_crawl" }, 403);
 	}
 
@@ -185,21 +215,34 @@ export async function handleWebcrawlApprovalCheck(
 export async function handleWebcrawlApprovalConsume(
 	c: Context<{ Bindings: Env }>,
 ): Promise<Response> {
+	const db = c.env.DB;
+	const auditLogger = new AuditLogger(db);
+
 	const idParam = c.req.query("id");
 	if (!idParam) {
+		await auditLogger.logBestEffort({
+			request_id: "consume-unknown",
+			action: "webcrawl_consume_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "missing_id" }),
+		});
 		return c.json({ error: "Missing 'id' query parameter" }, 400);
 	}
 
 	const parsed = ApprovalCheckSchema.safeParse({ id: idParam });
 	if (!parsed.success) {
+		await auditLogger.logBestEffort({
+			request_id: `consume-${idParam}`,
+			action: "webcrawl_consume_rejected",
+			actor: "container",
+			details: JSON.stringify({ reason: "invalid_format", id: idParam }),
+		});
 		return c.json({ error: "Invalid confirmation ID format" }, 400);
 	}
 
 	const confirmationId = parsed.data.id;
-	const db = c.env.DB;
 
 	// Audit consumption attempt (Invariant #2)
-	const auditLogger = new AuditLogger(db);
 	await auditLogger.logBestEffort({
 		request_id: `consume-${confirmationId}`,
 		action: "webcrawl_approval_consume",
@@ -217,8 +260,14 @@ export async function handleWebcrawlApprovalConsume(
 			.run();
 	} catch (err) {
 		// Best-effort — don't fail the response, but log for observability
+		// Structured JSON for Workers log parsing (audit logger unavailable — it uses D1 too)
 		console.error(
-			`consume-approval: D1 update failed for ${confirmationId}: ${err instanceof Error ? err.message : String(err)}`,
+			JSON.stringify({
+				handler: "webcrawl-consume-approval",
+				confirmationId,
+				error: err instanceof Error ? err.message : String(err),
+				ts: new Date().toISOString(),
+			}),
 		);
 	}
 

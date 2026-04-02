@@ -1395,7 +1395,9 @@ async function handleWebcrawlCall(id, args) {
 					content: [
 						{
 							type: "text",
-							text: `Approval request failed (HTTP ${approvalRes.status}): ${errBody}`,
+							text: filterCredentials(
+								`Approval request failed (HTTP ${approvalRes.status}): ${errBody}`,
+							),
 						},
 					],
 					isError: true,
@@ -1429,7 +1431,9 @@ async function handleWebcrawlCall(id, args) {
 				content: [
 					{
 						type: "text",
-						text: `Approval request error: ${err instanceof Error ? err.message : String(err)}`,
+						text: filterCredentials(
+							`Approval request error: ${err instanceof Error ? err.message : String(err)}`,
+						),
 					},
 				],
 				isError: true,
