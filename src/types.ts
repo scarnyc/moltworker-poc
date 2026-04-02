@@ -67,6 +67,7 @@ export type Env = {
 	CF_ACCOUNT_ID: string;
 	CF_ACCESS_TEAM_DOMAIN: string; // e.g., "myteam.cloudflareaccess.com" — used for JWT JWKS verification
 	CF_ACCESS_AUD?: string; // CF Access Application Audience (AUD) tag — validated when present
+	BOARD_AUTH_TOKEN: string; // Bearer token for Kanban board UI access
 };
 
 /** Shared memory entry categories — used by indexer, mem_observe, housekeeping, and delegation-callback. */
