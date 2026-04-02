@@ -46,7 +46,7 @@ const CallbackBodySchema = z.object({
 	sessionId: z.string().regex(/^[a-zA-Z0-9_-]+$/, "Invalid session ID format"),
 	exitCode: z.number().optional(),
 	errorSummary: z.string().max(1000).optional(),
-	workspaceDiff: z.string().max(100_000).optional(),
+	workspaceDiff: z.string().max(500_000).optional(),
 });
 
 const MetadataSchema = z.object({
@@ -109,6 +109,14 @@ export async function handleDelegationCallback(
 		const body = await c.req.json().catch(() => null);
 		const parsed = CallbackBodySchema.safeParse(body);
 		if (!parsed.success) {
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "telegram_delegation_callback_rejected",
+				actor: "system",
+				details: JSON.stringify({
+					issues: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).slice(0, 5),
+				}),
+			});
 			return c.json({ error: "Invalid request body", details: parsed.error.issues }, 400);
 		}
 		const { sessionId, exitCode, errorSummary } = parsed.data;
