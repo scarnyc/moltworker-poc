@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
-import type { Env } from "../types";
 import { timingSafeEqual } from "../security/timing-safe";
+import type { Env } from "../types";
 
 /**
  * Board Auth Middleware
