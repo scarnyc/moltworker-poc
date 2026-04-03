@@ -141,6 +141,33 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 				}
 			}
 
+			// /new command — expire active session so next message gets fresh container
+			if (msg.text.trim().toLowerCase() === "/new") {
+				c.executionCtx.waitUntil(
+					(async () => {
+						try {
+							const doId = c.env.SESSIONS_DO.idFromName(String(msg.chat.id));
+							const stub = c.env.SESSIONS_DO.get(doId);
+							await stub.fetch(
+								new Request("https://do/rpc", {
+									method: "POST",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ method: "clearActiveSession" }),
+								}),
+							);
+							await sendReply(
+								c.env.TELEGRAM_BOT_TOKEN,
+								msg.chat.id,
+								"Session cleared. Next message will start a fresh container.",
+							);
+						} catch (err) {
+							console.error(`[telegram-webhook] /new command failed: ${err instanceof Error ? err.message : String(err)}`);
+						}
+					})(),
+				);
+				return c.json({ ok: true });
+			}
+
 			// Send typing indicator immediately for instant UX feedback (never throws)
 			c.executionCtx.waitUntil(sendTelegramChatAction(c.env));
 			// Fire-and-forget delegation; respond 200 immediately to Telegram
