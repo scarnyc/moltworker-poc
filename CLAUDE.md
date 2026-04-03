@@ -168,6 +168,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - Shell exec: `exec.security: "deny"` — no shell commands in container
 - Browser: disabled in built-in tools (`browser.enabled: false`, `group:web` denied) — browser access comes through Worker MCP tools (audited + URL-validated)
 - R2 FUSE workspace prefix: all R2 uploads to `moltworker-workspace` bucket MUST use key prefix `workspace/` (e.g., `moltworker-workspace/workspace/SOUL.md`) because the FUSE mount filters by `moltworker-workspace:workspace/`. Without the prefix, files exist in R2 but are invisible to the container.
+- **openclaw.json hot-reload from R2 (CRITICAL):** Entrypoint (line 137-160) copies `moltworker-workspace/workspace/openclaw.json` over the Docker image copy at every boot. R2 is the authoritative runtime config source. When changing openclaw.json: (1) edit both repo copies, (2) `npx wrangler r2 object put "moltworker-workspace/workspace/openclaw.json" --file openclaw.json --remote`, (3) deploy. Without step 2, stale R2 config overwrites your new image config every boot.
 - Skill prompt paths: persona files live at `/root/.openclaw/workspace/*.md` (NOT `/root/.sessions/current/`)
 - Env var interpolation: `${VAR_NAME}` syntax works in openclaw.json (used by hooks, env sections)
 - FUSE write atomicity: pipe directly to FUSE mount causes partial syncs — write to local `/tmp` first, then `cp` to FUSE mount
