@@ -257,20 +257,58 @@ trap graceful_shutdown SIGTERM
 # ---------------------------------------------------------------------------
 if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
     echo "========================================"
-    echo "GATEWAY MODE — starting Control UI"
+    echo "GATEWAY MODE — Control UI diagnostic spike"
     echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
     echo "========================================"
     lifecycle_ping "gateway_starting" "starting gateway mode"
 
-    # Try openclaw gateway first, fall back to openclaw serve
-    echo "Attempting: openclaw gateway"
-    if openclaw gateway --help 2>&1 | head -3; then
-        echo "--- Starting openclaw gateway ---"
-        exec openclaw gateway
-    else
-        echo "openclaw gateway not available, trying: openclaw serve"
-        exec openclaw serve --port 18789
+    DIAG="/tmp/gateway-diag.log"
+    {
+        echo "=== openclaw --version ==="
+        openclaw --version 2>&1 || echo "(failed)"
+
+        echo ""
+        echo "=== openclaw --help ==="
+        openclaw --help 2>&1 || echo "(failed)"
+
+        echo ""
+        echo "=== openclaw gateway --help ==="
+        openclaw gateway --help 2>&1 || echo "(failed)"
+
+        echo ""
+        echo "=== openclaw serve --help ==="
+        openclaw serve --help 2>&1 || echo "(failed)"
+
+        echo ""
+        echo "=== openclaw.json gateway section ==="
+        node -e "const c=JSON.parse(require('fs').readFileSync('/root/.openclaw/openclaw.json','utf8')); console.log(JSON.stringify(c.gateway,null,2))" 2>&1 || echo "(failed)"
+
+        echo ""
+        echo "=== Attempting openclaw gateway (10s timeout) ==="
+        timeout 10 openclaw gateway 2>&1 || echo "EXIT CODE: $?"
+
+        echo ""
+        echo "=== Attempting openclaw serve (10s timeout) ==="
+        timeout 10 openclaw serve 2>&1 || echo "EXIT CODE: $?"
+    } > "$DIAG" 2>&1
+
+    # Upload diagnostics to R2 via S3 API
+    if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+        R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+        curl -sS -f -X PUT \
+            "${R2_ENDPOINT}/moltworker-sessions/sessions/control/current/gateway-diag.log" \
+            -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+            --aws-sigv4 "aws:amz:auto:s3" \
+            -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+            --data-binary "@${DIAG}" --max-time 10 2>/dev/null && \
+            echo "Diagnostics uploaded to R2" || echo "R2 upload failed"
     fi
+
+    # Keep container alive briefly so the proxy can read the diag
+    cat "$DIAG"
+    echo "Gateway diagnostic complete — sleeping 120s for log retrieval"
+    sleep 120
+    exit 0
 fi
 
 # Validate required env vars for OpenClaw-driven modes (agent mode only)
