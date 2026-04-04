@@ -637,6 +637,32 @@ describe("Board API — moveTask", () => {
 		expect(updateArgs![2]).toBeNull();
 	});
 
+	function setupPositionMoveDb(opts: {
+		currentTask: Record<string, unknown>;
+		secondCallResult: Record<string, unknown> | null;
+		movedTask: Record<string, unknown>;
+	}) {
+		let callCount = 0;
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				bound.first = async () => {
+					callCount++;
+					if (callCount === 1) return opts.currentTask as unknown as null;
+					if (callCount === 2) return opts.secondCallResult as unknown as null;
+					return opts.movedTask as unknown as null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+		return db;
+	}
+
 	it("moves task to top of column with position: top", async () => {
 		const currentTask = {
 			id: "task1",
@@ -650,30 +676,11 @@ describe("Board API — moveTask", () => {
 			tags: "[]",
 			source: null,
 		};
-		const movedTask = { ...currentTask, column: "high", position: 2.0 };
-
-		let callCount = 0;
-		const db = makeDb();
-		const origPrepare = db.prepare.bind(db);
-		db.prepare = (sql: string) => {
-			const stmt = origPrepare(sql);
-			const origBind = stmt.bind.bind(stmt);
-			stmt.bind = (...args: unknown[]) => {
-				const bound = origBind(...args);
-				bound.first = async () => {
-					callCount++;
-					// 1st call: current task lookup
-					if (callCount === 1) return currentTask as unknown as null;
-					// 2nd call: MIN(position) for target column
-					if (callCount === 2) return { minPos: 3.0 } as unknown as null;
-					// 3rd call: updated task
-					return movedTask as unknown as null;
-				};
-				return bound;
-			};
-			return stmt;
-		};
-
+		const db = setupPositionMoveDb({
+			currentTask,
+			secondCallResult: { minPos: 3.0 },
+			movedTask: { ...currentTask, column: "high", position: 2.0 },
+		});
 		const app = createTestApp(makeDeps(db));
 
 		const res = await app.request(
@@ -703,30 +710,11 @@ describe("Board API — moveTask", () => {
 			tags: "[]",
 			source: null,
 		};
-		const movedTask = { ...currentTask, column: "critical", position: 0 };
-
-		let callCount = 0;
-		const db = makeDb();
-		const origPrepare = db.prepare.bind(db);
-		db.prepare = (sql: string) => {
-			const stmt = origPrepare(sql);
-			const origBind = stmt.bind.bind(stmt);
-			stmt.bind = (...args: unknown[]) => {
-				const bound = origBind(...args);
-				bound.first = async () => {
-					callCount++;
-					// 1st call: current task lookup
-					if (callCount === 1) return currentTask as unknown as null;
-					// 2nd call: MIN(position) — empty column returns null
-					if (callCount === 2) return { minPos: null } as unknown as null;
-					// 3rd call: updated task
-					return movedTask as unknown as null;
-				};
-				return bound;
-			};
-			return stmt;
-		};
-
+		const db = setupPositionMoveDb({
+			currentTask,
+			secondCallResult: { minPos: null },
+			movedTask: { ...currentTask, column: "critical", position: 0 },
+		});
 		const app = createTestApp(makeDeps(db));
 
 		const res = await app.request(
@@ -756,30 +744,11 @@ describe("Board API — moveTask", () => {
 			tags: "[]",
 			source: null,
 		};
-		const movedTask = { ...currentTask, column: "high", position: 6 };
-
-		let callCount = 0;
-		const db = makeDb();
-		const origPrepare = db.prepare.bind(db);
-		db.prepare = (sql: string) => {
-			const stmt = origPrepare(sql);
-			const origBind = stmt.bind.bind(stmt);
-			stmt.bind = (...args: unknown[]) => {
-				const bound = origBind(...args);
-				bound.first = async () => {
-					callCount++;
-					// 1st call: current task lookup
-					if (callCount === 1) return currentTask as unknown as null;
-					// 2nd call: MAX(position) for target column
-					if (callCount === 2) return { maxPos: 5 } as unknown as null;
-					// 3rd call: updated task
-					return movedTask as unknown as null;
-				};
-				return bound;
-			};
-			return stmt;
-		};
-
+		const db = setupPositionMoveDb({
+			currentTask,
+			secondCallResult: { maxPos: 5 },
+			movedTask: { ...currentTask, column: "high", position: 6 },
+		});
 		const app = createTestApp(makeDeps(db));
 
 		const res = await app.request(
@@ -810,6 +779,77 @@ describe("Board API — moveTask", () => {
 			testEnv,
 		);
 		expect(res.status).toBe(400);
+	});
+
+	it("rejects invalid position value", async () => {
+		const db = makeDb();
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high", position: "middle" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(400);
+	});
+
+	it("moves task to top within same column (reorder)", async () => {
+		const currentTask = {
+			id: "task1",
+			title: "T",
+			body: "",
+			column: "high",
+			position: 5,
+			created_at: "",
+			updated_at: "",
+			done_at: null,
+			tags: "[]",
+			source: null,
+		};
+		const movedTask = { ...currentTask, position: 0 };
+
+		let callCount = 0;
+		const db = makeDb();
+		const origPrepare = db.prepare.bind(db);
+		db.prepare = (sql: string) => {
+			const stmt = origPrepare(sql);
+			const origBind = stmt.bind.bind(stmt);
+			stmt.bind = (...args: unknown[]) => {
+				const bound = origBind(...args);
+				bound.first = async () => {
+					callCount++;
+					// 1st call: current task lookup
+					if (callCount === 1) return currentTask as unknown as null;
+					// 2nd call: MIN(position) for same column
+					if (callCount === 2) return { minPos: 1.0 } as unknown as null;
+					// 3rd call: updated task
+					return movedTask as unknown as null;
+				};
+				return bound;
+			};
+			return stmt;
+		};
+
+		const app = createTestApp(makeDeps(db));
+
+		const res = await app.request(
+			new Request("http://localhost/board/api/tasks/task1/move", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ column: "high", position: "top" }),
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { task: BoardTask };
+		// Same column reorder — done_at should remain null
+		expect(body.task.done_at).toBeNull();
+		expect(body.task.position).toBeLessThan(1);
 	});
 });
 

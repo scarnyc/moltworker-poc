@@ -328,6 +328,10 @@ export async function moveTask(
 		.bind(idParsed.data)
 		.first();
 
+	if (!updated) {
+		return c.json({ error: "Task not found after move" }, 404);
+	}
+
 	return c.json({ task: updated });
 }
 
