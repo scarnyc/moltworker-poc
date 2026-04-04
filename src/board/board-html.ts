@@ -352,34 +352,36 @@ html, body {
   padding: 4px 0;
   animation: fadeIn 100ms ease;
 }
-.actions-menu button {
+.actions-menu button, .actions-sheet button {
   display: flex;
   align-items: center;
-  gap: 8px;
   width: 100%;
-  padding: 8px 14px;
   background: none;
   border: none;
   color: var(--text);
-  font-size: 13px;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
+}
+.actions-menu button {
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
   transition: background 100ms ease;
 }
 .actions-menu button:hover { background: rgba(255,255,255,0.06); }
-.actions-menu button:disabled {
+.actions-menu button:disabled, .actions-sheet button:disabled {
   color: var(--text-muted);
   cursor: default;
 }
 .actions-menu button:disabled:hover { background: none; }
-.actions-menu .menu-dot {
-  width: 8px;
-  height: 8px;
+.actions-menu .menu-dot, .actions-sheet .menu-dot {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.actions-menu .menu-separator {
+.actions-menu .menu-dot { width: 8px; height: 8px; }
+.actions-sheet .menu-dot { width: 10px; height: 10px; }
+.actions-menu .menu-separator, .actions-sheet .menu-separator {
   height: 1px;
   background: var(--border);
   margin: 4px 0;
@@ -422,32 +424,11 @@ html, body {
   font-weight: 600;
 }
 .actions-sheet button {
-  display: flex;
-  align-items: center;
   gap: 10px;
-  width: 100%;
   padding: 14px 16px;
-  background: none;
-  border: none;
-  color: var(--text);
   font-size: 15px;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
 }
 .actions-sheet button:active { background: rgba(255,255,255,0.06); }
-.actions-sheet button:disabled { color: var(--text-muted); }
-.actions-sheet .menu-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.actions-sheet .menu-separator {
-  height: 1px;
-  background: var(--border);
-  margin: 4px 0;
-}
 
 /* ---- Inline Edit ---- */
 .card-title-input {
@@ -1077,17 +1058,27 @@ textarea.modal-input {
   }
 
   // ---- Actions Menu ----
+  var _docClickCleanup = null;
+  var _sheetEscCleanup = null;
+
   function closeActionsMenu() {
     var existing = document.querySelector('.actions-menu');
     if (existing) existing.remove();
-    var sheet = document.querySelector('.actions-sheet-backdrop');
-    if (sheet) sheet.remove();
+    // Sheet is a child of backdrop — removing backdrop removes sheet too
+    var backdrop = document.querySelector('.actions-sheet-backdrop');
+    if (backdrop) backdrop.remove();
+    if (_docClickCleanup) { _docClickCleanup(); _docClickCleanup = null; }
+    if (_sheetEscCleanup) { _sheetEscCleanup(); _sheetEscCleanup = null; }
   }
 
   function showActionsMenu(taskId, btnEl) {
     closeActionsMenu();
     var task = tasks.get(taskId);
-    if (!task) return;
+    if (!task) {
+      showToast('Task no longer exists — refreshing');
+      fetchTasks().then(renderBoard);
+      return;
+    }
 
     var colTasks = getColumnTasks(task.column);
     var isFirst = colTasks.length > 0 && colTasks[0].id === taskId;
@@ -1100,7 +1091,9 @@ textarea.modal-input {
         return fetchTasks();
       }).then(renderBoard).catch(function(err) {
         showToast('Move failed: ' + err.message);
-        fetchTasks().then(renderBoard);
+        fetchTasks().then(renderBoard).catch(function() {
+          showToast('Could not refresh board — please reload the page');
+        });
       });
     }
 
@@ -1156,6 +1149,12 @@ textarea.modal-input {
       backdrop.addEventListener('click', function(e) {
         if (e.target === backdrop) closeActionsMenu();
       });
+      // Escape key to dismiss (tablets with keyboards)
+      function onSheetEsc(e) {
+        if (e.key === 'Escape') closeActionsMenu();
+      }
+      document.addEventListener('keydown', onSheetEsc);
+      _sheetEscCleanup = function() { document.removeEventListener('keydown', onSheetEsc); };
     } else {
       // Desktop dropdown
       var menu = el('div', { className: 'actions-menu' });
@@ -1178,10 +1177,10 @@ textarea.modal-input {
         function onDocClick(e) {
           if (!menu.contains(e.target)) {
             closeActionsMenu();
-            document.removeEventListener('click', onDocClick);
           }
         }
         document.addEventListener('click', onDocClick);
+        _docClickCleanup = function() { document.removeEventListener('click', onDocClick); };
       }, 10);
     }
   }
