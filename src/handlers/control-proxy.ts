@@ -175,13 +175,22 @@ interface ContainerStartOptions {
 	enableInternet: boolean;
 }
 
+interface ContainerWaitOptions {
+	portToCheck?: number;
+}
+
+/** Health check port — the entrypoint's node HTTP server on port 33. */
+const HEALTH_CHECK_PORT = 33;
+
 async function defaultStartContainer(
 	stub: DurableObjectStub,
 	options: ContainerStartOptions,
 ): Promise<void> {
-	await (stub as unknown as { start: (opts: ContainerStartOptions) => Promise<void> }).start(
-		options,
-	);
+	await (
+		stub as unknown as {
+			start: (opts: ContainerStartOptions, wait: ContainerWaitOptions) => Promise<void>;
+		}
+	).start(options, { portToCheck: HEALTH_CHECK_PORT });
 }
 
 async function defaultFetchContainer(
