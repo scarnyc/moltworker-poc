@@ -19,7 +19,9 @@ async function withBrowser<T>(
 	try {
 		// Dynamic import to avoid bundling issues when BROWSER binding is not present
 		const playwright = await import("@cloudflare/playwright");
-		browser = await playwright.launch(env.BROWSER);
+		// @cloudflare/playwright's Browser.screenshot() returns Buffer, but our BrowserPage
+		// interface uses ArrayBuffer. The cast is safe — Buffer extends Uint8Array.
+		browser = (await playwright.launch(env.BROWSER)) as unknown as typeof browser;
 	} catch (launchErr) {
 		const msg = launchErr instanceof Error ? launchErr.message : "unknown";
 		throw new Error(

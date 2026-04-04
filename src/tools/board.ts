@@ -126,11 +126,11 @@ async function createBoardTaskHandler(
 	const tagsJson = input.tags ? JSON.stringify(input.tags) : null;
 
 	// Use MAX(position)+1 for consistent ordering with REST API
-	const maxRow = await env.DB.prepare(
+	const maxRow = (await env.DB.prepare(
 		'SELECT COALESCE(MAX(position), 0) as maxPos FROM board_tasks WHERE "column" = ?',
 	)
 		.bind(input.column)
-		.first<{ maxPos: number }>();
+		.first()) as { maxPos: number } | null;
 	const position = (maxRow?.maxPos ?? 0) + 1;
 
 	await env.DB.prepare(

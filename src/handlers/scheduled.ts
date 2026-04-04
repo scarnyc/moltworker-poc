@@ -14,7 +14,11 @@
  */
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
-import { createOpenClawContainer } from "../container/openclaw-container";
+import {
+	ACTIVE_CONTAINER_KV_KEY,
+	CONTAINER_TTL_SECONDS,
+	createOpenClawContainer,
+} from "../container/openclaw-container";
 import { BEHAVIORAL_FILES } from "../handlers/workspace-validator";
 import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { updateMemoryHotCache } from "../memory/hot-cache";
@@ -202,11 +206,22 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					BROWSERBASE_PROJECT_ID: env.BROWSERBASE_PROJECT_ID,
 				};
 
-				await createOpenClawContainer(containerEnv, {
+				const container = await createOpenClawContainer(containerEnv, {
 					sessionId,
 					googleReadOnlyToken: googleToken.accessToken,
 					gitAccessTier: "read",
 				});
+
+				// Track active container for Control UI proxy (non-fatal)
+				try {
+					await env.KV.put(ACTIVE_CONTAINER_KV_KEY, container.id, {
+						expirationTtl: CONTAINER_TTL_SECONDS,
+					});
+				} catch (kvErr) {
+					console.error(
+						`[scheduled] KV container tracking failed: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+					);
+				}
 			});
 		} catch (err) {
 			console.error(`Scheduled task ${task.id} failed:`, err);
@@ -336,6 +351,17 @@ export async function handleScheduled(env: Env, ctx: ExecutionContext): Promise<
 			sessionId,
 			googleReadOnlyToken: googleToken.accessToken,
 		});
+
+		// Track active container for Control UI proxy (non-fatal)
+		try {
+			await env.KV.put(ACTIVE_CONTAINER_KV_KEY, container.id, {
+				expirationTtl: CONTAINER_TTL_SECONDS,
+			});
+		} catch (kvErr) {
+			console.error(
+				`[scheduled] KV container tracking failed: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
 
 		// 5. Poll R2 for response (OpenClaw writes to response.md when done)
 		const responseKey = `sessions/${sessionId}/current/response.md`;

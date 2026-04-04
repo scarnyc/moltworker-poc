@@ -17,7 +17,13 @@ import type { Env } from "../types";
  *
  * Uses constant-time comparison to prevent timing attacks.
  */
-export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
+export function boardAuth(options?: {
+	cookieName?: string;
+	cookiePath?: string;
+}): MiddlewareHandler<{ Bindings: Env }> {
+	const cookieName = options?.cookieName ?? "board_session";
+	const cookiePath = options?.cookiePath ?? "/board";
+
 	return async (c, next) => {
 		const expected = c.env.BOARD_AUTH_TOKEN;
 		if (!expected) {
@@ -39,7 +45,7 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 		}
 
 		// 2. Cookie (browser refresh)
-		const cookieToken = getCookie(c, "board_session");
+		const cookieToken = getCookie(c, cookieName);
 		if (cookieToken?.trim() && timingSafeEqual(cookieToken, expected)) {
 			await next();
 			return;
@@ -48,11 +54,11 @@ export function boardAuth(): MiddlewareHandler<{ Bindings: Env }> {
 		// 3. Query param (initial login — sets cookie for future requests)
 		const queryToken = c.req.query("token");
 		if (queryToken?.trim() && timingSafeEqual(queryToken, expected)) {
-			setCookie(c, "board_session", queryToken, {
+			setCookie(c, cookieName, queryToken, {
 				httpOnly: true,
 				secure: true,
 				sameSite: "Strict",
-				path: "/board",
+				path: cookiePath,
 				maxAge: 60 * 60 * 24 * 30, // 30 days
 			});
 			await next();
