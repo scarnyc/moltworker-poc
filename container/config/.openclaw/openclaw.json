@@ -160,7 +160,7 @@
 
 	"hooks": {
 		"enabled": true,
-		"token": "${SANDBOX_AUTH_TOKEN}",
+		"token": "hooks-${SANDBOX_AUTH_TOKEN}",
 		"path": "/hooks",
 		"mappings": []
 	},
