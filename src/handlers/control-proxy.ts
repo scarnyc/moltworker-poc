@@ -71,8 +71,15 @@ export async function handleControlProxy(
 		// Forward to gateway via switchPort
 		const resp = await deps.fetchContainer(stub, proxyReq, GATEWAY_PORT);
 
-		// Audit (best-effort, non-blocking)
+		// Capture response body for diagnostics on errors
 		const url = new URL(c.req.url);
+		let diagBody = "";
+		if (!resp.ok) {
+			const cloned = resp.clone();
+			diagBody = (await cloned.text()).slice(0, 2000);
+		}
+
+		// Audit (best-effort, non-blocking)
 		auditLogger.logBestEffort({
 			request_id: crypto.randomUUID(),
 			action: "control_proxy",
@@ -81,6 +88,7 @@ export async function handleControlProxy(
 				method: c.req.method,
 				path: url.pathname,
 				status: resp.status,
+				...(diagBody ? { responseBody: diagBody } : {}),
 			}),
 		});
 
