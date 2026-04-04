@@ -1,6 +1,7 @@
 import { Container } from "@cloudflare/containers";
 import type { Env } from "../types";
 import { EXTENSIONS_STORAGE_KEY, MAX_EXTENSIONS, shouldStopContainer } from "./activity-policy";
+import { ACTIVE_CONTAINER_KV_KEY } from "./openclaw-container";
 
 /**
  * OpenClawContainer Durable Object — wraps the Cloudflare Container lifecycle.
@@ -91,8 +92,16 @@ export class OpenClawContainer extends Container<Env> {
 		console.log("OpenClaw container started");
 	}
 
-	override onStop(params: { exitCode?: number; reason?: string }) {
+	override async onStop(params: { exitCode?: number; reason?: string }) {
 		console.log(`OpenClaw container stopped: reason=${params.reason} exit=${params.exitCode}`);
+		// Clear active container KV so the control proxy doesn't try to reach a dead container
+		try {
+			await this.env.KV.delete(ACTIVE_CONTAINER_KV_KEY);
+		} catch (kvErr) {
+			console.error(
+				`[openclaw-do] KV cleanup on stop failed: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
 	}
 
 	override onError(error: unknown) {
