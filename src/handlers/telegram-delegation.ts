@@ -21,12 +21,16 @@
  */
 
 import type { OpenClawContainerEnv } from "../container/openclaw-container";
-import { createOpenClawContainer } from "../container/openclaw-container";
+import {
+	ACTIVE_CONTAINER_KV_KEY,
+	CONTAINER_TTL_SECONDS,
+	createOpenClawContainer,
+} from "../container/openclaw-container";
 import type { ContainerInstance } from "../container/openclaw-container";
-import { SpanAttr } from "../observability/attributes";
-import { withSpan } from "../observability/tracer";
 import type { HotCacheResult } from "../memory/hot-cache";
 import { updateMemoryHotCache } from "../memory/hot-cache";
+import { SpanAttr } from "../observability/attributes";
+import { withSpan } from "../observability/tracer";
 import { filterCredentials } from "../security/credential-filter";
 import { validateMemoryWrite } from "../security/memory-caps";
 import { scrubPii } from "../security/pii-filter";
@@ -60,6 +64,7 @@ export type DelegationEnv = Pick<
 	| "SANDBOX_AUTH_TOKEN"
 	| "WORKER_URL"
 	| "CF_ACCOUNT_ID"
+	| "KV"
 > & {
 	ENVIRONMENT?: string;
 	// Google OAuth — all-or-nothing group for read-only token refresh
@@ -180,8 +185,10 @@ export async function handleTelegramDelegation(
 					actor: `telegram:${request.chatId}`,
 					details: JSON.stringify({ sessionId, error: errMsg }),
 				});
-			} catch {
-				/* best-effort audit */
+			} catch (auditErr) {
+				console.warn(
+					`[telegram-delegation] Failed to audit hot cache failure: ${auditErr instanceof Error ? auditErr.message : String(auditErr)}`,
+				);
 			}
 		}
 	}
@@ -360,7 +367,18 @@ export async function handleTelegramDelegation(
 			},
 		);
 
-		// 5. Container spawned — it will call /api/sandbox/delegation-callback when done
+		// 5. Track active container for Control UI proxy (non-fatal)
+		try {
+			await env.KV.put(ACTIVE_CONTAINER_KV_KEY, container.id, {
+				expirationTtl: CONTAINER_TTL_SECONDS,
+			});
+		} catch (kvErr) {
+			console.error(
+				`[telegram-delegation] KV container tracking failed: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
+
+		// 6. Container spawned — it will call /api/sandbox/delegation-callback when done
 		try {
 			await auditLogger.log({
 				request_id: requestId,
