@@ -811,25 +811,48 @@ async function handleToolCall(
 	} catch (toolErr) {
 		if (toolErr instanceof DOMException && toolErr.name === "TimeoutError") {
 			console.error(`[${requestId}] tool_timeout: tool="${toolName}" timeout=${timeoutMs}ms`);
+			const timeoutMsg = filterCredentials(`Tool "${toolName}" timed out after ${timeoutMs}ms`);
+			// Cache timeout error for HITL-approved tools (prevents blind deferred re-execution)
+			if (hitlConfirmationId) {
+				const db = (c.env as unknown as Record<string, unknown>).DB as D1Database | undefined;
+				if (db) {
+					await db
+						.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+						.bind(JSON.stringify({ isError: true, content: timeoutMsg }), hitlConfirmationId)
+						.run()
+						.catch((err) =>
+							console.error(`[${requestId}] HITL: failed to cache timeout error result`, err),
+						);
+				}
+			}
 			return c.json(
 				{
 					jsonrpc: "2.0",
 					id: request.id,
-					error: {
-						code: -32000,
-						message: filterCredentials(`Tool "${toolName}" timed out after ${timeoutMs}ms`),
-					},
+					error: { code: -32000, message: timeoutMsg },
 				},
 				504,
 			);
 		}
 		const message = toolErr instanceof Error ? toolErr.message : "Unknown tool error";
 		console.error(`[${requestId}] tool_error: tool="${toolName}" error="${message}"`);
+		const filteredMsg = filterCredentials(`Tool execution failed: ${message}`);
+		// Cache error for HITL-approved tools (prevents blind deferred re-execution)
+		if (hitlConfirmationId) {
+			const db = (c.env as unknown as Record<string, unknown>).DB as D1Database | undefined;
+			if (db) {
+				await db
+					.prepare("UPDATE pending_confirmations SET result = ? WHERE id = ?")
+					.bind(JSON.stringify({ isError: true, content: filteredMsg }), hitlConfirmationId)
+					.run()
+					.catch((err) => console.error(`[${requestId}] HITL: failed to cache error result`, err));
+			}
+		}
 		return c.json(
 			{
 				jsonrpc: "2.0",
 				id: request.id,
-				error: { code: -32000, message: filterCredentials(`Tool execution failed: ${message}`) },
+				error: { code: -32000, message: filteredMsg },
 			},
 			500,
 		);

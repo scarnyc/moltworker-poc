@@ -358,6 +358,151 @@ describe("MCP Server Handler", () => {
 		expect(sendEmailHandler).toHaveBeenCalled();
 	});
 
+	it("caches error in pending_confirmations when HITL-approved tool throws", async () => {
+		vi.useFakeTimers();
+		const app = createTestApp();
+
+		// Make the tool handler throw (simulates JIRA 401, etc.)
+		sendEmailHandler.mockRejectedValueOnce(new Error("Jira fetch failed: 401 Unauthorized"));
+
+		// Mock fetch for Telegram sendMessage
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 4 } })));
+
+		// D1 mock: poll returns "approved" immediately
+		const capturedSql: string[] = [];
+		const capturedBindArgs: unknown[][] = [];
+		mockDbPrepare.mockImplementation((sql: string) => {
+			capturedSql.push(sql);
+			return {
+				bind: (...args: unknown[]) => {
+					capturedBindArgs.push(args);
+					return {
+						run: mockDbRun,
+						first: sql.includes("SELECT status, created_at FROM pending_confirmations")
+							? vi.fn().mockResolvedValue({
+									status: "approved",
+									created_at: new Date().toISOString(),
+								})
+							: mockDbFirst,
+						all: mockDbAll,
+					};
+				},
+			};
+		});
+
+		const resPromise = app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		// Advance past one poll interval so approval is detected
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		const res = await resPromise;
+
+		globalThis.fetch = originalFetch;
+		vi.useRealTimers();
+
+		// Should return 500 (tool error)
+		expect(res.status).toBe(500);
+		const json = (await res.json()) as Record<string, unknown>;
+		expect(json.error).toBeDefined();
+
+		// The tool handler was called (and threw)
+		expect(sendEmailHandler).toHaveBeenCalled();
+
+		// Verify pending_confirmations.result was updated with the error
+		const updateIdx = capturedSql.findIndex(
+			(sql) => sql.includes("UPDATE pending_confirmations SET result") && sql.includes("WHERE id"),
+		);
+		expect(updateIdx).toBeGreaterThanOrEqual(0);
+
+		// The cached error should contain the error message
+		const boundResult = capturedBindArgs[updateIdx]?.[0] as string;
+		expect(boundResult).toBeDefined();
+		const parsed = JSON.parse(boundResult);
+		expect(parsed.isError).toBe(true);
+		expect(parsed.content).toContain("401 Unauthorized");
+	});
+
+	it("caches timeout error in pending_confirmations when HITL-approved tool times out", async () => {
+		vi.useFakeTimers();
+		const app = createTestApp();
+
+		// Make the tool handler hang forever (simulates timeout)
+		sendEmailHandler.mockImplementationOnce(
+			() => new Promise(() => {}), // never resolves
+		);
+
+		// Mock fetch for Telegram sendMessage
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(new Response(JSON.stringify({ ok: true, result: { message_id: 5 } })));
+
+		// D1 mock: poll returns "approved" immediately
+		const capturedSql: string[] = [];
+		const capturedBindArgs: unknown[][] = [];
+		mockDbPrepare.mockImplementation((sql: string) => {
+			capturedSql.push(sql);
+			return {
+				bind: (...args: unknown[]) => {
+					capturedBindArgs.push(args);
+					return {
+						run: mockDbRun,
+						first: sql.includes("SELECT status, created_at FROM pending_confirmations")
+							? vi.fn().mockResolvedValue({
+									status: "approved",
+									created_at: new Date().toISOString(),
+								})
+							: mockDbFirst,
+						all: mockDbAll,
+					};
+				},
+			};
+		});
+
+		const resPromise = app.request(
+			mcpRequest("tools/call", {
+				name: "send_email",
+				arguments: { to: "boss@company.com", subject: "Q1 Report", body: "Here it is." },
+			}),
+			undefined,
+			testEnv,
+		);
+
+		// Advance past poll interval (approval detected) then past tool timeout (15s default)
+		await vi.advanceTimersByTimeAsync(2_000);
+		await vi.advanceTimersByTimeAsync(15_000);
+
+		const res = await resPromise;
+
+		globalThis.fetch = originalFetch;
+		vi.useRealTimers();
+
+		// Should return 504 (timeout)
+		expect(res.status).toBe(504);
+
+		// Verify pending_confirmations.result was updated with timeout error
+		const updateIdx = capturedSql.findIndex(
+			(sql) => sql.includes("UPDATE pending_confirmations SET result") && sql.includes("WHERE id"),
+		);
+		expect(updateIdx).toBeGreaterThanOrEqual(0);
+
+		const boundResult = capturedBindArgs[updateIdx]?.[0] as string;
+		expect(boundResult).toBeDefined();
+		const parsed = JSON.parse(boundResult);
+		expect(parsed.isError).toBe(true);
+		expect(parsed.content).toContain("timed out");
+	});
+
 	it("returns denied when user denies during poll window", async () => {
 		vi.useFakeTimers();
 		const app = createTestApp();

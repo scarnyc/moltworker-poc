@@ -19,13 +19,15 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | 23 | #65 | 2057 | Merged — Interactive Kanban board with MCP tools, cookie auth, seed parser (MOL-8) |
 | 24 | #66 | 2087 | Merged — Crawl4AI + Browserbase web crawling tool (MOL-11) |
 | 25 | #68 | 2195 | Merged — Google Docs MCP tools: read, create, append, update + code review fixes |
+| 26 | #70 | 2216 | Merged — Control UI proxy: expose OpenClaw gateway at /control, active container KV tracking |
+| 27 | #71 | 2233 | Merged — Mobile responsive board + card action menu (kebab, bottom sheet, tab UI) |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (2195 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (2233 tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -159,7 +161,9 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - Pre-filter before chunking: always `scrubPii(filterCredentials(fullText))` before `splitAndSend()` — per-chunk filtering can't catch credential patterns spanning 4096-char chunk boundaries.
 - `CallbackBodySchema.workspaceDiff` Zod limit is 500K — workspace git baseline never refreshes between sessions, diff accumulates. If callback delivery breaks silently, check this limit first. Proper fix: refresh baseline each session or truncate diff to behavioral files on container side.
 - Zod validation before audit logging = silent failure zone. Any handler that returns 4xx before `auditLogger.logBestEffort()` is invisible in D1. Always add diagnostic audit entry before early returns.
-- Board auth: cookie-based (`board_session`, HttpOnly/Secure/SameSite=Strict/Path=/board). Three auth paths: Bearer header (MCP tools) → cookie (browser) → `?token=` query param (sets cookie). `src/middleware/board-auth.ts` uses `hono/cookie` helpers. Token never touches JavaScript.
+- Board auth: cookie-based, parameterized via `boardAuth({ cookieName, cookiePath })`. Defaults: `board_session`/`/board`. Control UI reuses with `control_session`/`/control`. Three auth paths: Bearer header (MCP tools) → cookie (browser) → `?token=` query param (sets cookie). `src/middleware/board-auth.ts` uses `hono/cookie` helpers. Token never touches JavaScript.
+- `MoveTaskSchema` uses `.refine()` for `afterId`/`position` mutual exclusion — it's a `ZodEffects` type. Not used by MCP tools (separate `MoveBoardTaskSchema` in `board.ts`), but if ever registered, needs `zodToJsonSchema` unwrapping.
+- Board HTML ephemeral listeners: `_docClickCleanup` / `_sheetEscCleanup` module-level vars track event listeners for menus/sheets. `closeActionsMenu()` calls both cleanup functions. Any new ephemeral DOM (modals, popovers) should follow this pattern to avoid listener leaks.
 - `pnpm format` in worktrees reformats ALL files (not just changed ones) — only `git add` the files you actually modified to avoid committing unrelated formatting changes
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
