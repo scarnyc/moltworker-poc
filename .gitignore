@@ -7,3 +7,6 @@ dist/
 .worktrees/
 screenshots/
 sessions/
+.codex/
+.remember/
+*.png
