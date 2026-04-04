@@ -1,6 +1,6 @@
-import { Hono } from "hono";
 import type { ResolveConfigFn } from "@microlabs/otel-cf-workers";
 import { instrument } from "@microlabs/otel-cf-workers";
+import { Hono } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
@@ -8,41 +8,42 @@ import type { Env } from "./types";
 export { OpenClawContainer } from "./container/openclaw-do";
 export { SessionDO } from "./session/session-do";
 
+import { renderBoardHtml } from "./board/board-html";
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
+import {
+	createTask,
+	deleteTask,
+	listTasks,
+	moveTask,
+	seedTasks,
+	updateTask,
+} from "./handlers/board-api";
+import { handleControlProxy } from "./handlers/control-proxy";
 import { handleDelegationCallback } from "./handlers/delegation-callback";
-import {
-	handleOpenclawApprovalCheck,
-	handleOpenclawApprovalConsume,
-	handleOpenclawApprovalRequest,
-} from "./handlers/openclaw-approval";
-import {
-	handleWebcrawlApprovalCheck,
-	handleWebcrawlApprovalConsume,
-	handleWebcrawlApprovalRequest,
-} from "./handlers/webcrawl-approval";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
 import { handleLlmProxy } from "./handlers/llm-proxy";
 import { handleMcpRequest } from "./handlers/mcp-server";
 import { handleMemoryObserve, handleMemorySearch } from "./handlers/memory-api";
+import {
+	handleOpenclawApprovalCheck,
+	handleOpenclawApprovalConsume,
+	handleOpenclawApprovalRequest,
+} from "./handlers/openclaw-approval";
 import { handleSandboxAudit } from "./handlers/sandbox-audit";
 import { handleTelegramWebhook } from "./handlers/telegram-webhook";
+import {
+	handleWebcrawlApprovalCheck,
+	handleWebcrawlApprovalConsume,
+	handleWebcrawlApprovalRequest,
+} from "./handlers/webcrawl-approval";
 import { auditMiddleware } from "./middleware/audit";
+import { boardAuth } from "./middleware/board-auth";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { sandboxAuth } from "./security/sandbox-auth";
-import { boardAuth } from "./middleware/board-auth";
-import {
-	listTasks,
-	createTask,
-	updateTask,
-	moveTask,
-	deleteTask,
-	seedTasks,
-} from "./handlers/board-api";
-import { renderBoardHtml } from "./board/board-html";
 import { registerAllTools } from "./tools/register-all";
 
 // Register all MCP tools before route handling
@@ -98,7 +99,7 @@ app.post("/api/sandbox/openclaw/consume-approval", handleOpenclawApprovalConsume
 // Web crawl approval (container_web_crawl HITL — MOL-11)
 app.post("/api/sandbox/webcrawl/request-approval", (c) => handleWebcrawlApprovalRequest(c));
 app.get("/api/sandbox/webcrawl/check-approval", (c) => handleWebcrawlApprovalCheck(c));
-app.post("/api/sandbox/webcrawl/consume-approval", handleWebcrawlApprovalConsume);
+app.post("/api/sandbox/webcrawl/consume-approval", (c) => handleWebcrawlApprovalConsume(c));
 
 // Admin routes (JWT + API key auth)
 app.use("/api/admin/*", jwtValidationMiddleware);
@@ -114,6 +115,11 @@ app.put("/board/api/tasks/:id", boardAuth(), (c) => updateTask(c));
 app.patch("/board/api/tasks/:id/move", boardAuth(), (c) => moveTask(c));
 app.delete("/board/api/tasks/:id", boardAuth(), (c) => deleteTask(c));
 app.post("/board/api/tasks/seed", boardAuth(), (c) => seedTasks(c));
+
+// Control UI — proxy to OpenClaw gateway inside container (cookie auth, separate from board)
+const controlAuth = boardAuth({ cookieName: "control_session", cookiePath: "/control" });
+app.get("/control", controlAuth, (c) => handleControlProxy(c));
+app.all("/control/*", controlAuth, (c) => handleControlProxy(c));
 
 // OTel instrumentation — wraps all exported handlers (fetch, scheduled).
 // Traces silently discarded when OTEL_EXPORTER_OTLP_ENDPOINT is not set.
