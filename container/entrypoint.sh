@@ -257,42 +257,26 @@ trap graceful_shutdown SIGTERM
 # ---------------------------------------------------------------------------
 if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
     echo "========================================"
-    echo "GATEWAY MODE — Control UI diagnostic spike"
+    echo "GATEWAY MODE — Control UI"
     echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
     echo "========================================"
     lifecycle_ping "gateway_starting" "starting gateway mode"
 
     DIAG="/tmp/gateway-diag.log"
+
+    # Discovery: log available commands
     {
         echo "=== openclaw --version ==="
         openclaw --version 2>&1 || echo "(failed)"
-
-        echo ""
-        echo "=== openclaw --help ==="
-        openclaw --help 2>&1 || echo "(failed)"
-
         echo ""
         echo "=== openclaw gateway --help ==="
-        openclaw gateway --help 2>&1 || echo "(failed)"
-
-        echo ""
-        echo "=== openclaw serve --help ==="
-        openclaw serve --help 2>&1 || echo "(failed)"
-
+        openclaw gateway --help 2>&1 || echo "(not available)"
         echo ""
         echo "=== openclaw.json gateway section ==="
         node -e "const c=JSON.parse(require('fs').readFileSync('/root/.openclaw/openclaw.json','utf8')); console.log(JSON.stringify(c.gateway,null,2))" 2>&1 || echo "(failed)"
-
-        echo ""
-        echo "=== Attempting openclaw gateway (10s timeout) ==="
-        timeout 10 openclaw gateway 2>&1 || echo "EXIT CODE: $?"
-
-        echo ""
-        echo "=== Attempting openclaw serve (10s timeout) ==="
-        timeout 10 openclaw serve 2>&1 || echo "EXIT CODE: $?"
     } > "$DIAG" 2>&1
 
-    # Upload diagnostics to R2 via S3 API
+    # Upload discovery log to R2 (before starting gateway — in case it crashes)
     if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
         R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
         curl -sS -f -X PUT \
@@ -301,14 +285,44 @@ if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
             --aws-sigv4 "aws:amz:auto:s3" \
             -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
             --data-binary "@${DIAG}" --max-time 10 2>/dev/null && \
-            echo "Diagnostics uploaded to R2" || echo "R2 upload failed"
+            echo "Discovery log uploaded to R2" || echo "R2 upload failed"
     fi
 
-    # Keep container alive briefly so the proxy can read the diag
     cat "$DIAG"
-    echo "Gateway diagnostic complete — sleeping 120s for log retrieval"
-    sleep 120
-    exit 0
+
+    # Start the gateway as a BACKGROUND process — do NOT use exec.
+    # exec would kill the port 33 health check listener. Keeping it alive
+    # ensures the container SDK health check succeeds. The proxy retries
+    # until port 18789 (gateway) is ready.
+    echo "Starting openclaw gateway in background..."
+    set +e
+    openclaw gateway > /tmp/gateway-stdout.log 2> /tmp/gateway-stderr.log &
+    GATEWAY_PID=$!
+    echo "  Gateway PID: $GATEWAY_PID"
+
+    # Wait for gateway or exit
+    wait $GATEWAY_PID
+    GW_EXIT=$?
+    echo "Gateway exited with code $GW_EXIT"
+
+    # Upload gateway logs
+    if [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+        for logfile in gateway-stdout.log gateway-stderr.log; do
+            if [ -f "/tmp/$logfile" ] && [ -s "/tmp/$logfile" ]; then
+                curl -sS -f -X PUT \
+                    "${R2_ENDPOINT}/moltworker-sessions/sessions/control/current/$logfile" \
+                    -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                    --aws-sigv4 "aws:amz:auto:s3" \
+                    -u "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                    --data-binary "@/tmp/$logfile" --max-time 10 2>/dev/null && \
+                    echo "  $logfile uploaded" || echo "  $logfile upload failed"
+            fi
+        done
+    fi
+
+    lifecycle_ping "gateway_finished" "exit_code=$GW_EXIT"
+    sleep 30
+    exit $GW_EXIT
 fi
 
 # Validate required env vars for OpenClaw-driven modes (agent mode only)

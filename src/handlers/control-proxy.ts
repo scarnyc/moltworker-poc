@@ -41,20 +41,29 @@ export async function handleControlProxy(
 		const id = c.env.CONTAINERS.idFromName("control");
 		const stub = c.env.CONTAINERS.get(id);
 
-		// Ensure the container is started in gateway mode.
-		// start() is idempotent — safe to call on every request.
+		// Start the container in gateway mode.
+		// start() with portToCheck:33 ensures the entrypoint is running.
+		// The gateway on 18789 takes longer — fetch() retries handle the gap.
 		const workerBaseUrl = c.env.WORKER_URL.replace(/\/$/, "");
+		const envVars: Record<string, string> = {
+			OPENCLAW_MODE: "gateway",
+			OPENCLAW_HOME: "/root/.openclaw",
+			WORKER_URL: workerBaseUrl,
+			SANDBOX_AUTH_TOKEN: c.env.SANDBOX_AUTH_TOKEN,
+			OPENAI_API_KEY: c.env.SANDBOX_AUTH_TOKEN,
+			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
+			MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
+			SESSION_ID: "control",
+		};
+		// Pass R2 credentials for FUSE mount + diagnostic log upload
+		if (c.env.CF_ACCOUNT_ID) envVars.CF_ACCOUNT_ID = c.env.CF_ACCOUNT_ID;
+		const r2Key = (c.env as Record<string, unknown>).R2_ACCESS_KEY_ID as string | undefined;
+		const r2Secret = (c.env as Record<string, unknown>).R2_SECRET_ACCESS_KEY as string | undefined;
+		if (r2Key) envVars.AWS_ACCESS_KEY_ID = r2Key;
+		if (r2Secret) envVars.AWS_SECRET_ACCESS_KEY = r2Secret;
+
 		await deps.startContainer(stub, {
-			envVars: {
-				OPENCLAW_MODE: "gateway",
-				OPENCLAW_HOME: "/root/.openclaw",
-				WORKER_URL: workerBaseUrl,
-				SANDBOX_AUTH_TOKEN: c.env.SANDBOX_AUTH_TOKEN,
-				OPENAI_API_KEY: c.env.SANDBOX_AUTH_TOKEN,
-				OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
-				MCP_SERVER_URL: `${workerBaseUrl}/api/mcp`,
-				SESSION_ID: "control",
-			},
+			envVars,
 			enableInternet: true,
 		});
 
@@ -68,8 +77,33 @@ export async function handleControlProxy(
 			body: c.req.raw.body,
 		});
 
-		// Forward to gateway via switchPort
-		const resp = await deps.fetchContainer(stub, proxyReq, GATEWAY_PORT);
+		// Forward to gateway — retry loop handles the gap between
+		// port 33 health check passing and gateway binding to 18789.
+		const MAX_RETRIES = 10;
+		const RETRY_DELAY_MS = 3000;
+		let resp: Response | undefined;
+		let lastErr: unknown;
+		for (let i = 0; i < MAX_RETRIES; i++) {
+			try {
+				resp = await deps.fetchContainer(stub, proxyReq.clone(), GATEWAY_PORT);
+				break;
+			} catch (fetchErr) {
+				lastErr = fetchErr;
+				const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+				if (
+					i < MAX_RETRIES - 1 &&
+					(msg.includes("not listening") ||
+						msg.includes("not running") ||
+						msg.includes("Network connection"))
+				) {
+					console.log(`[control-proxy] Gateway not ready, retry ${i + 1}/${MAX_RETRIES}...`);
+					await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+					continue;
+				}
+				throw fetchErr;
+			}
+		}
+		if (!resp) throw lastErr;
 
 		// Capture response body for diagnostics on errors
 		const url = new URL(c.req.url);
