@@ -37,13 +37,18 @@ const UpdateTaskSchema = z
 		message: "At least one field (title, body, tags) is required",
 	});
 
-const MoveTaskSchema = z.object({
-	column: ColumnSchema,
-	afterId: z
-		.string()
-		.regex(/^[a-zA-Z0-9_-]+$/)
-		.optional(),
-});
+const MoveTaskSchema = z
+	.object({
+		column: ColumnSchema,
+		afterId: z
+			.string()
+			.regex(/^[a-zA-Z0-9_-]+$/)
+			.optional(),
+		position: z.enum(["top", "bottom"]).optional(),
+	})
+	.refine((d) => !(d.afterId && d.position), {
+		message: "afterId and position are mutually exclusive",
+	});
 
 export { CreateTaskSchema, UpdateTaskSchema, MoveTaskSchema, ColumnSchema, IdParamSchema };
 
@@ -231,7 +236,7 @@ export async function moveTask(
 	}
 
 	const db = deps.getDb(c.env);
-	const { column, afterId } = parsed.data;
+	const { column, afterId, position: positionHint } = parsed.data;
 
 	// Get current task to check if moving from 'done'
 	const currentTask = await db
@@ -287,8 +292,15 @@ export async function moveTask(
 				? ((afterRenumbered?.position ?? 0) + nextRenumbered.position) / 2
 				: (afterRenumbered?.position ?? 0) + 1;
 		}
+	} else if (positionHint === "top") {
+		// Position = min in target column - 1
+		const minRow = await db
+			.prepare('SELECT MIN(position) as minPos FROM board_tasks WHERE "column" = ?')
+			.bind(column)
+			.first<{ minPos: number | null }>();
+		position = (minRow?.minPos ?? 1) - 1;
 	} else {
-		// Position = max in target column + 1
+		// Position = max in target column + 1 (covers "bottom" and default)
 		const maxRow = await db
 			.prepare('SELECT MAX(position) as maxPos FROM board_tasks WHERE "column" = ?')
 			.bind(column)

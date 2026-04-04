@@ -319,6 +319,136 @@ html, body {
 .card:hover .card-delete { opacity: 1; }
 .card-delete:hover { background: rgba(239, 68, 68, 0.3); }
 
+/* Card Actions Menu */
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 36px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: rgba(148, 163, 184, 0.15);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity var(--transition), background var(--transition);
+}
+.card:hover .card-actions { opacity: 1; }
+.card-actions:hover { background: rgba(148, 163, 184, 0.3); }
+
+.actions-menu {
+  position: fixed;
+  background: var(--col-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  z-index: 100;
+  min-width: 180px;
+  padding: 4px 0;
+  animation: fadeIn 100ms ease;
+}
+.actions-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background 100ms ease;
+}
+.actions-menu button:hover { background: rgba(255,255,255,0.06); }
+.actions-menu button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+.actions-menu button:disabled:hover { background: none; }
+.actions-menu .menu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.actions-menu .menu-separator {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+/* Bottom sheet on mobile */
+.actions-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 99;
+  animation: fadeIn 100ms ease;
+}
+.actions-sheet {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--col-bg);
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  padding: 8px 0 env(safe-area-inset-bottom, 16px);
+  z-index: 100;
+  animation: sheetUp 200ms ease;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.actions-sheet .sheet-handle {
+  width: 36px;
+  height: 4px;
+  background: var(--text-muted);
+  border-radius: 2px;
+  margin: 8px auto 12px;
+}
+.actions-sheet .sheet-title {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 0 16px 8px;
+  font-weight: 600;
+}
+.actions-sheet button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+.actions-sheet button:active { background: rgba(255,255,255,0.06); }
+.actions-sheet button:disabled { color: var(--text-muted); }
+.actions-sheet .menu-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.actions-sheet .menu-separator {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
 /* ---- Inline Edit ---- */
 .card-title-input {
   width: 100%;
@@ -478,6 +608,96 @@ textarea.modal-input {
   outline: 2px solid #60a5fa;
   outline-offset: 2px;
 }
+
+/* ---- Column Tabs (mobile) ---- */
+.column-tabs {
+  display: none;
+  overflow-x: auto;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  -webkit-overflow-scrolling: touch;
+}
+.column-tabs::-webkit-scrollbar { display: none; }
+.column-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-family: inherit;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.column-tab:hover { background: rgba(255,255,255,0.04); }
+.column-tab.active {
+  background: rgba(255,255,255,0.08);
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+.column-tab .tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.column-tab .tab-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ---- Responsive: Phone ---- */
+@media (max-width: 640px) {
+  .column-tabs { display: flex; }
+  .board {
+    display: block;
+    padding: 8px 12px 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .column { display: none; }
+  .column.active-column { display: flex; }
+  .app-header { padding: 12px 16px; }
+  .app-title { font-size: 18px; }
+  .card {
+    padding: 14px 16px;
+    padding-right: 68px;
+    cursor: default;
+  }
+  .card-actions, .card-delete { opacity: 1; }
+  .add-card-btn { padding: 14px; font-size: 14px; }
+  .add-card-input { padding: 14px; font-size: 15px; }
+  .modal-card {
+    width: 100%;
+    max-width: 100vw;
+    border-radius: 16px 16px 0 0;
+    max-height: 90vh;
+    margin-top: auto;
+  }
+  .modal-backdrop {
+    align-items: flex-end;
+  }
+}
+
+/* ---- Responsive: Tablet ---- */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .board {
+    grid-template-columns: repeat(3, minmax(260px, 1fr));
+  }
+}
+
+/* ---- Touch devices ---- */
+@media (hover: none) {
+  .card-actions, .card-delete { opacity: 1; }
+}
 </style>
 </head>
 <body>
@@ -517,6 +737,9 @@ textarea.modal-input {
   var tasks = new Map();
   var hasSession = false;
   var dragState = null;
+  var activeColumnKey = 'critical';
+  var mobileQuery = window.matchMedia('(max-width: 640px)');
+  function isMobile() { return mobileQuery.matches; }
 
   // ---- Auth ----
   function initAuth() {
@@ -575,9 +798,10 @@ textarea.modal-input {
     });
   }
 
-  function moveTask(id, column, afterId) {
+  function moveTask(id, column, afterId, positionHint) {
     var body = { column: column };
     if (afterId) body.afterId = afterId;
+    if (positionHint) body.position = positionHint;
     return apiFetch('/board/api/tasks/' + encodeURIComponent(id) + '/move', {
       method: 'PATCH',
       body: JSON.stringify(body)
@@ -685,7 +909,7 @@ textarea.modal-input {
   function buildCard(task, colColor, isDone) {
     var card = el('div', {
       className: 'card' + (isDone ? ' done-card' : ''),
-      draggable: 'true',
+      draggable: isMobile() ? 'false' : 'true',
       tabindex: '0',
       'data-id': task.id,
       style: 'border-left-color:' + colColor
@@ -710,6 +934,16 @@ textarea.modal-input {
     svg.appendChild(path);
     delBtn.appendChild(svg);
     card.appendChild(delBtn);
+
+    // Actions menu button (three dots)
+    var actionsBtn = el('button', {
+      className: 'card-actions',
+      'data-actions-id': task.id,
+      title: 'Task actions',
+      'aria-label': 'Task actions'
+    });
+    actionsBtn.textContent = '\u22EE';
+    card.appendChild(actionsBtn);
 
     // Title
     var titleEl = el('div', { className: 'card-title', 'data-title-id': task.id }, task.title);
@@ -776,6 +1010,38 @@ textarea.modal-input {
     return column;
   }
 
+  // ---- Column Tabs (mobile) ----
+  function buildColumnTabs() {
+    var bar = el('div', { className: 'column-tabs' });
+    COLUMNS.forEach(function(col) {
+      var count = getColumnTasks(col.key).length;
+      var tab = el('button', {
+        className: 'column-tab' + (col.key === activeColumnKey ? ' active' : ''),
+        'data-tab': col.key
+      });
+      tab.appendChild(el('span', { className: 'tab-dot', style: 'background:' + col.color }));
+      tab.appendChild(document.createTextNode(col.label));
+      tab.appendChild(el('span', { className: 'tab-count' }, String(count)));
+      tab.addEventListener('click', function() {
+        activeColumnKey = col.key;
+        applyActiveColumn();
+      });
+      bar.appendChild(tab);
+    });
+    return bar;
+  }
+
+  function applyActiveColumn() {
+    // Update tabs
+    document.querySelectorAll('.column-tab').forEach(function(tab) {
+      tab.classList.toggle('active', tab.dataset.tab === activeColumnKey);
+    });
+    // Update columns
+    document.querySelectorAll('.column').forEach(function(col) {
+      col.classList.toggle('active-column', col.dataset.column === activeColumnKey);
+    });
+  }
+
   // ---- Render: Board ----
   function renderBoard() {
     var app = document.getElementById('app');
@@ -793,6 +1059,9 @@ textarea.modal-input {
     headerEl.appendChild(headerInner);
     appEl.appendChild(headerEl);
 
+    // Column tabs for mobile
+    appEl.appendChild(buildColumnTabs());
+
     // Board grid
     var board = el('div', { className: 'board' });
     COLUMNS.forEach(function(col) {
@@ -800,8 +1069,121 @@ textarea.modal-input {
     });
     appEl.appendChild(board);
 
+    // Apply active column for mobile view
+    applyActiveColumn();
+
     app.appendChild(appEl);
     bindBoardEvents();
+  }
+
+  // ---- Actions Menu ----
+  function closeActionsMenu() {
+    var existing = document.querySelector('.actions-menu');
+    if (existing) existing.remove();
+    var sheet = document.querySelector('.actions-sheet-backdrop');
+    if (sheet) sheet.remove();
+  }
+
+  function showActionsMenu(taskId, btnEl) {
+    closeActionsMenu();
+    var task = tasks.get(taskId);
+    if (!task) return;
+
+    var colTasks = getColumnTasks(task.column);
+    var isFirst = colTasks.length > 0 && colTasks[0].id === taskId;
+    var isLast = colTasks.length > 0 && colTasks[colTasks.length - 1].id === taskId;
+
+    function doMove(targetCol, posHint) {
+      closeActionsMenu();
+      moveTask(taskId, targetCol, null, posHint).then(function() {
+        showToast('Task moved', 'success');
+        return fetchTasks();
+      }).then(renderBoard).catch(function(err) {
+        showToast('Move failed: ' + err.message);
+        fetchTasks().then(renderBoard);
+      });
+    }
+
+    function buildMenuItems(container) {
+      // Column moves
+      COLUMNS.forEach(function(col) {
+        var btn = el('button', null);
+        var dot = el('span', { className: 'menu-dot', style: 'background:' + col.color });
+        btn.appendChild(dot);
+        btn.appendChild(document.createTextNode('Move to ' + col.label));
+        if (col.key === task.column) {
+          btn.disabled = true;
+        } else {
+          btn.addEventListener('click', function() { doMove(col.key, null); });
+        }
+        container.appendChild(btn);
+      });
+
+      // Separator
+      container.appendChild(el('div', { className: 'menu-separator' }));
+
+      // Position moves
+      var topBtn = el('button', null);
+      topBtn.appendChild(document.createTextNode('\u2191 Move to Top'));
+      if (isFirst || colTasks.length <= 1) {
+        topBtn.disabled = true;
+      } else {
+        topBtn.addEventListener('click', function() { doMove(task.column, 'top'); });
+      }
+      container.appendChild(topBtn);
+
+      var bottomBtn = el('button', null);
+      bottomBtn.appendChild(document.createTextNode('\u2193 Move to Bottom'));
+      if (isLast || colTasks.length <= 1) {
+        bottomBtn.disabled = true;
+      } else {
+        bottomBtn.addEventListener('click', function() { doMove(task.column, 'bottom'); });
+      }
+      container.appendChild(bottomBtn);
+    }
+
+    if (isMobile()) {
+      // Bottom sheet
+      var backdrop = el('div', { className: 'actions-sheet-backdrop' });
+      var sheet = el('div', { className: 'actions-sheet' });
+      sheet.appendChild(el('div', { className: 'sheet-handle' }));
+      var title = el('div', { className: 'sheet-title' });
+      title.textContent = task.title.length > 40 ? task.title.substring(0, 40) + '...' : task.title;
+      sheet.appendChild(title);
+      buildMenuItems(sheet);
+      backdrop.appendChild(sheet);
+      document.body.appendChild(backdrop);
+      backdrop.addEventListener('click', function(e) {
+        if (e.target === backdrop) closeActionsMenu();
+      });
+    } else {
+      // Desktop dropdown
+      var menu = el('div', { className: 'actions-menu' });
+      buildMenuItems(menu);
+      document.body.appendChild(menu);
+
+      // Position relative to button
+      var rect = btnEl.getBoundingClientRect();
+      var menuHeight = menu.offsetHeight;
+      var spaceBelow = window.innerHeight - rect.bottom;
+      if (spaceBelow < menuHeight + 8) {
+        menu.style.top = (rect.top - menuHeight - 4) + 'px';
+      } else {
+        menu.style.top = (rect.bottom + 4) + 'px';
+      }
+      menu.style.left = Math.min(rect.left, window.innerWidth - 200) + 'px';
+
+      // Close on outside click (delayed to avoid closing immediately)
+      setTimeout(function() {
+        function onDocClick(e) {
+          if (!menu.contains(e.target)) {
+            closeActionsMenu();
+            document.removeEventListener('click', onDocClick);
+          }
+        }
+        document.addEventListener('click', onDocClick);
+      }, 10);
+    }
   }
 
   // ---- Event Bindings ----
@@ -832,6 +1214,14 @@ textarea.modal-input {
     // Delete buttons
     document.querySelectorAll('.card-delete').forEach(function(btn) {
       btn.addEventListener('click', onDeleteClick);
+    });
+
+    // Action menu buttons
+    document.querySelectorAll('.card-actions').forEach(function(btn) {
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        showActionsMenu(btn.dataset.actionsId, btn);
+      });
     });
 
     // Add card buttons
@@ -992,7 +1382,7 @@ textarea.modal-input {
 
   // ---- Card Click -> Detail Modal ----
   function onCardClick(e) {
-    if (e.target.closest('.card-delete') || e.target.closest('.card-title-input')) return;
+    if (e.target.closest('.card-delete') || e.target.closest('.card-actions') || e.target.closest('.card-title-input')) return;
     if (e.detail === 2) return;
 
     var card = e.currentTarget;
