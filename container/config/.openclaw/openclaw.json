@@ -227,7 +227,7 @@
 		"mode": "local",
 		"port": 18789,
 		"bind": "lan",
-		"auth": { "mode": "none" },
+		"auth": { "mode": "token" },
 		"reload": { "mode": "hybrid", "debounceMs": 300 },
 		"channelHealthCheckMinutes": 0,
 		"controlUi": { "enabled": true }

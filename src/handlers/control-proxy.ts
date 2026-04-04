@@ -48,6 +48,7 @@ export async function handleControlProxy(
 		const envVars: Record<string, string> = {
 			OPENCLAW_MODE: "gateway",
 			OPENCLAW_HOME: "/root/.openclaw",
+			OPENCLAW_GATEWAY_TOKEN: c.env.SANDBOX_AUTH_TOKEN, // Gateway auth token (reuse sandbox token)
 			WORKER_URL: workerBaseUrl,
 			SANDBOX_AUTH_TOKEN: c.env.SANDBOX_AUTH_TOKEN,
 			OPENAI_API_KEY: c.env.SANDBOX_AUTH_TOKEN,
