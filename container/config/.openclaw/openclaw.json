@@ -226,7 +226,7 @@
 	"gateway": {
 		"mode": "local",
 		"port": 18789,
-		"bind": "0.0.0.0",
+		"bind": "lan",
 		"auth": { "mode": "none" },
 		"reload": { "mode": "hybrid", "debounceMs": 300 },
 		"channelHealthCheckMinutes": 0,
