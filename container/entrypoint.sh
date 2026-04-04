@@ -249,7 +249,31 @@ graceful_shutdown() {
 }
 trap graceful_shutdown SIGTERM
 
-# Validate required env vars for OpenClaw-driven modes
+# ---------------------------------------------------------------------------
+# Mode: Gateway — Control UI server (must run BEFORE agent env validation).
+# The gateway only needs OPENCLAW_HOME to find openclaw.json. Session env
+# vars (SESSION_ID, OPENAI_BASE_URL, etc.) are optional — gateway mode
+# serves the dashboard UI, not an agent session.
+# ---------------------------------------------------------------------------
+if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
+    echo "========================================"
+    echo "GATEWAY MODE — starting Control UI"
+    echo "  OPENCLAW_HOME: ${OPENCLAW_HOME:-/root/.openclaw}"
+    echo "========================================"
+    lifecycle_ping "gateway_starting" "starting gateway mode"
+
+    # Try openclaw gateway first, fall back to openclaw serve
+    echo "Attempting: openclaw gateway"
+    if openclaw gateway --help 2>&1 | head -3; then
+        echo "--- Starting openclaw gateway ---"
+        exec openclaw gateway
+    else
+        echo "openclaw gateway not available, trying: openclaw serve"
+        exec openclaw serve --port 18789
+    fi
+fi
+
+# Validate required env vars for OpenClaw-driven modes (agent mode only)
 MISSING=""
 for var in OPENAI_BASE_URL MCP_SERVER_URL SANDBOX_AUTH_TOKEN OPENAI_API_KEY WORKER_URL SESSION_ID; do
     if [ -z "${!var:-}" ]; then
@@ -537,11 +561,7 @@ print(json.dumps(payload))
     exit 0
 fi
 
-# Mode 2: Gateway mode — run OpenClaw as interactive server
-if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
-    echo "Starting OpenClaw in gateway mode on port 3000..."
-    exec openclaw serve --port 3000
-fi
+# (Gateway mode moved above env validation — this block intentionally removed)
 
 # Mode 3: Fallback — Worker-driven mode
 echo "No prompt file found, not in gateway mode."
