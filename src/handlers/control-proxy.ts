@@ -77,49 +77,29 @@ export async function handleControlProxy(
 			body: c.req.raw.body,
 		});
 
-		// Forward to gateway — retry loop handles the gap between
-		// port 33 health check passing and gateway binding to 18789.
-		// The SDK returns startup errors as 500 Responses (not thrown exceptions),
-		// so we check BOTH exceptions AND response status/body for retryable errors.
-		const MAX_RETRIES = 15;
-		const RETRY_DELAY_MS = 2000;
+		// Forward to gateway. If it returns a startup error (500 with "not listening"),
+		// return a loading page that auto-refreshes — avoids Worker CPU timeout.
 		const RETRYABLE = ["not listening", "not running", "Network connection", "Failed to start"];
-		let resp: Response | undefined;
-		let lastErr: unknown;
-		for (let i = 0; i < MAX_RETRIES; i++) {
-			try {
-				const r = await deps.fetchContainer(stub, proxyReq.clone(), GATEWAY_PORT);
-
-				// SDK returns startup errors as 500 with error message body
-				if (r.status === 500 && i < MAX_RETRIES - 1) {
-					const body = await r.text();
-					if (RETRYABLE.some((p) => body.includes(p))) {
-						console.log(
-							`[control-proxy] Gateway not ready (500: ${body.slice(0, 80)}), retry ${i + 1}/${MAX_RETRIES}...`,
-						);
-						await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-						continue;
-					}
-					// Non-retryable 500 — reconstruct response
-					resp = new Response(body, { status: 500, headers: r.headers });
-					break;
-				}
-				resp = r;
-				break;
-			} catch (fetchErr) {
-				lastErr = fetchErr;
-				const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
-				if (i < MAX_RETRIES - 1 && RETRYABLE.some((p) => msg.includes(p))) {
-					console.log(
-						`[control-proxy] Gateway not ready (throw: ${msg.slice(0, 80)}), retry ${i + 1}/${MAX_RETRIES}...`,
-					);
-					await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-					continue;
-				}
-				throw fetchErr;
+		let resp: Response;
+		try {
+			resp = await deps.fetchContainer(stub, proxyReq, GATEWAY_PORT);
+		} catch (fetchErr) {
+			const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+			if (RETRYABLE.some((p) => msg.includes(p))) {
+				return c.html(renderLoadingPage(), 503);
 			}
+			throw fetchErr;
 		}
-		if (!resp) throw lastErr ?? new Error("Gateway unreachable after retries");
+
+		// SDK returns startup errors as 500 Response (not thrown exception)
+		if (resp.status === 500) {
+			const body = await resp.text();
+			if (RETRYABLE.some((p) => body.includes(p))) {
+				return c.html(renderLoadingPage(), 503);
+			}
+			// Non-retryable 500 — pass through
+			resp = new Response(body, { status: 500, headers: resp.headers });
+		}
 
 		// Capture response body for diagnostics on errors
 		const url = new URL(c.req.url);
@@ -186,6 +166,28 @@ function filterResponseHeaders(headers: Headers): Headers {
 		}
 	}
 	return filtered;
+}
+
+/** Loading page with auto-refresh — returned while gateway is starting up. */
+function renderLoadingPage(): string {
+	return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<title>Starting Control UI...</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+  .card { text-align: center; max-width: 400px; padding: 2rem; }
+  h1 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+  p { color: #94a3b8; }
+  .spinner { display: inline-block; width: 24px; height: 24px; border: 3px solid #334155; border-top-color: #60a5fa; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 1rem; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body><div class="card"><div class="spinner"></div><h1>Starting Control UI</h1><p>The gateway is initializing. This page will refresh automatically.</p></div></body>
+</html>`;
 }
 
 function renderStatusPage(title: string, message: string): string {
