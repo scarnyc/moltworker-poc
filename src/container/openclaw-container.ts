@@ -1,5 +1,11 @@
 import type { Env } from "../types";
 
+/** KV key for the currently active container DO ID (used by control UI proxy). */
+export const ACTIVE_CONTAINER_KV_KEY = "active-container-id";
+
+/** TTL for the active container KV entry — matches MAX_EXTENSIONS × sleepAfter (2h). */
+export const CONTAINER_TTL_SECONDS = 2 * 60 * 60;
+
 /**
  * OpenClawContainer spawning — gets a DO stub and starts the container
  * with per-session environment variables.
