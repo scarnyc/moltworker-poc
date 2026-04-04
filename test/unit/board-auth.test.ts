@@ -162,3 +162,68 @@ describe("Board Auth Middleware", () => {
 		expect(JSON.stringify(body)).not.toContain("wrong");
 	});
 });
+
+describe("Board Auth Middleware — parameterized options", () => {
+	function createControlApp() {
+		const app = new Hono<{ Bindings: Env }>();
+
+		app.use("/control/*", boardAuth({ cookieName: "control_session", cookiePath: "/control" }));
+		app.get("/control", (c) => c.html("<h1>Control</h1>"));
+		app.get("/control/api/data", (c) => c.json({ data: [] }));
+
+		return app;
+	}
+
+	it("sets custom cookie name and path on query param auth", async () => {
+		const app = createControlApp();
+		const res = await app.request(
+			new Request("http://localhost/control?token=test-board-token-123"),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		const setCookie = res.headers.get("set-cookie");
+		expect(setCookie).toContain("control_session=test-board-token-123");
+		expect(setCookie).toContain("Path=/control");
+		expect(setCookie).toContain("HttpOnly");
+		expect(setCookie).toContain("Secure");
+		expect(setCookie).toContain("SameSite=Strict");
+	});
+
+	it("accepts request with custom cookie name", async () => {
+		const app = createControlApp();
+		const res = await app.request(
+			new Request("http://localhost/control", {
+				headers: { Cookie: "control_session=test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+	});
+
+	it("rejects board_session cookie when middleware expects control_session", async () => {
+		const app = createControlApp();
+		const res = await app.request(
+			new Request("http://localhost/control", {
+				headers: { Cookie: "board_session=test-board-token-123" },
+			}),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(401);
+	});
+
+	it("backward compatibility — boardAuth() with no args uses board_session and /board", async () => {
+		const app = createTestApp();
+		const res = await app.request(
+			new Request("http://localhost/board?token=test-board-token-123"),
+			undefined,
+			testEnv,
+		);
+		expect(res.status).toBe(200);
+		const setCookie = res.headers.get("set-cookie");
+		expect(setCookie).toContain("board_session=test-board-token-123");
+		expect(setCookie).toContain("Path=/board");
+	});
+});
