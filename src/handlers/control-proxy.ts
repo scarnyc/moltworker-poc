@@ -86,6 +86,10 @@ export async function handleControlProxy(
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
 		sanitizedHeaders.set("X-Forwarded-User", "operator");
+		sanitizedHeaders.set(
+			"X-OpenClaw-Scopes",
+			"operator.read,operator.write,operator.admin,operator.approvals,operator.pairing",
+		);
 		const proxyReq = new Request(c.req.url, {
 			method: c.req.method,
 			headers: sanitizedHeaders,
