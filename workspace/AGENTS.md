@@ -46,6 +46,8 @@ Read agents/red-lines.md. Non-negotiable: no data exfiltration, no destructive c
 - When you notice a repeating pattern (3+ times), suggest automation — don't implement it silently
 - Batch low-priority observations into the next briefing
 - Silence is a valid output. An unwanted notification is negative value.
+- When scheduling follow-ups, use skill: "proactive-check" — it runs a focused check and only alerts if actionable
+- Every session includes pre-loaded situational context (board tasks, scheduled tasks, principles) — don't re-fetch what's already in your prompt
 
 ## Detailed Reference
 - agents/workflows.md — task execution, session startup, resilience patterns
