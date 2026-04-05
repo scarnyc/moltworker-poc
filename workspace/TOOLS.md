@@ -49,6 +49,13 @@ Write tools require Telegram approval. After calling, poll check_confirmation ev
 - complete_board_task — mark task done
 Read tools/board.md for details.
 
+## Scheduling (Proactive Follow-Ups)
+- schedule_task — schedule a future follow-up or recurring check (HITL required)
+- list_scheduled_tasks — list active scheduled tasks
+- cancel_scheduled_task — cancel a scheduled task
+- Skill: proactive-check — lightweight follow-up checker (use with schedule_task)
+Read tools/scheduling.md for details.
+
 ## Per-Category Reference
 Read ONLY what the current task needs:
 - tools/search.md — brave_search
@@ -61,3 +68,4 @@ Read ONLY what the current task needs:
 - tools/docs.md — resolve_library_id, query_library_docs
 - tools/datetime.md — get_current_datetime
 - tools/board.md — board task management (5 tools)
+- tools/scheduling.md — schedule_task, proactive-check skill (3 tools)

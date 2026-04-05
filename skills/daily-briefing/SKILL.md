@@ -20,7 +20,7 @@ You call tools via the Worker's MCP server and get LLM completions via the Worke
 The Worker handles credential injection — you never see real API keys.
 Tool calls are JSON blocks: `{"tool": "tool_name", "args": {...}}`
 
-## Pipeline (7 Steps)
+## Pipeline (8 Steps)
 
 ### Step 1: Read Workspace
 
@@ -75,6 +75,41 @@ For each meeting, get the full transcript to extract action items:
 {"tool": "get_granola_meeting", "args": {"id": "NOTE_ID", "include_transcript": true}}
 ```
 
+### Step 8: Follow-Up Scheduling
+
+Check existing scheduled tasks to avoid duplicates:
+```json
+{"tool": "list_scheduled_tasks", "args": {}}
+```
+
+Cross-reference board tasks with findings:
+```json
+{"tool": "list_board_tasks", "args": {}}
+```
+
+For items needing follow-up (deadlines within 48h, stale tickets, unresolved meeting action items), schedule a proactive check:
+```json
+{"tool": "schedule_task", "args": {
+  "summary": "[describe the follow-up needed]",
+  "trigger_at": "[appropriate ISO 8601 UTC datetime — call get_current_datetime first]",
+  "skill": "proactive-check",
+  "tools": ["search_jira", "get_jira_issue", "google_calendar_events", "google_calendar_list", "list_board_tasks", "send_telegram_message", "schedule_task", "list_scheduled_tasks"]
+}}
+```
+
+Skip scheduling if an equivalent task already exists in `list_scheduled_tasks` results.
+
+**Afternoon check bootstrap:** If no recurring afternoon check exists yet (check `list_scheduled_tasks` results for a task containing "afternoon" in summary), create one:
+```json
+{"tool": "schedule_task", "args": {
+  "summary": "Afternoon quick scan: check Jira for stale/urgent tickets assigned to Chief, check calendar for conflicts in next 4 hours, check TASKS.md for approaching deadlines. Alert only if actionable — stay silent otherwise.",
+  "trigger_at": "[today 2:00 PM ET in ISO 8601 UTC — call get_current_datetime first]",
+  "recurrence": "daily",
+  "skill": "proactive-check",
+  "tools": ["search_jira", "get_jira_issue", "google_calendar_events", "google_calendar_list", "list_board_tasks", "send_telegram_message", "schedule_task", "list_scheduled_tasks"]
+}}
+```
+
 ### Output
 
 Send a concise morning briefing via Telegram:
@@ -97,6 +132,8 @@ Good morning, Chief!
 *MEETINGS* — [today's meetings, action items from recent]
 
 *NEWS* — [top 3 AI/tech headlines]
+
+*FOLLOW-UPS* — [Scheduled follow-up: [summary] on [date] for each scheduled item]
 ```
 
 When done, respond with "DONE" to end the loop.

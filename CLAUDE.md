@@ -21,6 +21,7 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | 25 | #68 | 2195 | Merged — Google Docs MCP tools: read, create, append, update + code review fixes |
 | 26 | #70 | 2216 | Merged — Control UI proxy: expose OpenClaw gateway at /control, active container KV tracking |
 | 27 | #71 | 2233 | Merged — Mobile responsive board + card action menu (kebab, bottom sheet, tab UI) |
+| 28 | #76 | 2233+ | Open — Proactive agency: context enrichment, proactive alerts, quick-scan cron, scheduling tool docs (MOL-99) |
 
 GitHub: scarnyc/moltworker-poc
 
@@ -46,7 +47,11 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
 - Tool count assertions: `TOOL_REGISTRY` size (50) checked in `owasp-assessment.test.ts`, `DEFAULT_TOOL_POLICY` size (52) checked in `browser-tools.test.ts`. Policy count > registry count because `container_openclaw_cli` and `container_web_crawl` have policy entries for Telegram HITL formatting but are container-local tools (not in Worker MCP registry). Update both when adding tools.
 - Container timeout: `onActivityExpired()` in `openclaw-do.ts` self-extends (max 2h). Logic in `activity-policy.ts`. `code-container.ts` has same `defaultSleepAfter: "10m"` — NOT fixed (separate path). Container SDK reads `sleepAfter` at `start()` time (before `onStart()`) — to override, set in constructor (where `this.env` is available), not `onStart()`.
-- Container cleanup paths: briefing cron calls `container.destroy()` explicitly (sleepAfter irrelevant). Telegram + scheduled tasks are fire-and-forget (rely on `sleepAfter` + `onActivityExpired`). Consolidation cron runs LLM directly (no container). Hourly cron (`0 * * * *`) runs `reconcilePendingTasks()` then dispatches due tasks.
+- Container cleanup paths: briefing cron calls `container.destroy()` explicitly (sleepAfter irrelevant). Telegram + scheduled tasks are fire-and-forget (rely on `sleepAfter` + `onActivityExpired`). Consolidation cron runs LLM directly (no container). Hourly cron (`0 * * * *`) dispatches scheduled tasks + proactive alerts + quick-scan.
+- Pre-session context enrichment: `src/handlers/context-enrichment.ts` queries D1 for board tasks (critical/high), scheduled tasks, and memory principles. Injected into every Telegram and scheduled session prompt as `## Situational context`. Capped at 1500 chars. Uses `Promise.allSettled` for graceful degradation.
+- Proactive alerts: `checkProactiveAlerts()` in `scheduled.ts` queries D1 for stale board tasks (3+ days) and overdue scheduled tasks (2+ hours), sends Telegram, KV rate-limited (`proactive-alert:{YYYY-MM-DD-HH}`, 2h TTL). Runs every hourly cron.
+- Quick-scan cron: `handleQuickScan()` in `scheduled.ts` spawns proactive-check container at UTC 18/22 (2 PM/6 PM ET during EDT; shifts to 1 PM/5 PM during EST). KV deduped (`quick-scan:{YYYY-MM-DD-HH}`, 4h TTL). `QUICK_SCAN_UTC_HOURS` constant.
+- `proactive-check` skill: lightweight 4-step follow-up skill in `skills/proactive-check/SKILL.md`. Used by briefing follow-ups, quick-scan cron, and scheduled tasks. Tool whitelist: 14 tools (read-heavy, only schedule_task + mem_observe are writes). Registered in `DEFAULT_SKILLS` in `loader.ts`.
 - `@cloudflare/containers` cannot be imported in `@cloudflare/vitest-pool-workers` — extract testable logic to separate `.ts` modules with zero CF imports (e.g., `activity-policy.ts`). Test the pure functions; DO class methods are integration-test-only.
 - Durable Object `ctx.storage` persists across container sessions on the same DO instance — any counters, flags, or state MUST be explicitly reset in `onStart()` or they leak between sessions. Pattern established in `openclaw-do.ts` (extension counter reset).
 - `asToolDef()` in `register-all.ts` must explicitly propagate every `ToolDefinition` field — adding a field to the interface but not to `asToolDef`'s input type AND return object silently strips it (R9 was dead code until caught by review)
@@ -77,6 +82,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - `container/local-tools.js` now has 12 prompt injection patterns (KEEP IN SYNC with `src/security/prompt-injection.ts`). Flags injection in CLI output but doesn't quarantine — diagnostic output may legitimately contain patterns.
 - D1 migration 011: `pending_confirmations.status` CHECK constraint now includes `'consumed'` (used by `container_openclaw_cli` after execution). Table was recreated (SQLite can't ALTER CHECK).
 - When adding container-local tools that need HITL: add to local-tools.js + Worker approval endpoints + tool-policy.ts (for Telegram formatting) + workspace docs (TOOLS.md, tools/code.md, red-lines.md, SOUL.md). Don't add to register-all.ts or TOOL_REGISTRY.
+- When adding tools to skill whitelists in `loader.ts`: also update `workspace/TOOLS.md` (add section + per-category ref), the relevant `workspace/tools/*.md` doc, and `workspace/AGENTS.md` if behavior changes. Without workspace doc updates, the agent has the tools but doesn't know about them during ad-hoc sessions.
 
 ---
 

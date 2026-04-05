@@ -13,7 +13,9 @@
 import { classifyGeminiError } from "../routing/gemini-errors";
 import { GEMINI_SUMMARIZATION_MODEL } from "../routing/gemini-models";
 import { filterCredentials } from "../security/credential-filter";
+import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
+import { sendTelegramMessage } from "../tools/telegram";
 import type { Env } from "../types";
 import { handleMemoryHousekeeping } from "./memory-housekeeping";
 
@@ -76,18 +78,32 @@ TASKS:
 
 3. ACTIVE CONTEXT: Update ongoing projects, preferences, blockers. Demote items not referenced in 7+ days (remove from MEMORY.md; they stay in D1).
 
-4. Keep total under ${MEMORY_MD_MAX_LINES} lines. Prioritize Principles > Active Context > Recent Sessions if space is tight.
+4. SCHEDULING RECOMMENDATIONS: For each Scheduling Candidate that seems genuinely automatable (not ad-hoc research queries or one-off searches):
+   Write under a "## Scheduling Recommendations" heading:
+   "Consider scheduling: [human-readable description of what could be automated] — based on [toolName] used [N] times this week"
+   Only include if the pattern suggests a recurring need, not random tool usage.
 
-5. Label examples as "Incorrect" (not "Bad") and "Correct".
+5. Keep total under ${MEMORY_MD_MAX_LINES} lines. Prioritize Principles > Active Context > Recent Sessions if space is tight.
 
-6. Output ONLY the markdown content — no code fences, no preamble.`;
+6. Label examples as "Incorrect" (not "Bad") and "Correct".
+
+7. Output ONLY the markdown content — no code fences, no preamble.`;
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
 export async function handleMemoryConsolidation(
-	env: Pick<Env, "DB" | "R2_WORKSPACE" | "AI_GATEWAY_BASE" | "GOOGLE_AI_KEY" | "CF_AIG_TOKEN">,
+	env: Pick<
+		Env,
+		| "DB"
+		| "R2_WORKSPACE"
+		| "AI_GATEWAY_BASE"
+		| "GOOGLE_AI_KEY"
+		| "CF_AIG_TOKEN"
+		| "TELEGRAM_BOT_TOKEN"
+		| "TELEGRAM_CHAT_ID"
+	>,
 	deps: ConsolidationDeps = defaultDeps,
 ): Promise<ConsolidationResult> {
 	const logger = new AuditLogger(env.DB);
@@ -204,6 +220,29 @@ export async function handleMemoryConsolidation(
 		// Scrub credentials from LLM output before persistence (Invariant #5, defense-in-depth)
 		const scrubbedMemory = filterCredentials(capped);
 		await env.R2_WORKSPACE.put(MEMORY_MD_KEY, scrubbedMemory);
+
+		// Send midnight Telegram nudge if meaningful scheduling patterns detected
+		if (patterns.length >= 2) {
+			try {
+				const patternLines = patterns
+					.slice(0, 5)
+					.map((p) => `- ${p.toolName}: used ${p.occurrences} times`)
+					.join("\n");
+				const nudgeText = scrubPii(
+					filterCredentials(
+						`Noticed some recurring patterns this week:\n${patternLines}\n\nI've added scheduling recommendations to MEMORY.md. Want me to automate any of these?`,
+					),
+				);
+				await sendTelegramMessage.handler(
+					{ text: nudgeText },
+					env as Pick<Env, "TELEGRAM_BOT_TOKEN" | "TELEGRAM_CHAT_ID">,
+				);
+			} catch (nudgeErr) {
+				console.warn(
+					`[memory-consolidation] Pattern nudge failed (non-fatal): ${nudgeErr instanceof Error ? nudgeErr.message : String(nudgeErr)}`,
+				);
+			}
+		}
 
 		// 6. Audit
 		await logger.logBestEffort({
