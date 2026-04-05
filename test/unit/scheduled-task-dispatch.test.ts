@@ -3,6 +3,7 @@ import {
 	queryDueTasks,
 	executeScheduledTask,
 	nextTriggerAt,
+	reconcilePendingTasks,
 	type ScheduledTaskRow,
 } from "../../src/handlers/scheduled";
 
@@ -73,13 +74,14 @@ describe("executeScheduledTask", () => {
 
 		// Mock the container spawn to be a no-op for unit test
 		const mockSpawn = vi.fn().mockResolvedValue(undefined);
-		await executeScheduledTask(task, db as unknown as D1Database, mockSpawn);
+		const nextId = await executeScheduledTask(task, db as unknown as D1Database, mockSpawn);
 
 		expect(db._runMock).toHaveBeenCalled();
 		expect(mockSpawn).toHaveBeenCalledWith(expect.objectContaining({ summary: "Check PR" }));
+		expect(nextId).toBeNull();
 	});
 
-	it("creates next instance for recurring tasks", async () => {
+	it("creates next instance for recurring tasks and returns next ID", async () => {
 		const db = makeDb();
 		const task: ScheduledTaskRow = {
 			id: "sched-1",
@@ -94,7 +96,7 @@ describe("executeScheduledTask", () => {
 		};
 
 		const mockSpawn = vi.fn().mockResolvedValue(undefined);
-		await executeScheduledTask(task, db as unknown as D1Database, mockSpawn);
+		const nextId = await executeScheduledTask(task, db as unknown as D1Database, mockSpawn);
 
 		// Should have INSERT for the next recurrence instance
 		const insertCalls = db.prepare.mock.calls.filter(
@@ -102,6 +104,7 @@ describe("executeScheduledTask", () => {
 				typeof call[0] === "string" && call[0].includes("INSERT INTO scheduled_tasks"),
 		);
 		expect(insertCalls.length).toBeGreaterThanOrEqual(1);
+		expect(nextId).toMatch(/^sched-/);
 	});
 
 	it("does not create next instance for once recurrence", async () => {
@@ -267,5 +270,120 @@ describe("nextTriggerAt", () => {
 		expect(() => nextTriggerAt("2026-04-01T12:00:00.000Z", "monthly")).toThrow(
 			"Unknown recurrence type: monthly",
 		);
+	});
+});
+
+describe("reconcilePendingTasks", () => {
+	it("promotes pending task to approved when confirmation is approved", async () => {
+		const runMock = vi.fn().mockResolvedValue({ success: true });
+		const db = {
+			prepare: vi.fn().mockImplementation((sql: string) => {
+				if (sql.includes("SELECT id, confirmation_id")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							all: vi.fn().mockResolvedValue({
+								results: [{ id: "sched-1", confirmation_id: "conf-abc123" }],
+							}),
+						}),
+					};
+				}
+				if (sql.includes("SELECT status FROM pending_confirmations")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							first: vi.fn().mockResolvedValue({ status: "approved" }),
+						}),
+					};
+				}
+				// UPDATE scheduled_tasks
+				return {
+					bind: vi.fn().mockReturnValue({ run: runMock }),
+				};
+			}),
+			batch: vi.fn().mockResolvedValue([{ success: true }]),
+		};
+
+		const promoted = await reconcilePendingTasks(db as unknown as D1Database);
+		expect(promoted).toBe(1);
+		expect(runMock).toHaveBeenCalled();
+	});
+
+	it("cancels pending task when confirmation is denied", async () => {
+		const runMock = vi.fn().mockResolvedValue({ success: true });
+		const db = {
+			prepare: vi.fn().mockImplementation((sql: string) => {
+				if (sql.includes("SELECT id, confirmation_id")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							all: vi.fn().mockResolvedValue({
+								results: [{ id: "sched-1", confirmation_id: "conf-abc123" }],
+							}),
+						}),
+					};
+				}
+				if (sql.includes("SELECT status FROM pending_confirmations")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							first: vi.fn().mockResolvedValue({ status: "denied" }),
+						}),
+					};
+				}
+				return {
+					bind: vi.fn().mockReturnValue({ run: runMock }),
+				};
+			}),
+			batch: vi.fn().mockResolvedValue([{ success: true }]),
+		};
+
+		const promoted = await reconcilePendingTasks(db as unknown as D1Database);
+		expect(promoted).toBe(0);
+		// Should have called UPDATE to cancel
+		expect(runMock).toHaveBeenCalled();
+	});
+
+	it("returns 0 when no pending tasks with confirmation_id", async () => {
+		const db = {
+			prepare: vi.fn().mockReturnValue({
+				bind: vi.fn().mockReturnValue({
+					all: vi.fn().mockResolvedValue({ results: [] }),
+				}),
+			}),
+			batch: vi.fn().mockResolvedValue([{ success: true }]),
+		};
+
+		const promoted = await reconcilePendingTasks(db as unknown as D1Database);
+		expect(promoted).toBe(0);
+	});
+
+	it("leaves pending task as-is when confirmation is still pending", async () => {
+		const runMock = vi.fn().mockResolvedValue({ success: true });
+		const db = {
+			prepare: vi.fn().mockImplementation((sql: string) => {
+				if (sql.includes("SELECT id, confirmation_id")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							all: vi.fn().mockResolvedValue({
+								results: [{ id: "sched-1", confirmation_id: "conf-abc123" }],
+							}),
+						}),
+					};
+				}
+				if (sql.includes("SELECT status FROM pending_confirmations")) {
+					return {
+						bind: vi.fn().mockReturnValue({
+							first: vi.fn().mockResolvedValue({ status: "pending" }),
+						}),
+					};
+				}
+				return {
+					bind: vi.fn().mockReturnValue({ run: runMock }),
+				};
+			}),
+			batch: vi.fn().mockResolvedValue([{ success: true }]),
+		};
+
+		const promoted = await reconcilePendingTasks(db as unknown as D1Database);
+		expect(promoted).toBe(0);
+		// No UPDATE should have been called
+		expect(runMock).not.toHaveBeenCalled();
 	});
 });
