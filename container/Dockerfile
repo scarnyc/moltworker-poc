@@ -1,3 +1,20 @@
+# ---------------------------------------------------------------------------
+# Stage 1: Build Control UI assets from OpenClaw source
+# The npm package ships without pre-built Vite+Lit SPA assets.
+# Clone the repo, build the UI, copy dist/control-ui to the runtime stage.
+# ---------------------------------------------------------------------------
+FROM node:24-bookworm AS ui-builder
+RUN npm install -g pnpm
+RUN git clone --depth 1 --branch v2026.3.22 https://github.com/openclaw/openclaw.git /tmp/openclaw \
+    || git clone --depth 1 https://github.com/openclaw/openclaw.git /tmp/openclaw
+WORKDIR /tmp/openclaw
+RUN pnpm install --frozen-lockfile || pnpm install
+RUN pnpm ui:build
+RUN ls -la dist/control-ui/ && echo "Control UI assets built successfully"
+
+# ---------------------------------------------------------------------------
+# Stage 2: Runtime container
+# ---------------------------------------------------------------------------
 FROM node:24-bookworm
 
 # System dependencies + FUSE support for R2 mounts
@@ -15,9 +32,10 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # OpenClaw (skill framework + shell environment)
 # Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
 # TODO: Add --check-integrity or verify SHA for supply chain security
-RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22" \
-    && npm install -g pnpm \
-    && cd $(npm root -g)/openclaw && pnpm ui:build
+RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
+
+# Copy pre-built Control UI assets from builder stage
+COPY --from=ui-builder /tmp/openclaw/dist/control-ui /usr/local/lib/node_modules/openclaw/dist/control-ui
 
 # Crawl4AI for container_web_crawl tool (Browserbase CDP, no local Chromium)
 RUN PLAYWRIGHT_BROWSERS_PATH=0 pip3 install --break-system-packages "crawl4ai>=0.8.6,<0.9" \
