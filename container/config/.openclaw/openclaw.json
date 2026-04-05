@@ -63,7 +63,7 @@
 
 			"heartbeat": {
 				"every": "30m",
-				"target": "send_telegram_message",
+				"target": "none",
 				"lightContext": true,
 				"ackMaxChars": 300,
 				"prompt": "Read HEARTBEAT.md. Check pending tasks, calendar, and inbox highlights. If nothing urgent, stay silent — do NOT send a message or reply. Only alert via send_telegram_message if you find: calendar conflict within 4 hours, urgent email from VIP, deadline within 24 hours, or blocked work item with available unblock. Silence is the correct response when nothing is urgent."
@@ -228,10 +228,8 @@
 		"port": 18789,
 		"bind": "lan",
 		"auth": {
-			"mode": "trusted-proxy",
-			"trustedProxy": {
-				"userHeader": "x-forwarded-user"
-			}
+			"mode": "token",
+			"token": "${SANDBOX_AUTH_TOKEN}"
 		},
 		"trustedProxies": ["0.0.0.0/0"],
 		"reload": { "mode": "hybrid", "debounceMs": 300 },

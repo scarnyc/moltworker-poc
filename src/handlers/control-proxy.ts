@@ -82,15 +82,11 @@ export async function handleControlProxy(
 			enableInternet: true,
 		});
 
-		// Strip auth headers, inject trusted-proxy identity (Invariant #1)
+		// Strip browser auth, inject gateway token for operator scopes (Invariant #1)
 		const sanitizedHeaders = new Headers(c.req.raw.headers);
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
-		sanitizedHeaders.set("X-Forwarded-User", userId);
-		sanitizedHeaders.set(
-			"X-OpenClaw-Scopes",
-			"operator.read,operator.write,operator.admin,operator.approvals,operator.pairing",
-		);
+		sanitizedHeaders.set("Authorization", `Bearer ${c.env.SANDBOX_AUTH_TOKEN}`);
 		const proxyReq = new Request(c.req.url, {
 			method: c.req.method,
 			headers: sanitizedHeaders,
