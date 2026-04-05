@@ -19,6 +19,7 @@ import {
 	CONTAINER_TTL_SECONDS,
 	createOpenClawContainer,
 } from "../container/openclaw-container";
+import { buildContextEnrichment } from "../handlers/context-enrichment";
 import { BEHAVIORAL_FILES } from "../handlers/workspace-validator";
 import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { updateMemoryHotCache } from "../memory/hot-cache";
@@ -32,6 +33,13 @@ import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/
 import { loadSkillContext } from "../skills/loader";
 import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
+
+/**
+ * UTC hours at which the quick-scan cron fires.
+ * During EDT (Mar-Nov): maps to 2 PM + 6 PM ET.
+ * During EST (Nov-Mar): maps to 1 PM + 5 PM ET.
+ */
+const QUICK_SCAN_UTC_HOURS: readonly number[] = [18, 22];
 
 // ---------------------------------------------------------------------------
 // Pre-session workspace snapshot — saves behavioral files to R2 so the
@@ -221,6 +229,230 @@ async function sendRecurringConfirmation(
 		.run();
 }
 
+// ---------------------------------------------------------------------------
+// Proactive D1 alerts — stale board tasks + overdue scheduled tasks
+// ---------------------------------------------------------------------------
+
+export async function checkProactiveAlerts(
+	env: Pick<Env, "DB" | "KV" | "TELEGRAM_BOT_TOKEN" | "TELEGRAM_CHAT_ID">,
+	deps?: {
+		sendTelegram?: (text: string, env: Record<string, unknown>) => Promise<void>;
+	},
+): Promise<{ alertsSent: boolean; reason?: string }> {
+	try {
+		// Rate limit check — one alert per hour window
+		const now = new Date();
+		const hourKey = `proactive-alert:${now.toISOString().slice(0, 13).replace("T", "-")}`;
+		const existing = await env.KV.get(hourKey);
+		if (existing) {
+			return { alertsSent: false, reason: "rate-limited" };
+		}
+
+		// Query stale critical/high board tasks (no update in 3+ days)
+		let staleTasks: Array<{ id: string; title: string; column: string; updated_at: string }> = [];
+		try {
+			const staleResult = await env.DB.prepare(
+				`SELECT id, title, "column", updated_at FROM board_tasks
+				 WHERE "column" IN ('critical', 'high')
+				 AND updated_at < datetime('now', '-3 days')
+				 AND done_at IS NULL
+				 LIMIT 5`,
+			)
+				.bind()
+				.all<{ id: string; title: string; column: string; updated_at: string }>();
+			staleTasks = staleResult.results;
+		} catch (staleErr) {
+			console.error(
+				`[scheduled] checkProactiveAlerts stale tasks query failed (non-fatal): ${staleErr instanceof Error ? staleErr.message : String(staleErr)}`,
+			);
+		}
+
+		// Query overdue scheduled tasks (approved but 2+ hours past trigger)
+		let overdueTasks: Array<{ id: string; summary: string; trigger_at: string }> = [];
+		try {
+			const overdueResult = await env.DB.prepare(
+				`SELECT id, summary, trigger_at FROM scheduled_tasks
+				 WHERE status = 'approved'
+				 AND trigger_at < datetime('now', '-2 hours')
+				 LIMIT 5`,
+			)
+				.bind()
+				.all<{ id: string; summary: string; trigger_at: string }>();
+			overdueTasks = overdueResult.results;
+		} catch (overdueErr) {
+			console.error(
+				`[scheduled] checkProactiveAlerts overdue tasks query failed (non-fatal): ${overdueErr instanceof Error ? overdueErr.message : String(overdueErr)}`,
+			);
+		}
+
+		if (staleTasks.length === 0 && overdueTasks.length === 0) {
+			return { alertsSent: false, reason: "no-alerts" };
+		}
+
+		// Compose message
+		const lines: string[] = ["Proactive alert:"];
+
+		if (staleTasks.length > 0) {
+			lines.push("", "Stale board tasks (no update in 3+ days):");
+			for (const t of staleTasks) {
+				lines.push(`- ${t.title} (${t.column})`);
+			}
+		}
+
+		if (overdueTasks.length > 0) {
+			lines.push("", "Overdue scheduled tasks:");
+			for (const t of overdueTasks) {
+				lines.push(`- ${t.summary} (was due ${t.trigger_at})`);
+			}
+		}
+
+		const rawMessage = lines.join("\n");
+		const safeMessage = scrubPii(filterCredentials(rawMessage));
+
+		// Send via Telegram
+		const sendFn = deps?.sendTelegram;
+		if (sendFn) {
+			await sendFn(safeMessage, env as unknown as Record<string, unknown>);
+		} else {
+			await sendTelegramMessage.handler({ text: safeMessage }, env);
+		}
+
+		// Audit the alert (Invariant #2)
+		try {
+			const auditLogger = new AuditLogger(env.DB);
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "proactive_alert_sent",
+				actor: "worker",
+				details: JSON.stringify({
+					staleTasks: staleTasks.length,
+					overdueTasks: overdueTasks.length,
+				}),
+			});
+		} catch {
+			/* audit failure is non-fatal — alert was already sent */
+		}
+
+		// Set KV rate-limit key with 2h TTL
+		await env.KV.put(hourKey, "1", { expirationTtl: 7200 });
+
+		return { alertsSent: true };
+	} catch (err) {
+		console.error(
+			`[scheduled] checkProactiveAlerts failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+		);
+		return { alertsSent: false, reason: "error" };
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Quick-scan cron — lightweight proactive container session at key hours
+// ---------------------------------------------------------------------------
+
+export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise<void> {
+	try {
+		// Hour gate — only run at UTC 18 (2 PM ET) or UTC 22 (6 PM ET)
+		const currentHour = new Date().getUTCHours();
+		if (!QUICK_SCAN_UTC_HOURS.includes(currentHour)) return;
+
+		// KV dedup — prevent duplicate runs in the same hour window
+		const dedupKey = `quick-scan:${new Date().toISOString().slice(0, 13).replace("T", "-")}`;
+		const existing = await env.KV.get(dedupKey);
+		if (existing) return;
+
+		const sessionId = `scheduled-quickscan-${Date.now()}`;
+		const auditLogger = new AuditLogger(env.DB);
+
+		// Audit dispatch BEFORE container spawn (Invariant #2 — if spawn throws, audit trail exists)
+		await auditLogger.logBestEffort({
+			request_id: crypto.randomUUID(),
+			action: "quick_scan_dispatch",
+			actor: "worker",
+			details: JSON.stringify({ sessionId, hour: currentHour }),
+		});
+
+		// Load skill context for proactive-check
+		const skill = await loadSkillContext("proactive-check", env.KV, env.R2_SKILLS);
+
+		// Build prompt
+		const promptContent = skill.prompt ?? "Proactive check";
+		const markedPrompt = `## Session type\nscheduled-task (Worker-triggered — execute the task below)\n\n${promptContent}\n\n## Task\nQuick scan: Check Jira for tickets assigned to Chief that are overdue or stale (>3 days no update). Check calendar for conflicts in next 4 hours. Check inbox for urgent emails from VIPs. Alert via Telegram ONLY if actionable — stay completely silent otherwise.`;
+		await env.R2_SESSIONS.put(`sessions/${sessionId}/current/prompt.md`, markedPrompt);
+
+		// Snapshot behavioral workspace files before session (rollback target)
+		await snapshotBehavioralFiles(env.R2_WORKSPACE, sessionId);
+
+		// Write metadata for delegation callback
+		await env.R2_SESSIONS.put(
+			`sessions/${sessionId}/current/metadata.json`,
+			JSON.stringify({
+				chatId: env.TELEGRAM_CHAT_ID,
+				requestId: crypto.randomUUID(),
+				source: "scheduled",
+				sessionType: "scheduled-task",
+				createdAt: new Date().toISOString(),
+			}),
+		);
+
+		// Refresh short-lived Google read-only token for container
+		const googleToken = await refreshReadOnlyToken({
+			clientId: env.GOOGLE_CLIENT_ID,
+			clientSecret: env.GOOGLE_CLIENT_SECRET,
+			refreshToken: env.GOOGLE_REFRESH_TOKEN_READONLY,
+		});
+
+		// Build container env (same as executeScheduledTask pattern)
+		const containerEnv: OpenClawContainerEnv = {
+			CONTAINERS: env.CONTAINERS,
+			R2_SKILLS: env.R2_SKILLS,
+			R2_SESSIONS: env.R2_SESSIONS,
+			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
+			WORKER_URL: env.WORKER_URL,
+			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
+			R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+			R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+			OTEL_EXPORTER_OTLP_ENDPOINT: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+			OTEL_EXPORTER_OTLP_HEADERS_AUTH: env.OTEL_EXPORTER_OTLP_HEADERS_AUTH,
+			BROWSERBASE_API_KEY: env.BROWSERBASE_API_KEY,
+			BROWSERBASE_PROJECT_ID: env.BROWSERBASE_PROJECT_ID,
+		};
+
+		const container = await createOpenClawContainer(containerEnv, {
+			sessionId,
+			googleReadOnlyToken: googleToken.accessToken,
+			gitAccessTier: "read",
+		});
+
+		// Track active container for Control UI proxy (non-fatal)
+		try {
+			await env.KV.put(ACTIVE_CONTAINER_KV_KEY, container.id, {
+				expirationTtl: CONTAINER_TTL_SECONDS,
+			});
+		} catch (kvErr) {
+			console.error(
+				`[scheduled] KV container tracking failed: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
+
+		// Set KV dedup key with 4h TTL
+		await env.KV.put(dedupKey, "1", { expirationTtl: 14400 });
+	} catch (err) {
+		const safeMessage = filterCredentials(err instanceof Error ? err.message : String(err));
+		console.error(`[scheduled] handleQuickScan failed (non-fatal): ${safeMessage}`);
+		try {
+			const auditLogger = new AuditLogger(env.DB);
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "quick_scan_failed",
+				actor: "worker",
+				details: JSON.stringify({ error: safeMessage }),
+			});
+		} catch {
+			/* audit itself failed — already logged to console */
+		}
+	}
+}
+
 /** Hourly cron handler: dispatch due scheduled tasks. */
 export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Promise<void> {
 	// Reconcile pending recurring tasks whose confirmations have been resolved
@@ -232,7 +464,26 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 		);
 	}
 
+	// Proactive alerts — stale board tasks + overdue scheduled tasks
+	try {
+		await checkProactiveAlerts(env);
+	} catch (alertErr) {
+		console.error(
+			`[scheduled] checkProactiveAlerts failed (non-fatal): ${alertErr instanceof Error ? alertErr.message : String(alertErr)}`,
+		);
+	}
+
 	const dueTasks = await queryDueTasks(env.DB);
+
+	// Quick scan — fire-and-forget container at key hours (runs regardless of due tasks)
+	try {
+		await handleQuickScan(env, _ctx);
+	} catch (scanErr) {
+		console.error(
+			`[scheduled] handleQuickScan failed (non-fatal): ${scanErr instanceof Error ? scanErr.message : String(scanErr)}`,
+		);
+	}
+
 	if (dueTasks.length === 0) return;
 
 	const auditLogger = new AuditLogger(env.DB);
@@ -253,7 +504,16 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					: params.summary;
 
 				const sessionId = params.sessionId;
-				const markedPrompt = `## Session type\nscheduled-task (Worker-triggered — execute the task below)\n\n${promptContent}`;
+				let situationalBlock = "";
+				try {
+					situationalBlock = await buildContextEnrichment(env.DB);
+				} catch (enrichErr) {
+					console.warn(
+						`[scheduled] Context enrichment failed (non-fatal): ${enrichErr instanceof Error ? enrichErr.message : String(enrichErr)}`,
+					);
+				}
+				const situationalSection = situationalBlock ? `\n\n${situationalBlock}` : "";
+				const markedPrompt = `## Session type\nscheduled-task (Worker-triggered — execute the task below)${situationalSection}\n\n${promptContent}`;
 				await env.R2_SESSIONS.put(`sessions/${sessionId}/current/prompt.md`, markedPrompt);
 
 				// Snapshot behavioral workspace files before session (rollback target for workspace validation)

@@ -22,7 +22,7 @@ You call tools via the Worker's MCP server and get LLM completions via the Worke
 The Worker handles credential injection — you never see real API keys.
 Tool calls are JSON blocks: `{"tool": "tool_name", "args": {...}}`
 
-## Pipeline (9 Steps)
+## Pipeline (10 Steps)
 
 ### Step 1: Read Workspace
 
@@ -96,14 +96,53 @@ Check recently modified files:
 
 Synthesize all collected data. Perform cross-source analysis:
 - Cross-reference meeting action items with JIRA tickets and TASKS.md
+- Cross-reference board tasks with JIRA and meeting data:
+  ```json
+  {"tool": "list_board_tasks", "args": {}}
+  ```
 - Identify blocked items and items needing follow-up
 - Flag upcoming deadlines (today and tomorrow)
-- Detect patterns across sources (e.g., same topic in email + meeting + JIRA)
+- Detect patterns across sources (e.g., same topic in email + meeting + JIRA + board)
 - Highlight items that need Chief's attention today
 
 Update TASKS.md via native Write tool for any new action items or status changes.
 
-### Step 9: Output
+### Step 9: Follow-Up Scheduling
+
+Check existing scheduled tasks to avoid duplicates:
+```json
+{"tool": "list_scheduled_tasks", "args": {}}
+```
+
+Cross-reference board tasks with findings:
+```json
+{"tool": "list_board_tasks", "args": {}}
+```
+
+For items needing follow-up (deadlines within 48h, stale tickets, unresolved meeting action items), schedule a proactive check:
+```json
+{"tool": "schedule_task", "args": {
+  "summary": "[describe the follow-up needed]",
+  "trigger_at": "[appropriate ISO 8601 UTC datetime — call get_current_datetime first]",
+  "skill": "proactive-check",
+  "tools": ["search_jira", "get_jira_issue", "google_calendar_events", "google_calendar_list", "list_board_tasks", "send_telegram_message", "schedule_task", "list_scheduled_tasks"]
+}}
+```
+
+Skip scheduling if an equivalent task already exists in `list_scheduled_tasks` results.
+
+**Afternoon check bootstrap:** If no recurring afternoon check exists yet (check `list_scheduled_tasks` results for a task containing "afternoon" in summary), create one:
+```json
+{"tool": "schedule_task", "args": {
+  "summary": "Afternoon quick scan: check Jira for stale/urgent tickets assigned to Chief, check calendar for conflicts in next 4 hours, check TASKS.md for approaching deadlines. Alert only if actionable — stay silent otherwise.",
+  "trigger_at": "[today 2:00 PM ET in ISO 8601 UTC — call get_current_datetime first]",
+  "recurrence": "daily",
+  "skill": "proactive-check",
+  "tools": ["search_jira", "get_jira_issue", "google_calendar_events", "google_calendar_list", "list_board_tasks", "send_telegram_message", "schedule_task", "list_scheduled_tasks"]
+}}
+```
+
+### Step 10: Output
 
 Send the structured briefing via Telegram:
 ```json
@@ -125,6 +164,8 @@ Send the structured briefing via Telegram:
 *FILES* — [recently modified Drive files]
 
 *TASKS* — [active tasks, blocked items, new items created]
+
+*FOLLOW-UPS* — [Scheduled follow-up: [summary] on [date] for each scheduled item]
 
 *ANALYSIS* — [cross-source insights, patterns, recommendations for today]
 ```
