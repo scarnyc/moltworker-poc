@@ -237,6 +237,21 @@ describe("Anthropic Transformer", () => {
 			expect(result.headers["cf-aig-authorization"]).toBe("Bearer cf-aig-test-token");
 		});
 
+		it("never sets Authorization header (regression guard against direct API bypass)", () => {
+			const body: OpenAIRequestBody = {
+				model: "claude-opus-4-6",
+				messages: [{ role: "user", content: "Hi" }],
+			};
+
+			const result = anthropicTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			expect(result.headers.Authorization).toBeUndefined();
+		});
+
 		it("preserves temperature when set", () => {
 			const body: OpenAIRequestBody = {
 				model: "claude-opus-4-6",
