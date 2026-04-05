@@ -118,7 +118,7 @@ app.post("/board/api/tasks/seed", boardAuth(), (c) => seedTasks(c));
 
 // Control UI — proxy to OpenClaw gateway inside container (cookie auth, separate from board)
 const controlAuth = boardAuth({ cookieName: "control_session", cookiePath: "/control" });
-app.post("/control/restart", controlAuth, (c) => handleControlRestart(c));
+app.all("/control/restart", controlAuth, (c) => handleControlRestart(c));
 app.get("/control", controlAuth, (c) => handleControlProxy(c));
 app.all("/control/*", controlAuth, (c) => handleControlProxy(c));
 
