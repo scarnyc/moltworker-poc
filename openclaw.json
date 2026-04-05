@@ -52,8 +52,8 @@
 			"imageMaxDimensionPx": 1200,
 
 			"model": {
-				"primary": "moltworker/claude-sonnet-4-6",
-				"fallbacks": ["moltworker/gemini-3.1-flash-lite-preview", "moltworker/gpt-5.4"]
+				"primary": "moltworker/claude-opus-4-6",
+				"fallbacks": ["moltworker/gpt-5.4", "moltworker/gemini-3.1-flash-lite-preview"]
 			},
 
 			"thinkingDefault": "adaptive",
@@ -230,7 +230,7 @@
 		"auth": { "mode": "token" },
 		"reload": { "mode": "hybrid", "debounceMs": 300 },
 		"channelHealthCheckMinutes": 0,
-		"controlUi": { "enabled": true }
+		"controlUi": { "enabled": true, "basePath": "/control/" }
 	},
 
 	"env": {

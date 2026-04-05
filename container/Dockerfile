@@ -9,7 +9,7 @@ RUN git clone --depth 1 --branch v2026.3.22 https://github.com/openclaw/openclaw
     || git clone --depth 1 https://github.com/openclaw/openclaw.git /tmp/openclaw
 WORKDIR /tmp/openclaw
 RUN pnpm install --frozen-lockfile || pnpm install
-RUN pnpm ui:build
+RUN OPENCLAW_CONTROL_UI_BASE_PATH=/control/ pnpm ui:build
 RUN ls -la dist/control-ui/ && echo "Control UI assets built successfully"
 
 # ---------------------------------------------------------------------------
