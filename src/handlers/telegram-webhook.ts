@@ -122,8 +122,10 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 					"telegram",
 					String(msg.chat.id),
 				);
-			} catch {
-				// D1 failure — treat as unlinked, fall through to passphrase/delegation
+			} catch (err) {
+				console.error(
+					`[telegram-webhook] D1 identity lookup failed for chat=${msg.chat.id}: ${err instanceof Error ? err.message : String(err)} — falling back to legacy auth`,
+				);
 			}
 			if (!linkedEmail) {
 				// Fallback: legacy passphrase gate (TELEGRAM_ACCESS_TOKEN) during migration
@@ -156,19 +158,25 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 					// Passphrase-authed → fall through to delegation
 				} else {
 					// No passphrase gate AND no CF Access identity — send auth link
-					const authUrl = await generateAuthLink(
-						c.env.KV,
-						c.env.WORKER_URL,
-						"telegram",
-						String(msg.chat.id),
-					);
-					c.executionCtx.waitUntil(
-						sendReply(
-							c.env.TELEGRAM_BOT_TOKEN,
-							msg.chat.id,
-							`Please verify your identity to use this bot:\n${authUrl}`,
-						),
-					);
+					try {
+						const authUrl = await generateAuthLink(
+							c.env.KV,
+							c.env.WORKER_URL,
+							"telegram",
+							String(msg.chat.id),
+						);
+						c.executionCtx.waitUntil(
+							sendReply(
+								c.env.TELEGRAM_BOT_TOKEN,
+								msg.chat.id,
+								`Please verify your identity to use this bot:\n${authUrl}`,
+							),
+						);
+					} catch (err) {
+						console.error(
+							`[telegram-webhook] Failed to generate auth link for chat=${msg.chat.id}: ${err instanceof Error ? err.message : String(err)}`,
+						);
+					}
 					return c.json({ ok: true });
 				}
 			}

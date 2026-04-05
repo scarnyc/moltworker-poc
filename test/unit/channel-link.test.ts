@@ -62,9 +62,7 @@ describe("Channel Link Handler", () => {
 
 		// Nonce consumed
 		expect(kv.delete).toHaveBeenCalledWith("channel-link-nonce:abcdefghijklmnopqrstuvwx");
-		// D1 upsert
-		expect(db.prepare).toHaveBeenCalled();
-		const bindCall = db.prepare("").bind;
+		// D1 upsert called with channel_identities SQL
 		expect(db.prepare.mock.calls.some((c: string[]) => c[0].includes("channel_identities"))).toBe(true);
 	});
 
@@ -138,7 +136,21 @@ describe("Channel Link Handler", () => {
 		expect(res.status).toBe(401);
 	});
 
-	it("consumes nonce before D1 write (prevents replay on D1 failure)", async () => {
+	it("returns 401 for dev-user identity (rejects development placeholder)", async () => {
+		const kv = makeKv("telegram:12345");
+		const db = makeDb();
+		const { app, env } = createApp(kv, db, "dev-user");
+
+		const res = await app.request(
+			"/auth/channel-link?channel=telegram&uid=12345&nonce=abcdefghijklmnopqrstuvwx",
+			undefined,
+			env,
+		);
+
+		expect(res.status).toBe(401);
+	});
+
+	it("returns 500 with recovery on D1 write failure", async () => {
 		const kv = makeKv("telegram:12345");
 		const db = makeDb();
 		db.prepare = vi.fn().mockReturnValue({
@@ -150,14 +162,22 @@ describe("Channel Link Handler", () => {
 		});
 		const { app, env } = createApp(kv, db);
 
-		// Should throw (D1 failure) but nonce should already be deleted
 		const res = await app.request(
 			"/auth/channel-link?channel=telegram&uid=12345&nonce=abcdefghijklmnopqrstuvwx",
 			undefined,
 			env,
 		);
 
-		// Nonce was consumed even though D1 failed
+		expect(res.status).toBe(500);
+		const html = await res.text();
+		expect(html).toContain("Linking Failed");
+		// Nonce consumed before D1 write
 		expect(kv.delete).toHaveBeenCalledWith("channel-link-nonce:abcdefghijklmnopqrstuvwx");
+		// Nonce restored for retry (5-min grace)
+		expect(kv.put).toHaveBeenCalledWith(
+			"channel-link-nonce:abcdefghijklmnopqrstuvwx",
+			"telegram:12345",
+			{ expirationTtl: 300 },
+		);
 	});
 });

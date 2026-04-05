@@ -157,6 +157,22 @@ describe("lookupChannelIdentity", () => {
 		expect(email).toBeNull();
 	});
 
+	it("returns null when expires_at is malformed", async () => {
+		const mockDb = {
+			prepare: vi.fn().mockReturnValue({
+				bind: vi.fn().mockReturnValue({
+					first: vi.fn().mockResolvedValue({
+						cf_access_email: "corrupted@example.com",
+						expires_at: "not-a-date",
+					}),
+				}),
+			}),
+		} as unknown as D1Database;
+
+		const email = await lookupChannelIdentity(mockDb, "telegram", "12345");
+		expect(email).toBeNull();
+	});
+
 	it("returns null when identity is expired", async () => {
 		const pastDate = new Date(Date.now() - 86400000).toISOString();
 		const mockDb = {

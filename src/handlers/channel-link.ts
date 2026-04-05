@@ -55,16 +55,35 @@ export async function handleChannelLink(c: Context<{ Bindings: Env }>): Promise<
 	const now = new Date().toISOString();
 	const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
-	await c.env.DB.prepare(
-		`INSERT INTO channel_identities (channel, channel_user_id, cf_access_email, verified_at, expires_at)
-		 VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT (channel, channel_user_id)
-		 DO UPDATE SET cf_access_email = excluded.cf_access_email,
-		               verified_at = excluded.verified_at,
-		               expires_at = excluded.expires_at`,
-	)
-		.bind(channel, uid, userId, now, expiresAt)
-		.run();
+	try {
+		await c.env.DB.prepare(
+			`INSERT INTO channel_identities (channel, channel_user_id, cf_access_email, verified_at, expires_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT (channel, channel_user_id)
+			 DO UPDATE SET cf_access_email = excluded.cf_access_email,
+			               verified_at = excluded.verified_at,
+			               expires_at = excluded.expires_at`,
+		)
+			.bind(channel, uid, userId, now, expiresAt)
+			.run();
+	} catch (err) {
+		console.error(
+			`[channel-link] D1 upsert failed for channel=${channel} uid=${uid} email=${userId}: ${err instanceof Error ? err.message : String(err)}`,
+		);
+		// Restore nonce so user can retry (5-min grace window)
+		try {
+			await c.env.KV.put(nonceKey, expected, { expirationTtl: 300 });
+		} catch {
+			/* KV restore is best-effort */
+		}
+		return c.html(
+			renderErrorPage(
+				"Linking Failed",
+				"Your identity could not be saved due to a temporary error. Please try the link again, or request a new one from the bot.",
+			),
+			500,
+		);
+	}
 
 	// Audit the linking event
 	auditLogger.logBestEffort({

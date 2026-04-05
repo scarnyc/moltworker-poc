@@ -92,8 +92,9 @@ export async function lookupChannelIdentity(
 
 	if (!row) return null;
 
-	// Check expiry
-	if (new Date(row.expires_at) < new Date()) return null;
+	// Check expiry — treat malformed dates as expired (NaN comparison = false)
+	const expiresAt = new Date(row.expires_at);
+	if (Number.isNaN(expiresAt.getTime()) || expiresAt < new Date()) return null;
 
 	return row.cf_access_email;
 }
