@@ -30,6 +30,20 @@ const RESPONSE_HEADER_ALLOWLIST = new Set([
  * headers allowlisted to prevent cookie injection. PII scrubbing intentionally
  * skipped — operator UI behind BOARD_AUTH_TOKEN.
  */
+/** Force-restart the control container (picks up new image). */
+export async function handleControlRestart(c: Context<{ Bindings: Env }>): Promise<Response> {
+	const id = c.env.CONTAINERS.idFromName("control");
+	const stub = c.env.CONTAINERS.get(id) as unknown as {
+		destroy: () => Promise<void>;
+	};
+	try {
+		await stub.destroy();
+	} catch (err) {
+		console.error("[control-restart] destroy failed:", err);
+	}
+	return c.redirect("/control", 302);
+}
+
 export async function handleControlProxy(
 	c: Context<{ Bindings: Env }>,
 	deps = defaultDeps,
