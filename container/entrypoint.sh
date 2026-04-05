@@ -264,16 +264,44 @@ if [ "${OPENCLAW_MODE:-}" = "gateway" ]; then
 
     DIAG="/tmp/gateway-diag.log"
 
-    # Discovery: log available commands
+    # Link Control UI assets — the gateway looks at the package's dist/ directory,
+    # which may differ from the global npm install path. Try multiple locations.
+    OC_PKG_DIR=$(npm root -g)/openclaw
+    OC_HOME="${OPENCLAW_HOME:-/root/.openclaw}"
     {
-        echo "=== openclaw --version ==="
-        openclaw --version 2>&1 || echo "(failed)"
-        echo ""
-        echo "=== openclaw gateway --help ==="
-        openclaw gateway --help 2>&1 || echo "(not available)"
+        echo "=== Asset discovery ==="
+        echo "OC_PKG_DIR: $OC_PKG_DIR"
+        echo "OC_HOME: $OC_HOME"
+
+        # Check where assets exist
+        if [ -d "$OC_PKG_DIR/dist/control-ui" ]; then
+            echo "Assets found at: $OC_PKG_DIR/dist/control-ui"
+            ls "$OC_PKG_DIR/dist/control-ui/" | head -5
+        else
+            echo "NO assets at: $OC_PKG_DIR/dist/control-ui"
+        fi
+
+        # Symlink assets to OPENCLAW_HOME so the gateway can find them
+        mkdir -p "$OC_HOME/dist"
+        if [ -d "$OC_PKG_DIR/dist/control-ui" ] && [ ! -e "$OC_HOME/dist/control-ui" ]; then
+            ln -s "$OC_PKG_DIR/dist/control-ui" "$OC_HOME/dist/control-ui"
+            echo "Symlinked: $OC_HOME/dist/control-ui -> $OC_PKG_DIR/dist/control-ui"
+        fi
+
+        # Also try the state dir
+        if [ -d "$OC_PKG_DIR/dist/control-ui" ] && [ ! -e "$OC_PKG_DIR/../.openclaw/dist/control-ui" ]; then
+            # Some versions look relative to the binary's __dirname
+            echo "Checking __dirname resolve..."
+            OC_BIN=$(which openclaw 2>/dev/null)
+            if [ -n "$OC_BIN" ]; then
+                OC_REAL=$(readlink -f "$OC_BIN" 2>/dev/null || echo "$OC_BIN")
+                echo "openclaw binary: $OC_REAL"
+            fi
+        fi
+
         echo ""
         echo "=== openclaw.json gateway section ==="
-        node -e "const c=JSON.parse(require('fs').readFileSync('/root/.openclaw/openclaw.json','utf8')); console.log(JSON.stringify(c.gateway,null,2))" 2>&1 || echo "(failed)"
+        node -e "const c=JSON.parse(require('fs').readFileSync('$OC_HOME/openclaw.json','utf8')); console.log(JSON.stringify(c.gateway,null,2))" 2>&1 || echo "(failed)"
     } > "$DIAG" 2>&1
 
     # Upload discovery log to R2 (before starting gateway — in case it crashes)
