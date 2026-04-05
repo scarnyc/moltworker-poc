@@ -19,7 +19,7 @@ import {
 	seedTasks,
 	updateTask,
 } from "./handlers/board-api";
-import { handleControlProxy } from "./handlers/control-proxy";
+import { handleControlProxy, handleControlRestart } from "./handlers/control-proxy";
 import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { handleGoogleAuth } from "./handlers/google-auth";
 import { healthHandler } from "./handlers/health";
@@ -118,6 +118,7 @@ app.post("/board/api/tasks/seed", boardAuth(), (c) => seedTasks(c));
 
 // Control UI — proxy to OpenClaw gateway inside container (cookie auth, separate from board)
 const controlAuth = boardAuth({ cookieName: "control_session", cookiePath: "/control" });
+app.post("/control/restart", controlAuth, (c) => handleControlRestart(c));
 app.get("/control", controlAuth, (c) => handleControlProxy(c));
 app.all("/control/*", controlAuth, (c) => handleControlProxy(c));
 
