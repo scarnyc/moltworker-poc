@@ -228,8 +228,8 @@ export async function handleMemoryConsolidation(
 					.slice(0, 5)
 					.map((p) => `- ${p.toolName}: used ${p.occurrences} times`)
 					.join("\n");
-				const nudgeText = filterCredentials(
-					scrubPii(
+				const nudgeText = scrubPii(
+					filterCredentials(
 						`Noticed some recurring patterns this week:\n${patternLines}\n\nI've added scheduling recommendations to MEMORY.md. Want me to automate any of these?`,
 					),
 				);

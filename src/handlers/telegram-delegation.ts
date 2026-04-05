@@ -224,17 +224,7 @@ export async function handleTelegramDelegation(
 				if (ctxData.error) {
 					console.warn(`[telegram-delegation] Context injection DO error: ${ctxData.error}`);
 				} else if (ctxData.context) {
-					// Inject situational context from D1 (board tasks, scheduled tasks, principles)
-					let situationalBlock = "";
-					try {
-						situationalBlock = await buildContextEnrichment(env.DB);
-					} catch (enrichErr) {
-						console.warn(
-							`[telegram-delegation] Context enrichment failed (non-fatal): ${enrichErr instanceof Error ? enrichErr.message : String(enrichErr)}`,
-						);
-					}
-					const situationalSection = situationalBlock ? `\n\n${situationalBlock}\n` : "\n";
-					enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Prior conversation\n${ctxData.context}${situationalSection}\n## Current message\n${request.messageText}`;
+					enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Prior conversation\n${ctxData.context}`;
 				}
 			}
 		} catch (ctxErr) {
@@ -243,18 +233,22 @@ export async function handleTelegramDelegation(
 			);
 		}
 
+		// Inject situational context from D1 (board tasks, scheduled tasks, principles) — single call for both branches
+		let situationalBlock = "";
+		try {
+			situationalBlock = await buildContextEnrichment(env.DB);
+		} catch (enrichErr) {
+			console.warn(
+				`[telegram-delegation] Context enrichment failed (non-fatal): ${enrichErr instanceof Error ? enrichErr.message : String(enrichErr)}`,
+			);
+		}
+		const situationalSection = situationalBlock ? `\n\n${situationalBlock}\n` : "\n";
+
 		// Ensure session-type marker even when no context was injected
 		if (enrichedPrompt === request.messageText) {
-			let situationalBlock = "";
-			try {
-				situationalBlock = await buildContextEnrichment(env.DB);
-			} catch (enrichErr) {
-				console.warn(
-					`[telegram-delegation] Context enrichment failed (non-fatal): ${enrichErr instanceof Error ? enrichErr.message : String(enrichErr)}`,
-				);
-			}
-			const situationalSection = situationalBlock ? `\n\n${situationalBlock}\n` : "";
-			enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)${situationalSection}\n\n## Current message\n${request.messageText}`;
+			enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)${situationalSection}\n## Current message\n${request.messageText}`;
+		} else {
+			enrichedPrompt = `${enrichedPrompt}${situationalSection}\n## Current message\n${request.messageText}`;
 		}
 
 		// Store user turn in SessionDO (best-effort)

@@ -34,6 +34,13 @@ import { loadSkillContext } from "../skills/loader";
 import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
 
+/**
+ * UTC hours at which the quick-scan cron fires.
+ * During EDT (Mar-Nov): maps to 2 PM + 6 PM ET.
+ * During EST (Nov-Mar): maps to 1 PM + 5 PM ET.
+ */
+const QUICK_SCAN_UTC_HOURS: readonly number[] = [18, 22];
+
 // ---------------------------------------------------------------------------
 // Pre-session workspace snapshot — saves behavioral files to R2 so the
 // delegation callback can revert suspicious edits (proactive agency).
@@ -310,6 +317,22 @@ export async function checkProactiveAlerts(
 			await sendTelegramMessage.handler({ text: safeMessage }, env);
 		}
 
+		// Audit the alert (Invariant #2)
+		try {
+			const auditLogger = new AuditLogger(env.DB);
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "proactive_alert_sent",
+				actor: "worker",
+				details: JSON.stringify({
+					staleTasks: staleTasks.length,
+					overdueTasks: overdueTasks.length,
+				}),
+			});
+		} catch {
+			/* audit failure is non-fatal — alert was already sent */
+		}
+
 		// Set KV rate-limit key with 2h TTL
 		await env.KV.put(hourKey, "1", { expirationTtl: 7200 });
 
@@ -330,7 +353,7 @@ export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise
 	try {
 		// Hour gate — only run at UTC 18 (2 PM ET) or UTC 22 (6 PM ET)
 		const currentHour = new Date().getUTCHours();
-		if (currentHour !== 18 && currentHour !== 22) return;
+		if (!QUICK_SCAN_UTC_HOURS.includes(currentHour)) return;
 
 		// KV dedup — prevent duplicate runs in the same hour window
 		const dedupKey = `quick-scan:${new Date().toISOString().slice(0, 13).replace("T", "-")}`;
@@ -339,6 +362,14 @@ export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise
 
 		const sessionId = `scheduled-quickscan-${Date.now()}`;
 		const auditLogger = new AuditLogger(env.DB);
+
+		// Audit dispatch BEFORE container spawn (Invariant #2 — if spawn throws, audit trail exists)
+		await auditLogger.logBestEffort({
+			request_id: crypto.randomUUID(),
+			action: "quick_scan_dispatch",
+			actor: "worker",
+			details: JSON.stringify({ sessionId, hour: currentHour }),
+		});
 
 		// Load skill context for proactive-check
 		const skill = await loadSkillContext("proactive-check", env.KV, env.R2_SKILLS);
@@ -405,18 +436,20 @@ export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise
 
 		// Set KV dedup key with 4h TTL
 		await env.KV.put(dedupKey, "1", { expirationTtl: 14400 });
-
-		// Audit log the quick-scan dispatch
-		await auditLogger.logBestEffort({
-			request_id: crypto.randomUUID(),
-			action: "quick_scan_dispatch",
-			actor: "worker",
-			details: JSON.stringify({ sessionId, hour: currentHour }),
-		});
 	} catch (err) {
-		console.error(
-			`[scheduled] handleQuickScan failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
-		);
+		const safeMessage = filterCredentials(err instanceof Error ? err.message : String(err));
+		console.error(`[scheduled] handleQuickScan failed (non-fatal): ${safeMessage}`);
+		try {
+			const auditLogger = new AuditLogger(env.DB);
+			await auditLogger.logBestEffort({
+				request_id: crypto.randomUUID(),
+				action: "quick_scan_failed",
+				actor: "worker",
+				details: JSON.stringify({ error: safeMessage }),
+			});
+		} catch {
+			/* audit itself failed — already logged to console */
+		}
 	}
 }
 

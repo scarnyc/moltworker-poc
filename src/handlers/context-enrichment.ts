@@ -26,7 +26,6 @@ interface ScheduledTaskRow {
 
 interface MemoryPrincipleRow {
 	title: string;
-	content: string;
 }
 
 /**
@@ -98,7 +97,7 @@ async function queryScheduledTasks(db: D1Database): Promise<ScheduledTaskRow[]> 
 async function queryMemoryPrinciples(db: D1Database): Promise<MemoryPrincipleRow[]> {
 	const result = await db
 		.prepare(
-			`SELECT title, content FROM memory_entries WHERE category = 'principle' AND archived_at IS NULL ORDER BY indexed_at DESC LIMIT 5`,
+			`SELECT title FROM memory_entries WHERE category = 'principle' AND archived_at IS NULL ORDER BY indexed_at DESC LIMIT 5`,
 		)
 		.bind()
 		.all<MemoryPrincipleRow>();
