@@ -29,7 +29,6 @@ export type Env = {
 	SANDBOX_AUTH_TOKEN: string;
 	OPENAI_API_KEY: string;
 	ANTHROPIC_API_KEY: string;
-	ANTHROPIC_AUTH_TOKEN?: string;
 	GOOGLE_AI_KEY: string;
 	BROWSERBASE_API_KEY: string; // v.1.1: Browserbase API fallback for anti-detection browsing
 	BROWSERBASE_PROJECT_ID: string; // v.1.1: Browserbase project for persistent sessions
