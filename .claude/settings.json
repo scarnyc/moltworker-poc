@@ -19,6 +19,16 @@
 		]
 	},
 	"hooks": {
+		"SessionStart": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "cd \"$(git rev-parse --show-toplevel)\" && if [ ! -d node_modules ] || [ ! -f node_modules/.modules.yaml ] || [ pnpm-lock.yaml -nt node_modules/.modules.yaml ]; then CI=true pnpm install --frozen-lockfile 2>/dev/null || CI=true pnpm install; fi"
+					}
+				]
+			}
+		],
 		"PreToolUse": [
 			{
 				"matcher": "Edit|Write",

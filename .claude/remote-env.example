@@ -1,0 +1,29 @@
+# =============================================================================
+# moltworker-poc — Remote Claude Code Environment Variables
+# Paste into: claude.ai > Environment Settings > Environment Variables
+# Replace placeholder values with your actual credentials.
+# =============================================================================
+
+# Required ────────────────────────────────────────────────────────────────────
+
+# Cloudflare API token — used by wrangler for deploy, D1, R2, KV, secrets
+# Create at: https://dash.cloudflare.com/profile/api-tokens
+# Required permissions: Workers Scripts, D1, R2, KV, Account Settings
+CLOUDFLARE_API_TOKEN=your-cloudflare-api-token
+
+# Cloudflare Account ID — some wrangler subcommands need this as env var
+CF_ACCOUNT_ID=a75a8f26e59044a7759afcf4f8312837
+
+# GitHub personal access token — used by gh CLI for PRs, issues, reviews
+# Create at: https://github.com/settings/tokens
+# Required scopes: repo, read:org
+GITHUB_TOKEN=ghp_your-github-token
+
+# Optional ────────────────────────────────────────────────────────────────────
+
+# Git author for commits made in the remote environment
+GIT_USER_NAME=Your Name
+GIT_USER_EMAIL=you@example.com
+
+# Suppress wrangler anonymous telemetry
+WRANGLER_SEND_METRICS=false
