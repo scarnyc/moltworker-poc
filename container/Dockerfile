@@ -15,7 +15,9 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # OpenClaw (skill framework + shell environment)
 # Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
 # TODO: Add --check-integrity or verify SHA for supply chain security
-RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
+RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22" \
+    && npm install -g pnpm \
+    && cd $(npm root -g)/openclaw && pnpm ui:build
 
 # Crawl4AI for container_web_crawl tool (Browserbase CDP, no local Chromium)
 RUN PLAYWRIGHT_BROWSERS_PATH=0 pip3 install --break-system-packages "crawl4ai>=0.8.6,<0.9" \
