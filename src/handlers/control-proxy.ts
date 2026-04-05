@@ -49,6 +49,7 @@ export async function handleControlProxy(
 	deps = defaultDeps,
 ): Promise<Response> {
 	const auditLogger = new AuditLogger(c.env.DB);
+	const userId = c.get("userId") ?? "board_auth";
 
 	try {
 		// Named container — deterministic DO, no KV tracking needed
@@ -85,7 +86,7 @@ export async function handleControlProxy(
 		const sanitizedHeaders = new Headers(c.req.raw.headers);
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
-		sanitizedHeaders.set("X-Forwarded-User", "operator");
+		sanitizedHeaders.set("X-Forwarded-User", userId);
 		sanitizedHeaders.set(
 			"X-OpenClaw-Scopes",
 			"operator.read,operator.write,operator.admin,operator.approvals,operator.pairing",
@@ -140,7 +141,7 @@ export async function handleControlProxy(
 		auditLogger.logBestEffort({
 			request_id: crypto.randomUUID(),
 			action: "control_proxy",
-			actor: "board_auth",
+			actor: userId,
 			details: JSON.stringify({
 				method: c.req.method,
 				path: url.pathname,
@@ -169,7 +170,7 @@ export async function handleControlProxy(
 		auditLogger.logBestEffort({
 			request_id: crypto.randomUUID(),
 			action: "control_proxy_error",
-			actor: "board_auth",
+			actor: userId,
 			details: JSON.stringify({
 				error: err instanceof Error ? err.message : String(err),
 			}),

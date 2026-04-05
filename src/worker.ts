@@ -11,6 +11,7 @@ export { SessionDO } from "./session/session-do";
 import { renderBoardHtml } from "./board/board-html";
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
+import { handleChannelLink } from "./handlers/channel-link";
 import {
 	createTask,
 	deleteTask,
@@ -116,11 +117,14 @@ app.patch("/board/api/tasks/:id/move", boardAuth(), (c) => moveTask(c));
 app.delete("/board/api/tasks/:id", boardAuth(), (c) => deleteTask(c));
 app.post("/board/api/tasks/seed", boardAuth(), (c) => seedTasks(c));
 
-// Control UI — proxy to OpenClaw gateway inside container (cookie auth, separate from board)
+// Control UI — proxy to OpenClaw gateway inside container (CF Access + cookie auth)
 const controlAuth = boardAuth({ cookieName: "control_session", cookiePath: "/control" });
-app.all("/control/restart", controlAuth, (c) => handleControlRestart(c));
-app.get("/control", controlAuth, (c) => handleControlProxy(c));
-app.all("/control/*", controlAuth, (c) => handleControlProxy(c));
+app.all("/control/restart", jwtValidationMiddleware, controlAuth, (c) => handleControlRestart(c));
+app.get("/control", jwtValidationMiddleware, controlAuth, (c) => handleControlProxy(c));
+app.all("/control/*", jwtValidationMiddleware, controlAuth, (c) => handleControlProxy(c));
+
+// Channel identity linking — CF Access one-time auth for Telegram/future channels
+app.get("/auth/channel-link", jwtValidationMiddleware, (c) => handleChannelLink(c));
 
 // OTel instrumentation — wraps all exported handlers (fetch, scheduled).
 // Traces silently discarded when OTEL_EXPORTER_OTLP_ENDPOINT is not set.
