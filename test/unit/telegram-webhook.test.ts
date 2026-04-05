@@ -8,7 +8,14 @@ vi.stubGlobal("fetch", mockFetch);
 
 const WEBHOOK_SECRET = "test-webhook-secret";
 
-function makeDb(firstResult: Record<string, unknown> | null = null) {
+/** Default firstResult simulates a linked CF Access identity (channel_identities lookup).
+ *  Pass null explicitly to test the passphrase/auth-link fallback path. */
+function makeDb(
+	firstResult: Record<string, unknown> | null = {
+		cf_access_email: "test@example.com",
+		expires_at: new Date(Date.now() + 86400000).toISOString(),
+	},
+) {
 	return {
 		prepare: vi.fn().mockReturnValue({
 			bind: vi.fn().mockReturnValue({
@@ -44,6 +51,7 @@ function createTestApp(
 		TELEGRAM_BOT_TOKEN: "123456:ABC-DEF-test",
 		TELEGRAM_CHAT_ID: chatId,
 		TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+		WORKER_URL: "https://moltworker.test",
 		...(accessToken !== undefined ? { TELEGRAM_ACCESS_TOKEN: accessToken } : {}),
 	} as unknown as Env;
 
@@ -524,7 +532,7 @@ describe("Telegram Webhook Handler", () => {
 
 	describe("passphrase gate", () => {
 		it("authenticates user with correct passphrase and writes to KV", async () => {
-			const db = makeDb();
+			const db = makeDb(null); // No linked CF Access identity — falls through to passphrase
 			const kv = makeKv(null); // Not yet authenticated
 			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
 
@@ -546,7 +554,7 @@ describe("Telegram Webhook Handler", () => {
 		});
 
 		it("rejects wrong passphrase with prompt message", async () => {
-			const db = makeDb();
+			const db = makeDb(null); // No linked CF Access identity — falls through to passphrase
 			const kv = makeKv(null); // Not authenticated
 			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
 
@@ -567,7 +575,7 @@ describe("Telegram Webhook Handler", () => {
 		});
 
 		it("skips gate for already-authenticated users", async () => {
-			const db = makeDb();
+			const db = makeDb(null); // No linked CF Access identity — test passphrase fallback
 			const kv = makeKv("1"); // Already authenticated
 			const { app, mockEnv } = createTestApp(db, "12345", kv, "super-secret-token");
 
@@ -590,10 +598,10 @@ describe("Telegram Webhook Handler", () => {
 			expect(chatActionCall).toBeDefined();
 		});
 
-		it("skips gate entirely when TELEGRAM_ACCESS_TOKEN is not set", async () => {
-			const db = makeDb();
+		it("sends auth link when no identity linked and no passphrase configured", async () => {
+			const db = makeDb(null); // No linked CF Access identity
 			const kv = makeKv(null);
-			// No accessToken parameter — gate disabled
+			// No accessToken parameter — passphrase gate disabled
 			const { app, mockEnv } = createTestApp(db, "12345", kv);
 
 			const mockWaitUntil = vi.fn();
@@ -606,9 +614,35 @@ describe("Telegram Webhook Handler", () => {
 			);
 
 			expect(res.status).toBe(200);
-			// KV should NOT be checked
+			// Auth link nonce stored in KV
+			expect(kv.put).toHaveBeenCalledWith(
+				expect.stringContaining("channel-link-nonce:"),
+				"telegram:12345",
+				expect.objectContaining({ expirationTtl: 600 }),
+			);
+			// Reply with auth link sent via waitUntil
+			expect(mockWaitUntil).toHaveBeenCalled();
+		});
+
+		it("skips gate entirely when identity is linked", async () => {
+			const db = makeDb(); // Default: linked CF Access identity
+			const kv = makeKv(null);
+			// No accessToken parameter — passphrase gate disabled
+			const { app, mockEnv } = createTestApp(db, "12345", kv);
+
+			const mockWaitUntil = vi.fn();
+			const res = await app.fetch(
+				makeWebhookRequest({
+					message: { message_id: 14, chat: { id: 12345 }, text: "Hello bot" },
+				}),
+				mockEnv,
+				{ waitUntil: mockWaitUntil, passThroughOnException: vi.fn() },
+			);
+
+			expect(res.status).toBe(200);
+			// KV passphrase check should NOT be called — identity is linked
 			expect(kv.get).not.toHaveBeenCalled();
-			// Should proceed to delegation
+			// Should proceed to delegation (sendChatAction called)
 			const chatActionCall = mockFetch.mock.calls.find(
 				(call) => typeof call[0] === "string" && call[0].includes("/sendChatAction"),
 			);
