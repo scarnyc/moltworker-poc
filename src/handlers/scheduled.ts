@@ -23,6 +23,7 @@ import { BEHAVIORAL_FILES } from "../handlers/workspace-validator";
 import type { AiBinding, VectorizeBinding } from "../memory/embeddings";
 import { updateMemoryHotCache } from "../memory/hot-cache";
 import { indexR2Files } from "../memory/indexer";
+import { requestConfirmation } from "../security/confirmation-gate";
 import { filterCredentials } from "../security/credential-filter";
 import { scrubPii } from "../security/pii-filter";
 import { AuditLogger } from "../services/audit-logger";
@@ -104,12 +105,13 @@ type SpawnFn = (params: {
 	sessionId: string;
 }) => Promise<void>;
 
-/** Execute a scheduled task: dispatch to container, mark executed, handle recurrence. */
+/** Execute a scheduled task: dispatch to container, mark executed, handle recurrence.
+ *  Returns the next recurring task ID if one was created (null otherwise). */
 export async function executeScheduledTask(
 	task: ScheduledTaskRow,
 	db: D1Database,
 	spawn: SpawnFn,
-): Promise<void> {
+): Promise<string | null> {
 	const sessionId = `scheduled-${task.id}-${Date.now()}`;
 	const tools = task.tools ? (JSON.parse(task.tools) as string[]) : null;
 
@@ -141,11 +143,95 @@ export async function executeScheduledTask(
 				now,
 			)
 			.run();
+		return nextId;
 	}
+	return null;
+}
+
+/**
+ * Reconcile pending scheduled tasks whose confirmations have been resolved.
+ * Promotes 'pending' → 'approved' when user approves, or marks 'cancelled' on deny/expiry.
+ * Called at the start of each hourly cron run.
+ */
+export async function reconcilePendingTasks(db: D1Database): Promise<number> {
+	const pendingTasks = await db
+		.prepare(
+			"SELECT id, confirmation_id FROM scheduled_tasks WHERE status = 'pending' AND confirmation_id IS NOT NULL",
+		)
+		.bind()
+		.all<{ id: string; confirmation_id: string }>();
+
+	if (pendingTasks.results.length === 0) return 0;
+
+	let promoted = 0;
+	for (const task of pendingTasks.results) {
+		const conf = await db
+			.prepare("SELECT status FROM pending_confirmations WHERE id = ?")
+			.bind(task.confirmation_id)
+			.first<{ status: string }>();
+
+		if (!conf) continue;
+
+		const now = new Date().toISOString();
+		if (conf.status === "approved") {
+			await db
+				.prepare("UPDATE scheduled_tasks SET status = 'approved' WHERE id = ?")
+				.bind(task.id)
+				.run();
+			promoted++;
+		} else if (conf.status === "denied" || conf.status === "expired") {
+			await db
+				.prepare("UPDATE scheduled_tasks SET status = 'cancelled', cancelled_at = ? WHERE id = ?")
+				.bind(now, task.id)
+				.run();
+		}
+		// 'pending' confirmations — leave task as-is, check again next cron run
+	}
+	return promoted;
+}
+
+/**
+ * Send Telegram re-approval request for a recurring task's next instance.
+ * Links the confirmation to the scheduled task via confirmation_id column.
+ */
+async function sendRecurringConfirmation(
+	env: Record<string, unknown>,
+	db: D1Database,
+	taskId: string,
+	taskSummary: string,
+	nextTrigger: string,
+	recurrence: string,
+): Promise<void> {
+	const confirmation = await requestConfirmation(env, {
+		toolName: "schedule_task",
+		args: {
+			summary: taskSummary,
+			trigger_at: nextTrigger,
+			recurrence,
+			_recurring_reapproval: true,
+		},
+		requestId: `recurring-${taskId}`,
+		sessionId: `recurring-${taskId}`,
+	});
+
+	// Link confirmation to scheduled task so reconcilePendingTasks can promote it
+	await db
+		.prepare("UPDATE scheduled_tasks SET confirmation_id = ? WHERE id = ?")
+		.bind(confirmation.confirmationId, taskId)
+		.run();
 }
 
 /** Hourly cron handler: dispatch due scheduled tasks. */
 export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Promise<void> {
+	// Reconcile pending recurring tasks whose confirmations have been resolved
+	try {
+		await reconcilePendingTasks(env.DB);
+	} catch (reconcileErr) {
+		console.error(
+			`[scheduled] reconcilePendingTasks failed (non-fatal): ${reconcileErr instanceof Error ? reconcileErr.message : String(reconcileErr)}`,
+		);
+	}
+
 	const dueTasks = await queryDueTasks(env.DB);
 	if (dueTasks.length === 0) return;
 
@@ -160,7 +246,7 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 				details: JSON.stringify({ taskId: task.id, summary: task.summary }),
 			});
 
-			await executeScheduledTask(task, env.DB, async (params) => {
+			const nextId = await executeScheduledTask(task, env.DB, async (params) => {
 				// Stage prompt to R2 and spawn container (reuses briefing pipeline pattern)
 				const promptContent = task.skill
 					? ((await loadSkillContext(task.skill, env.KV, env.R2_SKILLS)).prompt ?? params.summary)
@@ -223,6 +309,26 @@ export async function handleScheduledTasks(env: Env, _ctx: ExecutionContext): Pr
 					);
 				}
 			});
+
+			// Send Telegram re-approval for recurring task's next instance (Invariant #3)
+			if (nextId && task.recurrence && task.recurrence !== "once") {
+				try {
+					const nextTrigger = nextTriggerAt(task.trigger_at, task.recurrence);
+					await sendRecurringConfirmation(
+						env as unknown as Record<string, unknown>,
+						env.DB,
+						nextId,
+						task.summary,
+						nextTrigger,
+						task.recurrence,
+					);
+				} catch (confErr) {
+					console.error(
+						`[scheduled] Failed to send recurring confirmation for next task ${nextId}: ${confErr instanceof Error ? confErr.message : String(confErr)}`,
+					);
+					// Non-fatal: task stays as 'pending', user can manually approve next cron run
+				}
+			}
 		} catch (err) {
 			console.error(`Scheduled task ${task.id} failed:`, err);
 			await auditLogger.logBestEffort({

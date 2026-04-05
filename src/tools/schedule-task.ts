@@ -95,7 +95,7 @@ export async function scheduleTask(
 
 	await env.DB.prepare(
 		`INSERT INTO scheduled_tasks (id, summary, trigger_at, recurrence, skill, tools, status, created_by_session, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?)`,
 	)
 		.bind(
 			id,
@@ -111,7 +111,7 @@ export async function scheduleTask(
 
 	return {
 		content: JSON.stringify({
-			status: "pending_confirmation",
+			status: "scheduled",
 			id,
 			summary: input.summary,
 			trigger_at: input.trigger_at,
