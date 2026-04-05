@@ -3,9 +3,11 @@ import { z } from "zod";
 import { SessionRateLimiter } from "../security/rate-limiter";
 import {
 	authenticateUser,
+	generateAuthLink,
 	isAuthenticated,
 	isAuthorizedUser,
 	isValidPassphrase,
+	lookupChannelIdentity,
 	parseAllowedChatIds,
 } from "../security/telegram-access";
 import { validateEgressUrl } from "../security/network-policy";
@@ -112,31 +114,69 @@ export async function handleTelegramWebhook(c: Context<{ Bindings: Env }>): Prom
 				return c.json({ ok: true }); // Silent — don't leak rate limit info to Telegram
 			}
 
-			// Layer 4: Passphrase gate (optional — only if TELEGRAM_ACCESS_TOKEN is set)
-			const accessToken = (c.env as unknown as Record<string, string | undefined>)
-				.TELEGRAM_ACCESS_TOKEN;
-			if (accessToken) {
-				const authed = await isAuthenticated(msg.chat.id, c.env.KV);
-				if (!authed) {
-					if (isValidPassphrase(msg.text, accessToken)) {
-						await authenticateUser(msg.chat.id, c.env.KV);
+			// Layer 4: CF Access identity gate
+			let linkedEmail: string | null = null;
+			try {
+				linkedEmail = await lookupChannelIdentity(
+					c.env.DB,
+					"telegram",
+					String(msg.chat.id),
+				);
+			} catch (err) {
+				console.error(
+					`[telegram-webhook] D1 identity lookup failed for chat=${msg.chat.id}: ${err instanceof Error ? err.message : String(err)} — falling back to legacy auth`,
+				);
+			}
+			if (!linkedEmail) {
+				// Fallback: legacy passphrase gate (TELEGRAM_ACCESS_TOKEN) during migration
+				const accessToken = (c.env as unknown as Record<string, string | undefined>)
+					.TELEGRAM_ACCESS_TOKEN;
+				if (accessToken) {
+					const authed = await isAuthenticated(msg.chat.id, c.env.KV);
+					if (!authed) {
+						if (isValidPassphrase(msg.text, accessToken)) {
+							await authenticateUser(msg.chat.id, c.env.KV);
+							c.executionCtx.waitUntil(
+								sendReply(
+									c.env.TELEGRAM_BOT_TOKEN,
+									msg.chat.id,
+									"Access granted. You can now use this bot.",
+								),
+							);
+							return c.json({ ok: true });
+						}
+						// Wrong passphrase — prompt without revealing what's expected
 						c.executionCtx.waitUntil(
 							sendReply(
 								c.env.TELEGRAM_BOT_TOKEN,
 								msg.chat.id,
-								"Access granted. You can now use this bot.",
+								"Please send the access token to use this bot.",
 							),
 						);
 						return c.json({ ok: true });
 					}
-					// Wrong passphrase — prompt without revealing what's expected
-					c.executionCtx.waitUntil(
-						sendReply(
-							c.env.TELEGRAM_BOT_TOKEN,
-							msg.chat.id,
-							"Please send the access token to use this bot.",
-						),
-					);
+					// Passphrase-authed → fall through to delegation
+				} else {
+					// No passphrase gate AND no CF Access identity — send auth link
+					try {
+						const authUrl = await generateAuthLink(
+							c.env.KV,
+							c.env.WORKER_URL,
+							"telegram",
+							String(msg.chat.id),
+						);
+						c.executionCtx.waitUntil(
+							sendReply(
+								c.env.TELEGRAM_BOT_TOKEN,
+								msg.chat.id,
+								`Please verify your identity to use this bot:\n${authUrl}`,
+							),
+						);
+					} catch (err) {
+						console.error(
+							`[telegram-webhook] Failed to generate auth link for chat=${msg.chat.id}: ${err instanceof Error ? err.message : String(err)}`,
+						);
+					}
 					return c.json({ ok: true });
 				}
 			}

@@ -211,6 +211,46 @@ async function _checkConfirmationInner(
 		}
 
 		// Approved after timeout — tool was never executed. Deferred execution path.
+		// Claim execution via D1 CAS to prevent duplicate runs when both OC poll
+		// and webhook auto-execute race to this point concurrently.
+		const claimed = await db
+			.prepare(
+				"UPDATE pending_confirmations SET result = 'executing' WHERE id = ? AND result IS NULL",
+			)
+			.bind(input.confirmation_id)
+			.run();
+		if (claimed.meta.changes === 0) {
+			// Another caller already claimed — wait briefly for their result
+			await new Promise((resolve) => setTimeout(resolve, 2_000));
+			const fresh = await db
+				.prepare("SELECT result FROM pending_confirmations WHERE id = ?")
+				.bind(input.confirmation_id)
+				.first<{ result: string | null }>();
+			if (fresh?.result && fresh.result !== "executing") {
+				let parsedResult: unknown;
+				try {
+					parsedResult = JSON.parse(fresh.result);
+				} catch {
+					parsedResult = fresh.result;
+				}
+				return {
+					status: "approved" as ConfirmationStatus,
+					tool_name: record.tool_name,
+					created_at: record.created_at,
+					resolved_at: record.resolved_at,
+					result: parsedResult,
+				};
+			}
+			// Still executing or failed — return status without result
+			return {
+				status: "approved" as ConfirmationStatus,
+				tool_name: record.tool_name,
+				created_at: record.created_at,
+				resolved_at: record.resolved_at,
+				message: "Deferred execution in progress by another caller.",
+			};
+		}
+
 		const { getTool } = await import("./registry");
 		const tool = getTool(record.tool_name);
 
