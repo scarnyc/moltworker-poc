@@ -291,24 +291,15 @@ export const anthropicTransformer: RequestTransformer & ResponseNormalizer = {
 			}
 		}
 
-		const useSubscription = !!env.ANTHROPIC_AUTH_TOKEN;
-
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			"anthropic-version": "2023-06-01",
 			"anthropic-beta": "prompt-caching-2024-07-31",
+			"x-api-key": env.ANTHROPIC_API_KEY,
+			"cf-aig-authorization": `Bearer ${env.CF_AIG_TOKEN}`,
 		};
 
-		if (useSubscription) {
-			headers.Authorization = `Bearer ${env.ANTHROPIC_AUTH_TOKEN}`;
-		} else {
-			headers["x-api-key"] = env.ANTHROPIC_API_KEY;
-			headers["cf-aig-authorization"] = `Bearer ${env.CF_AIG_TOKEN}`;
-		}
-
-		const url = useSubscription
-			? "https://api.anthropic.com/v1/messages"
-			: `${gatewayBase}/anthropic/v1/messages`;
+		const url = `${gatewayBase}/anthropic/v1/messages`;
 
 		return {
 			url,
