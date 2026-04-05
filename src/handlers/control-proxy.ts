@@ -69,6 +69,7 @@ export async function handleControlProxy(
 		});
 
 		// Strip auth headers before forwarding (Invariant #1)
+		// BUT: preserve WebSocket upgrade headers (Upgrade, Connection, Sec-WebSocket-*)
 		const sanitizedHeaders = new Headers(c.req.raw.headers);
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
@@ -77,6 +78,14 @@ export async function handleControlProxy(
 			headers: sanitizedHeaders,
 			body: c.req.raw.body,
 		});
+
+		// WebSocket upgrade — forward directly, return response as-is.
+		// Any header filtering or body reading breaks the 101 handshake.
+		const isUpgrade = c.req.header("Upgrade")?.toLowerCase() === "websocket";
+		if (isUpgrade) {
+			const wsResp = await deps.fetchContainer(stub, proxyReq, GATEWAY_PORT);
+			return wsResp;
+		}
 
 		// Forward to gateway. If it returns a startup error (500 with "not listening"),
 		// return a loading page that auto-refreshes — avoids Worker CPU timeout.
