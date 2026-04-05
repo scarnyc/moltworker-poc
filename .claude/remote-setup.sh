@@ -39,12 +39,26 @@ else
 fi
 
 # ---- 2. Project dependencies ----
-cd "$(dirname "$0")/.."
-if [ -d node_modules ] && [ -f node_modules/.modules.yaml ]; then
-  skip "node_modules already installed"
+# $0-relative works when run as .claude/remote-setup.sh; remote env needs search
+if [ -f "$(dirname "$0")/../package.json" ]; then
+  cd "$(dirname "$0")/.."
+elif [ -f "./package.json" ]; then
+  : # already in project root
 else
-  CI=true pnpm install --frozen-lockfile 2>/dev/null || CI=true pnpm install
-  info "Project dependencies installed"
+  # Remote CC sandbox: repo cloned under $HOME
+  PROJECT_DIR=$(find "$HOME" -maxdepth 3 -name "pnpm-lock.yaml" 2>/dev/null | head -1 | xargs dirname 2>/dev/null || true)
+  [ -n "$PROJECT_DIR" ] && cd "$PROJECT_DIR"
+fi
+
+if [ -f "package.json" ]; then
+  if [ -d node_modules ] && [ -f node_modules/.modules.yaml ]; then
+    skip "node_modules already installed"
+  else
+    CI=true pnpm install --frozen-lockfile 2>/dev/null || CI=true pnpm install
+    info "Project dependencies installed"
+  fi
+else
+  warn "package.json not found — skipping pnpm install (SessionStart hook will handle it)"
 fi
 
 # ---- 3. Git configuration ----
@@ -68,6 +82,45 @@ else
   warn "CLOUDFLARE_API_TOKEN not set — wrangler commands will fail"
 fi
 
+# ---- 6. Jira MCP server (requires python3 + pip) ----
+export PATH="$HOME/.local/bin:$PATH"
+if command -v jira-mcp &>/dev/null; then
+  skip "jira-mcp already installed"
+else
+  pip install git+https://github.com/scarnyc/jira-mcp-server \
+    && info "jira-mcp server installed" \
+    || warn "jira-mcp install failed (python/pip may not be available)"
+fi
+
+# ---- 7. Register Jira MCP server in user-level config ----
+if command -v jira-mcp &>/dev/null && [ -n "${JIRA_URL:-}" ]; then
+  MCP_FILE="$HOME/.claude/.mcp.json"
+  mkdir -p "$HOME/.claude"
+  if [ -f "$MCP_FILE" ]; then
+    jq '.mcpServers.jira = {"command": "jira-mcp", "args": ["--transport", "stdio"], "env": {"JIRA_URL": "'"${JIRA_URL}"'", "JIRA_USERNAME": "'"${JIRA_USERNAME}"'", "JIRA_API_TOKEN": "'"${JIRA_API_TOKEN}"'"}}' \
+      "$MCP_FILE" > "${MCP_FILE}.tmp" && mv "${MCP_FILE}.tmp" "$MCP_FILE"
+  else
+    cat > "$MCP_FILE" << MCPEOF
+{
+  "mcpServers": {
+    "jira": {
+      "command": "jira-mcp",
+      "args": ["--transport", "stdio"],
+      "env": {
+        "JIRA_URL": "${JIRA_URL}",
+        "JIRA_USERNAME": "${JIRA_USERNAME}",
+        "JIRA_API_TOKEN": "${JIRA_API_TOKEN}"
+      }
+    }
+  }
+}
+MCPEOF
+  fi
+  info "jira MCP server registered in $MCP_FILE"
+else
+  [ -z "${JIRA_URL:-}" ] && skip "JIRA_URL not set — jira MCP not configured"
+fi
+
 # ---- Summary ----
 echo ""
 echo "=== moltworker-poc Environment Ready ==="
@@ -76,4 +129,5 @@ echo "  pnpm:     $(pnpm -v)"
 echo "  gh:       $(gh --version 2>/dev/null | head -1 || echo 'not installed')"
 echo "  wrangler: $(npx wrangler --version 2>/dev/null || echo 'not available')"
 echo "  jq:       $(jq --version 2>/dev/null || echo 'not installed')"
+echo "  jira-mcp: $(jira-mcp --help >/dev/null 2>&1 && echo 'installed' || echo 'not installed')"
 echo "========================================="
