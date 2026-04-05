@@ -52,7 +52,7 @@
 			"imageMaxDimensionPx": 1200,
 
 			"model": {
-				"primary": "moltworker/claude-opus-4-6",
+				"primary": "moltworker/claude-sonnet-4-6",
 				"fallbacks": ["moltworker/gpt-5.4", "moltworker/gemini-3.1-flash-lite-preview"]
 			},
 
