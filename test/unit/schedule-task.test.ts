@@ -113,7 +113,7 @@ describe("scheduleTask handler", () => {
 			env,
 		);
 		const parsed = JSON.parse(result.content);
-		expect(parsed.status).toBe("pending_confirmation");
+		expect(parsed.status).toBe("scheduled");
 		expect(parsed.summary).toBe("Check PR status");
 		expect(parsed.trigger_at).toBe("2026-04-01T14:00:00Z");
 		expect(parsed.id).toMatch(/^sched-/);
