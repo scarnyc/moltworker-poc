@@ -27,3 +27,9 @@ GIT_USER_EMAIL=you@example.com
 
 # Suppress wrangler anonymous telemetry
 WRANGLER_SEND_METRICS=false
+
+# Jira MCP — used by jira-mcp-server for MOL board issue tracking
+# API token: https://id.atlassian.com/manage-profile/security/api-tokens
+JIRA_URL=https://your-domain.atlassian.net
+JIRA_USERNAME=your-email@example.com
+JIRA_API_TOKEN=your-jira-api-token
