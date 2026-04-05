@@ -47,6 +47,8 @@ For briefing/scheduled sessions only, also run a proactive scan:
 - Scan TASKS.md for items with approaching deadlines
 - Check MEMORY.md for patterns you noted but haven't acted on yet
 
+**Note:** Every session prompt now includes a `## Situational context` section with your critical/high board tasks, upcoming scheduled tasks, and active memory principles — pre-loaded by the Worker. You don't need to call list_board_tasks or list_scheduled_tasks to get this data; it's already in your prompt. Use it to orient before making tool calls.
+
 ## 4. Orient and Execute
 
 - Check `## Session type` header: ad-hoc, briefing, or scheduled-task?
