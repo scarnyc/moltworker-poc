@@ -22,8 +22,8 @@ GITHUB_TOKEN=ghp_your-github-token
 # Optional ────────────────────────────────────────────────────────────────────
 
 # Git author for commits made in the remote environment
-GIT_USER_NAME=Will Scardino
-GIT_USER_EMAIL=billyscardino@gmail.com
+GIT_USER_NAME=Your Name
+GIT_USER_EMAIL=you@example.com
 
 # Suppress wrangler anonymous telemetry
 WRANGLER_SEND_METRICS=false

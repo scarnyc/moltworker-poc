@@ -26,8 +26,14 @@ else
   tmpdir=$(mktemp -d)
   curl -sL "$GH_URL" -o "${tmpdir}/${GH_TAR}"
   tar -xzf "${tmpdir}/${GH_TAR}" -C "$tmpdir"
-  cp "${tmpdir}/gh_${GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh
-  chmod +x /usr/local/bin/gh
+  INSTALL_DIR="/usr/local/bin"
+  if [ ! -w "$INSTALL_DIR" ]; then
+    INSTALL_DIR="$HOME/.local/bin"
+    mkdir -p "$INSTALL_DIR"
+    export PATH="$INSTALL_DIR:$PATH"
+  fi
+  cp "${tmpdir}/gh_${GH_VERSION}_linux_amd64/bin/gh" "${INSTALL_DIR}/gh"
+  chmod +x "${INSTALL_DIR}/gh"
   rm -rf "$tmpdir"
   info "gh CLI ${GH_VERSION} installed"
 fi
@@ -57,7 +63,7 @@ fi
 
 # ---- 5. Wrangler auth check ----
 if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
-  npx wrangler whoami 2>/dev/null && info "wrangler authenticated" || warn "wrangler whoami failed"
+  npx wrangler whoami >/dev/null 2>&1 && info "wrangler authenticated" || warn "wrangler whoami failed"
 else
   warn "CLOUDFLARE_API_TOKEN not set — wrangler commands will fail"
 fi
