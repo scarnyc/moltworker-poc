@@ -230,7 +230,7 @@
 		"auth": { "mode": "token" },
 		"reload": { "mode": "hybrid", "debounceMs": 300 },
 		"channelHealthCheckMinutes": 0,
-		"controlUi": { "enabled": true, "basePath": "/control/" }
+		"controlUi": { "enabled": true, "basePath": "/control/", "allowedOrigins": ["https://moltworker.moltworkers.workers.dev"] }
 	},
 
 	"env": {
