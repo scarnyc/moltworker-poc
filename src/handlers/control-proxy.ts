@@ -62,7 +62,6 @@ export async function handleControlProxy(
 		const envVars: Record<string, string> = {
 			OPENCLAW_MODE: "gateway",
 			OPENCLAW_HOME: "/root/.openclaw",
-			OPENCLAW_GATEWAY_TOKEN: c.env.BOARD_AUTH_TOKEN, // Gateway auth token (same as board/control browser auth)
 			WORKER_URL: workerBaseUrl,
 			SANDBOX_AUTH_TOKEN: c.env.SANDBOX_AUTH_TOKEN,
 			OPENAI_API_KEY: c.env.SANDBOX_AUTH_TOKEN,
@@ -82,11 +81,11 @@ export async function handleControlProxy(
 			enableInternet: true,
 		});
 
-		// Strip auth headers before forwarding (Invariant #1)
-		// BUT: preserve WebSocket upgrade headers (Upgrade, Connection, Sec-WebSocket-*)
+		// Strip auth headers, inject trusted-proxy identity (Invariant #1)
 		const sanitizedHeaders = new Headers(c.req.raw.headers);
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
+		sanitizedHeaders.set("X-Forwarded-User", "operator");
 		const proxyReq = new Request(c.req.url, {
 			method: c.req.method,
 			headers: sanitizedHeaders,
