@@ -33,13 +33,13 @@ import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/
 import { loadSkillContext } from "../skills/loader";
 import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
+import { PROACTIVE_MODE_KV_KEY } from "../tools/proactive-mode";
 
-/**
- * UTC hours at which the quick-scan cron fires.
- * During EDT (Mar-Nov): maps to 2 PM + 6 PM ET.
- * During EST (Nov-Mar): maps to 1 PM + 5 PM ET.
- */
-const QUICK_SCAN_UTC_HOURS: readonly number[] = [18, 22];
+// UTC hours at which the quick-scan cron fires.
+// During EDT (Mar-Nov): maps to 2 PM ET.
+// During EST (Nov-Mar): maps to 1 PM ET.
+// Only UTC 18 is reachable with the 6-hourly cron (0 */6 * * *).
+const QUICK_SCAN_UTC_HOURS: readonly number[] = [18];
 
 // ---------------------------------------------------------------------------
 // Pre-session workspace snapshot — saves behavioral files to R2 so the
@@ -240,6 +240,12 @@ export async function checkProactiveAlerts(
 	},
 ): Promise<{ alertsSent: boolean; reason?: string }> {
 	try {
+		// KV toggle — skip when agent has paused proactive mode
+		const mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
+		if (mode === "paused") {
+			return { alertsSent: false, reason: "paused" };
+		}
+
 		// Rate limit check — one alert per hour window
 		const now = new Date();
 		const hourKey = `proactive-alert:${now.toISOString().slice(0, 13).replace("T", "-")}`;
@@ -351,9 +357,13 @@ export async function checkProactiveAlerts(
 
 export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise<void> {
 	try {
-		// Hour gate — only run at UTC 18 (2 PM ET) or UTC 22 (6 PM ET)
+		// Hour gate — only run at UTC 18 (2 PM ET)
 		const currentHour = new Date().getUTCHours();
 		if (!QUICK_SCAN_UTC_HOURS.includes(currentHour)) return;
+
+		// KV toggle — skip when agent has paused proactive mode
+		const mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
+		if (mode === "paused") return;
 
 		// KV dedup — prevent duplicate runs in the same hour window
 		const dedupKey = `quick-scan:${new Date().toISOString().slice(0, 13).replace("T", "-")}`;

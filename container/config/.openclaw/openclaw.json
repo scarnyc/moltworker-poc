@@ -228,8 +228,10 @@
 		"port": 18789,
 		"bind": "lan",
 		"auth": {
-			"mode": "token",
-			"token": "${SANDBOX_AUTH_TOKEN}"
+			"mode": "trusted-proxy",
+			"trustedProxy": {
+				"userHeader": "x-forwarded-user"
+			}
 		},
 		"trustedProxies": ["0.0.0.0/0"],
 		"reload": { "mode": "hybrid", "debounceMs": 300 },
@@ -237,8 +239,7 @@
 		"controlUi": {
 			"enabled": true,
 			"basePath": "/control/",
-			"allowedOrigins": ["https://moltworker.moltworkers.workers.dev"],
-			"dangerouslyDisableDeviceAuth": true
+			"allowedOrigins": ["https://moltworker.moltworkers.workers.dev"]
 		}
 	},
 
