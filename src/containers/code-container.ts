@@ -13,8 +13,6 @@
  * Invariant #8: SSRF blocked — no service creds means no useful targets
  */
 
-import { validateEgressUrl } from "../security/network-policy";
-
 // ---------------------------------------------------------------------------
 // Config shape (exported for tests)
 // ---------------------------------------------------------------------------
@@ -110,9 +108,9 @@ export async function spawnCodeContainer(
 	await env.R2_WORKSPACE.put(`${sessionId}/.task/prompt.md`, task);
 
 	// Write repo metadata for container reference
-	// Defense-in-depth: validate the clone URL even though repo is Zod-regex-validated (Invariant #8)
+	// Note: clone URL is fetched by the container, not the Worker — no validateEgressUrl here.
+	// The repo field is Zod-regex-validated ([\w-]+/[\w.-]+) and hardcoded to github.com.
 	const cloneUrl = `https://github.com/${repo}.git`;
-	validateEgressUrl(cloneUrl);
 
 	await env.R2_WORKSPACE.put(`${sessionId}/.task/repo.json`, JSON.stringify({ repo, cloneUrl }));
 
