@@ -16,9 +16,8 @@ export type Env = {
 	R2: R2Bucket;
 	R2_SKILLS: R2Bucket;
 	R2_SESSIONS: R2Bucket;
-	R2_WORKSPACE: R2Bucket; // Code Container task workspace
+	R2_WORKSPACE: R2Bucket; // OpenClaw workspace (skills, memory, config)
 	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
-	CODE_CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (CodeContainer DO)
 	SESSIONS_DO: DurableObjectNamespace; // SessionDO binding — one instance per chatId
 	BROWSER: BrowserWorker; // Cloudflare Browser Rendering binding
 
@@ -108,11 +107,6 @@ export interface CredentialBinding {
 	readonly boundDomains: readonly string[];
 	readonly placeholder: string;
 	readonly authType: "bearer" | "basic" | "query_param";
-}
-
-export interface CodeContainerConfig {
-	readonly sleepAfter: string;
-	// No credentials at all.
 }
 
 export interface AuditEntry {

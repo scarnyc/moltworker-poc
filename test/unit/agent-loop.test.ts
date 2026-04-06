@@ -158,7 +158,7 @@ describe("Agent Loop Orchestrator", () => {
 			await runAgentLoop(makeEnv(), makeSkill(), makeContainer(), "s-1");
 
 			const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-			expect(body.model).toBe("gpt-5.4");
+			expect(body.model).toBe("gpt-5.4-mini");
 			expect(body.temperature).toBe(0.3);
 			expect(body.max_tokens).toBe(4096);
 		});

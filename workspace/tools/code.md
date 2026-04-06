@@ -1,11 +1,5 @@
 # Code & Git Tools
 
-## delegate_code_task
-Delegate a coding task to Claude Code (runs in separate container).
-**Input:** command (string — the task description)
-**Policy:** ask (requires HITL confirmation)
-**Timeout:** 120s
-
 ## git_push
 Push committed changes to GitHub via Git Data API (non-force).
 **Input:** repo (string), branch (string), message (string)
