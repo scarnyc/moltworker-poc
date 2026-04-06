@@ -62,6 +62,6 @@ COPY crawl4ai-runner.py /root/crawl4ai-runner.py
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
 COPY entrypoint.sh /root/entrypoint.sh
-RUN chmod +x /root/entrypoint.sh && md5sum /root/entrypoint.sh
+RUN chmod +x /root/entrypoint.sh && md5sum /root/entrypoint.sh > /root/.entrypoint-checksum
 
 ENTRYPOINT ["/root/entrypoint.sh"]
