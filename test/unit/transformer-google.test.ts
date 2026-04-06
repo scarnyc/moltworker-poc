@@ -452,6 +452,68 @@ describe("Google (Gemini) Transformer", () => {
 			expect(result.url).not.toContain("moltworker");
 		});
 
+		it("converts assistant with both text and tool_calls", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [
+					{ role: "user", content: "Help me" },
+					{
+						role: "assistant",
+						content: "I'll search for that.",
+						tool_calls: [
+							{
+								id: "call_456",
+								type: "function",
+								function: { name: "brave_search", arguments: '{"query":"test"}' },
+							},
+						],
+					},
+					{
+						role: "tool",
+						content: '{"results":[]}',
+						name: "brave_search",
+						tool_call_id: "call_456",
+					},
+				],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			const modelTurn = parsed.contents.find(
+				(c: { role: string; parts: Array<{ functionCall?: unknown }> }) =>
+					c.role === "model" && c.parts.some((p: { functionCall?: unknown }) => p.functionCall),
+			);
+			expect(modelTurn).toBeDefined();
+			// Text part preserved alongside functionCall
+			expect(modelTurn.parts[0].text).toBe("I'll search for that.");
+			expect(modelTurn.parts[1].functionCall.name).toBe("brave_search");
+		});
+
+		it("ignores tool_choice when no tools provided", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+				tool_choice: "auto",
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.tools).toBeUndefined();
+			expect(parsed.toolConfig).toBeUndefined();
+		});
+
 		it("omits systemInstruction when no system messages", () => {
 			const body: OpenAIRequestBody = {
 				model: "gemini-3.1-flash-lite",
