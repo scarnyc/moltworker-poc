@@ -32,14 +32,12 @@ const mockR2Workspace = {
 
 function makeEnv(overrides: Partial<CodeContainerEnv> = {}): CodeContainerEnv {
 	return {
-		CODE_CONTAINERS: mockContainersBinding as unknown as CodeContainerEnv["CODE_CONTAINERS"],
+		CONTAINERS: mockContainersBinding as unknown as CodeContainerEnv["CONTAINERS"],
 		R2_WORKSPACE: mockR2Workspace,
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
+		OPENAI_API_KEY: "sk-test-key-never-forwarded",
 		ENVIRONMENT: "development",
 		WORKER_URL: "http://localhost:8787",
-		CF_ACCOUNT_ID: "test-account-id",
-		R2_ACCESS_KEY_ID: "test-access-key",
-		R2_SECRET_ACCESS_KEY: "test-secret-key",
 		...overrides,
 	};
 }
@@ -54,52 +52,44 @@ describe("getCodeContainerConfig", () => {
 		expect(config.enableInternet).toBe(true);
 	});
 
-	it("has defaultSleepAfter = '30m'", () => {
+	it("has defaultSleepAfter = '10m'", () => {
 		const config = getCodeContainerConfig("http://localhost:8787", "token-123");
-		expect(config.defaultSleepAfter).toBe("30m");
+		expect(config.defaultSleepAfter).toBe("10m");
 	});
 
-	it("sets ANTHROPIC_BASE_URL to Worker LLM proxy path", () => {
+	it("sets OPENAI_BASE_URL to Worker LLM proxy path", () => {
 		const config = getCodeContainerConfig("http://localhost:8787", "token-abc");
-		expect(config.envVars.ANTHROPIC_BASE_URL).toBe("http://localhost:8787/api/sandbox/llm");
-	});
-
-	it("sets ANTHROPIC_API_KEY from sandbox token", () => {
-		const config = getCodeContainerConfig("http://localhost:8787", "my-sandbox-token");
-		expect(config.envVars.ANTHROPIC_API_KEY).toBe("my-sandbox-token");
+		expect(config.env.OPENAI_BASE_URL).toBe("http://localhost:8787/api/sandbox/llm");
 	});
 
 	it("sets SANDBOX_AUTH_TOKEN from provided token", () => {
 		const config = getCodeContainerConfig("http://localhost:8787", "my-sandbox-token");
-		expect(config.envVars.SANDBOX_AUTH_TOKEN).toBe("my-sandbox-token");
-	});
-
-	it("sets WORKER_URL from provided base URL", () => {
-		const config = getCodeContainerConfig("http://localhost:8787", "token-123");
-		expect(config.envVars.WORKER_URL).toBe("http://localhost:8787");
+		expect(config.env.SANDBOX_AUTH_TOKEN).toBe("my-sandbox-token");
 	});
 
 	it("does NOT inject any service credentials", () => {
 		const config = getCodeContainerConfig("http://localhost:8787", "token-123");
-		const envKeys = Object.keys(config.envVars);
+		const envKeys = Object.keys(config.env);
 		const forbidden = [
-			"OPENAI_API_KEY",
 			"ATLASSIAN_API_TOKEN",
 			"GRANOLA_API_KEY",
 			"BRAVE_SEARCH_KEY",
 			"GOOGLE_CLIENT_SECRET",
 			"GOOGLE_FULL_SCOPE_REFRESH_TOKEN",
 			"TELEGRAM_BOT_TOKEN",
-			"CODE_DEPLOY_KEY",
+			"OPENAI_API_KEY",
 		];
 		for (const key of forbidden) {
 			expect(envKeys).not.toContain(key);
 		}
 	});
 
-	it("contains only expected keys in envVars", () => {
+	it("injects only OPENAI_BASE_URL and SANDBOX_AUTH_TOKEN", () => {
 		const config = getCodeContainerConfig("http://localhost:8787", "token-123");
-		const envJson = JSON.stringify(config.envVars);
+		expect(config.env.OPENAI_BASE_URL).toBeTruthy();
+		expect(config.env.SANDBOX_AUTH_TOKEN).toBeTruthy();
+		// No other secrets
+		const envJson = JSON.stringify(config.env);
 		expect(envJson).not.toContain("sk-");
 		expect(envJson).not.toContain("ATATT");
 	});
@@ -143,68 +133,24 @@ describe("spawnCodeContainer", () => {
 		expect(mockStub.start).toHaveBeenCalledWith(expect.objectContaining({ enableInternet: true }));
 	});
 
-	it("uses envVars key (not env) in start() call", async () => {
-		const env = makeEnv();
-		await spawnCodeContainer(env, "Fix bug", "org/repo");
-
-		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
-			env?: Record<string, string>;
-		};
-		expect(startCall.envVars).toBeDefined();
-		expect(startCall.env).toBeUndefined();
-	});
-
-	it("injects SESSION_ID into container envVars", async () => {
+	it("injects SESSION_ID into container env", async () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Refactor module", "org/repo");
 
 		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
+			env: Record<string, string>;
 		};
-		expect(startCall.envVars.SESSION_ID).toMatch(/^code-[a-f0-9]{8}$/);
+		expect(startCall.env.SESSION_ID).toMatch(/^code-[a-f0-9]{8}$/);
 	});
 
-	it("sets ANTHROPIC_API_KEY to SANDBOX_AUTH_TOKEN value", async () => {
+	it("does NOT inject service credentials into container env", async () => {
 		const env = makeEnv();
 		await spawnCodeContainer(env, "Fix bug", "org/repo");
 
 		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
+			env: Record<string, string>;
 		};
-		expect(startCall.envVars.ANTHROPIC_API_KEY).toBe("test-sandbox-token");
-	});
-
-	it("sets ANTHROPIC_BASE_URL to Worker LLM proxy", async () => {
-		const env = makeEnv();
-		await spawnCodeContainer(env, "Fix bug", "org/repo");
-
-		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
-		};
-		expect(startCall.envVars.ANTHROPIC_BASE_URL).toBe("http://localhost:8787/api/sandbox/llm");
-	});
-
-	it("includes R2 S3 API credentials when available", async () => {
-		const env = makeEnv();
-		await spawnCodeContainer(env, "Fix bug", "org/repo");
-
-		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
-		};
-		expect(startCall.envVars.AWS_ACCESS_KEY_ID).toBe("test-access-key");
-		expect(startCall.envVars.AWS_SECRET_ACCESS_KEY).toBe("test-secret-key");
-		expect(startCall.envVars.CF_ACCOUNT_ID).toBe("test-account-id");
-	});
-
-	it("does NOT inject service credentials into container envVars", async () => {
-		const env = makeEnv();
-		await spawnCodeContainer(env, "Fix bug", "org/repo");
-
-		const startCall = mockStub.start.mock.calls[0]?.[0] as {
-			envVars: Record<string, string>;
-		};
-		const containerEnv = startCall.envVars;
+		const containerEnv = startCall.env;
 
 		expect(containerEnv).not.toHaveProperty("OPENAI_API_KEY");
 		expect(containerEnv).not.toHaveProperty("ATLASSIAN_API_TOKEN");
@@ -213,7 +159,9 @@ describe("spawnCodeContainer", () => {
 		expect(containerEnv).not.toHaveProperty("TELEGRAM_BOT_TOKEN");
 		expect(containerEnv).not.toHaveProperty("GOOGLE_CLIENT_SECRET");
 		expect(containerEnv).not.toHaveProperty("GOOGLE_FULL_SCOPE_REFRESH_TOKEN");
-		expect(containerEnv).not.toHaveProperty("CODE_DEPLOY_KEY");
+
+		const envString = JSON.stringify(containerEnv);
+		expect(envString).not.toContain("sk-test-key-never-forwarded");
 	});
 
 	it("returns containerId and sessionId", async () => {
@@ -224,12 +172,10 @@ describe("spawnCodeContainer", () => {
 		expect(result.sessionId).toMatch(/^code-[a-f0-9]{8}$/);
 	});
 
-	it("throws if CODE_CONTAINERS binding is missing", async () => {
-		const env = makeEnv({
-			CODE_CONTAINERS: null as unknown as CodeContainerEnv["CODE_CONTAINERS"],
-		});
+	it("throws if CONTAINERS binding is missing", async () => {
+		const env = makeEnv({ CONTAINERS: null as unknown as CodeContainerEnv["CONTAINERS"] });
 		await expect(spawnCodeContainer(env, "Fix bug", "org/repo")).rejects.toThrow(
-			"CODE_CONTAINERS binding not configured",
+			"CONTAINERS binding not configured",
 		);
 	});
 

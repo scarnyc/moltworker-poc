@@ -4,9 +4,8 @@ import { Hono } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
-// Re-export Container DO classes — Wrangler requires them from the entrypoint
+// Re-export Container DO class — Wrangler requires it from the entrypoint
 export { OpenClawContainer } from "./container/openclaw-do";
-export { CodeContainer } from "./container/code-do";
 export { SessionDO } from "./session/session-do";
 
 import { renderBoardHtml } from "./board/board-html";

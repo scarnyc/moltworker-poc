@@ -66,9 +66,7 @@ lifecycle_ping "entrypoint_start" "container booting"
 echo "Checking openclaw installation..."
 if command -v openclaw &>/dev/null; then
     echo "  OK openclaw found: $(which openclaw)"
-    OC_VERSION="$(openclaw --version 2>&1 || echo 'unknown')"
-    echo "  Version: ${OC_VERSION}"
-    lifecycle_ping "openclaw_version" "openclaw=${OC_VERSION}"
+    echo "  Version: $(openclaw --version 2>&1 || echo 'unknown')"
 else
     echo "  ERROR: openclaw not found in PATH"
 fi

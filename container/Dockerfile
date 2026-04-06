@@ -5,7 +5,7 @@
 # ---------------------------------------------------------------------------
 FROM node:24-bookworm AS ui-builder
 RUN npm install -g pnpm
-RUN git clone --depth 1 --branch v2026.3.28 https://github.com/openclaw/openclaw.git /tmp/openclaw \
+RUN git clone --depth 1 --branch v2026.3.22 https://github.com/openclaw/openclaw.git /tmp/openclaw \
     || git clone --depth 1 https://github.com/openclaw/openclaw.git /tmp/openclaw
 WORKDIR /tmp/openclaw
 RUN pnpm install --frozen-lockfile || pnpm install
@@ -32,7 +32,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # OpenClaw (skill framework + shell environment)
 # Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
 # TODO: Add --check-integrity or verify SHA for supply chain security
-RUN npm install -g openclaw@2026.3.28 && echo "openclaw-pin-2026-03-28"
+RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
 
 # Copy pre-built Control UI assets from builder stage
 COPY --from=ui-builder /tmp/openclaw/dist/control-ui /usr/local/lib/node_modules/openclaw/dist/control-ui
@@ -54,7 +54,7 @@ RUN cat /root/.openclaw/openclaw.json | python3 -c "import sys,json; c=json.load
 COPY mcp-bridge.js /root/mcp-bridge.js
 
 # Local MCP tools server — container_shell, container_git, container_openclaw_cli, container_web_crawl
-RUN echo "bust-20260406-version-audit-ping" > /dev/null
+RUN echo "bust-20260402-sonnet46-primary" > /dev/null
 COPY local-tools.js /root/local-tools.js
 
 # Crawl4AI runner — Python wrapper for web crawling
@@ -62,6 +62,6 @@ COPY crawl4ai-runner.py /root/crawl4ai-runner.py
 
 # Container entrypoint — prompt mode, gateway mode, or sleep (see entrypoint.sh)
 COPY entrypoint.sh /root/entrypoint.sh
-RUN chmod +x /root/entrypoint.sh && md5sum /root/entrypoint.sh > /root/.entrypoint-checksum
+RUN chmod +x /root/entrypoint.sh && md5sum /root/entrypoint.sh
 
 ENTRYPOINT ["/root/entrypoint.sh"]
