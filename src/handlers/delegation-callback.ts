@@ -306,20 +306,30 @@ export async function handleDelegationCallback(
 		if (shouldValidateWorkspace(workspaceDiff)) {
 			try {
 				const llmCall = async (prompt: string) => {
-					const resp = await fetch(
-						`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(GEMINI_SUMMARIZATION_MODEL)}:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
-						{
-							method: "POST",
-							headers: {
-								"Content-Type": "application/json",
-								"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
+					const doFetch = async () =>
+						fetch(
+							`${c.env.AI_GATEWAY_BASE}/google-ai-studio/v1beta/models/${encodeURIComponent(GEMINI_SUMMARIZATION_MODEL)}:generateContent?key=${c.env.GOOGLE_AI_KEY}`,
+							{
+								method: "POST",
+								headers: {
+									"Content-Type": "application/json",
+									"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
+								},
+								body: JSON.stringify({
+									contents: [{ role: "user", parts: [{ text: prompt }] }],
+									generationConfig: { maxOutputTokens: 1024, temperature: 0.2 },
+								}),
 							},
-							body: JSON.stringify({
-								contents: [{ role: "user", parts: [{ text: prompt }] }],
-								generationConfig: { maxOutputTokens: 1024, temperature: 0.2 },
-							}),
-						},
-					);
+						);
+					let resp = await doFetch();
+					// Single retry on 5xx — transient Google AI Studio errors shouldn't flag valid edits
+					if (resp.status >= 500) {
+						console.warn(
+							`[delegation-callback] workspace validation LLM returned ${resp.status}, retrying once after 2s`,
+						);
+						await new Promise((r) => setTimeout(r, 2000));
+						resp = await doFetch();
+					}
 					if (!resp.ok) {
 						return `FLAG: LLM request failed (HTTP ${resp.status})`;
 					}

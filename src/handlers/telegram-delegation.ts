@@ -224,7 +224,7 @@ export async function handleTelegramDelegation(
 				if (ctxData.error) {
 					console.warn(`[telegram-delegation] Context injection DO error: ${ctxData.error}`);
 				} else if (ctxData.context) {
-					enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Prior conversation\n${ctxData.context}`;
+					enrichedPrompt = `## Session type\nad-hoc (user message via Telegram — answer the user's question directly, do NOT run a briefing)\n\n## Prior conversation (reference only — do NOT repeat or echo these messages, respond only to the new user message below)\n${ctxData.context}\n\n## New user message\n${request.messageText}`;
 				}
 			}
 		} catch (ctxErr) {
