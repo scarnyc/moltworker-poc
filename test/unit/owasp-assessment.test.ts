@@ -29,7 +29,7 @@ describe("OWASP Agentic Security Assessment", () => {
 	});
 
 	describe("ASI02 — Data exposure (every tool has policy entry)", () => {
-		it("all 41 registered tools have explicit policy entries (no default-deny gap)", () => {
+		it("all 50 registered tools have explicit policy entries (no default-deny gap)", () => {
 			const tools = Array.from(TOOL_REGISTRY.values());
 			for (const tool of tools) {
 				const policy = DEFAULT_TOOL_POLICY[tool.name];

@@ -22,7 +22,7 @@ import { z } from "zod";
 import { executeGitPush } from "../handlers/git-push";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
 import type { Env } from "../types";
-// validateEgressUrl() is called there (Invariant #8), not here — see code-delegation.ts.
+// validateEgressUrl() is called there (Invariant #8), not here — see git-push.ts.
 
 export const GitPushSchema = z.object({
 	repo: z

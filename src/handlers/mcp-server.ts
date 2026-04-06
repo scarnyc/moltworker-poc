@@ -163,8 +163,10 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 				actor: "sandbox",
 				details: JSON.stringify({ error: "invalid_mcp_request", issues: parsed.error.issues }),
 			});
-		} catch {
-			/* best-effort */
+		} catch (diagErr) {
+			console.warn(
+				`[mcp] diagnostic audit write failed (non-fatal): ${diagErr instanceof Error ? diagErr.message : diagErr}`,
+			);
 		}
 		return c.json(
 			{
@@ -270,8 +272,10 @@ async function handleToolCall(
 					issues: inputParsed.error.issues,
 				}),
 			});
-		} catch {
-			/* best-effort */
+		} catch (diagErr) {
+			console.warn(
+				`[mcp] diagnostic audit write failed (non-fatal): ${diagErr instanceof Error ? diagErr.message : diagErr}`,
+			);
 		}
 		return c.json(
 			{

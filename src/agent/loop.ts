@@ -61,7 +61,7 @@ export interface AgentLoopResult {
 export interface AgentLoopConfig {
 	/** Maximum number of loop iterations (default: 15) */
 	maxIterations?: number;
-	/** Model to use (default: gpt-5.4) */
+	/** Model to use (default: gpt-5.4-mini) */
 	model?: string;
 }
 

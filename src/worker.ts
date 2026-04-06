@@ -76,8 +76,15 @@ app.use("*", requestIdMiddleware);
 const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
 app.use("*", policyFreezeMiddleware);
 
-// Request body size limit — 1MB (defense-in-depth against oversized payloads)
-app.use("*", bodyLimit({ maxSize: 1024 * 1024 }));
+// Request body size limit — defense-in-depth against oversized payloads.
+// LLM proxy exempt: 200K-token conversations can exceed 1MB with tool results + system prompts.
+app.use("/api/mcp", bodyLimit({ maxSize: 1024 * 1024 }));
+app.use("/api/telegram/*", bodyLimit({ maxSize: 1024 * 1024 }));
+app.use("/board/*", bodyLimit({ maxSize: 1024 * 1024 }));
+app.use("/api/sandbox/llm", bodyLimit({ maxSize: 10 * 1024 * 1024 })); // 10MB for LLM proxy
+app.use("/api/sandbox/llm/*", bodyLimit({ maxSize: 10 * 1024 * 1024 }));
+app.use("/api/sandbox/delegation-callback", bodyLimit({ maxSize: 2 * 1024 * 1024 })); // 2MB for callbacks
+app.use("/api/admin/*", bodyLimit({ maxSize: 1024 * 1024 }));
 
 // Health check — public (returns only {"status":"ok"}, no sensitive data)
 app.get("/api/health", healthHandler);
