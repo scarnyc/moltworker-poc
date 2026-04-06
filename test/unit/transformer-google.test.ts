@@ -75,7 +75,7 @@ describe("Google (Gemini) Transformer", () => {
 			expect(parsed.contents.every((c: { role: string }) => c.role !== "system")).toBe(true);
 		});
 
-		it("maps tool role to user with prefix", () => {
+		it("maps tool role to user with functionResponse", () => {
 			const body: OpenAIRequestBody = {
 				model: "gemini-3.1-flash-lite",
 				messages: [
@@ -95,11 +95,45 @@ describe("Google (Gemini) Transformer", () => {
 
 			const userContents = parsed.contents.filter((c: { role: string }) => c.role === "user");
 			const lastUser = userContents[userContents.length - 1];
-			const toolPart = lastUser.parts.find(
-				(p: { text: string }) => typeof p.text === "string" && p.text.includes("brave_search"),
+			const frPart = lastUser.parts.find(
+				(p: { functionResponse?: unknown }) => p.functionResponse !== undefined,
 			);
-			expect(toolPart).toBeDefined();
-			expect(toolPart.text).toContain("[Tool result: brave_search]");
+			expect(frPart).toBeDefined();
+			expect(frPart.functionResponse.name).toBe("brave_search");
+			expect(frPart.functionResponse.response).toEqual({ result: "results here" });
+		});
+
+		it("parses JSON tool result into functionResponse object", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [
+					{ role: "user", content: "Weather?" },
+					{ role: "assistant", content: "Checking..." },
+					{
+						role: "tool",
+						content: '{"temperature": 72, "condition": "sunny"}',
+						name: "get_weather",
+					},
+				],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			const userContents = parsed.contents.filter((c: { role: string }) => c.role === "user");
+			const lastUser = userContents[userContents.length - 1];
+			const frPart = lastUser.parts.find(
+				(p: { functionResponse?: unknown }) => p.functionResponse !== undefined,
+			);
+			expect(frPart.functionResponse.response).toEqual({
+				temperature: 72,
+				condition: "sunny",
+			});
 		});
 
 		it("merges consecutive same-role messages for alternation", () => {
@@ -225,6 +259,199 @@ describe("Google (Gemini) Transformer", () => {
 			expect(parsed.generationConfig).toBeUndefined();
 		});
 
+		it("maps OpenAI tools to Gemini functionDeclarations", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Create a ticket" }],
+				tools: [
+					{
+						type: "function",
+						function: {
+							name: "create_jira_issue",
+							description: "Create a Jira issue",
+							parameters: {
+								type: "object",
+								properties: { summary: { type: "string" } },
+							},
+						},
+					},
+				],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.tools).toBeDefined();
+			expect(parsed.tools[0].functionDeclarations).toHaveLength(1);
+			expect(parsed.tools[0].functionDeclarations[0].name).toBe("create_jira_issue");
+			expect(parsed.tools[0].functionDeclarations[0].description).toBe("Create a Jira issue");
+			expect(parsed.tools[0].functionDeclarations[0].parameters).toBeDefined();
+		});
+
+		it("maps tool_choice auto to Gemini AUTO mode", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+				tools: [{ type: "function", function: { name: "test_tool", description: "test" } }],
+				tool_choice: "auto",
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.toolConfig.functionCallingConfig.mode).toBe("AUTO");
+		});
+
+		it("maps tool_choice required to Gemini ANY mode", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+				tools: [{ type: "function", function: { name: "test_tool", description: "test" } }],
+				tool_choice: "required",
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.toolConfig.functionCallingConfig.mode).toBe("ANY");
+		});
+
+		it("maps tool_choice none — removes tools entirely", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+				tools: [{ type: "function", function: { name: "test_tool", description: "test" } }],
+				tool_choice: "none",
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.tools).toBeUndefined();
+			expect(parsed.toolConfig).toBeUndefined();
+		});
+
+		it("maps specific function tool_choice to ANY with allowedFunctionNames", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+				tools: [{ type: "function", function: { name: "get_weather", description: "test" } }],
+				tool_choice: { type: "function", function: { name: "get_weather" } },
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.toolConfig.functionCallingConfig.mode).toBe("ANY");
+			expect(parsed.toolConfig.functionCallingConfig.allowedFunctionNames).toEqual(["get_weather"]);
+		});
+
+		it("does not add tools when none provided", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [{ role: "user", content: "Hi" }],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			expect(parsed.tools).toBeUndefined();
+			expect(parsed.toolConfig).toBeUndefined();
+		});
+
+		it("converts assistant tool_calls to model functionCall parts", () => {
+			const body: OpenAIRequestBody = {
+				model: "gemini-3.1-flash-lite",
+				messages: [
+					{ role: "user", content: "Create a ticket" },
+					{
+						role: "assistant",
+						content: null,
+						tool_calls: [
+							{
+								id: "call_123",
+								type: "function",
+								function: {
+									name: "create_jira_issue",
+									arguments: '{"summary":"Test ticket"}',
+								},
+							},
+						],
+					},
+					{
+						role: "tool",
+						content: '{"key":"MOL-100"}',
+						name: "create_jira_issue",
+						tool_call_id: "call_123",
+					},
+					{ role: "user", content: "Thanks" },
+				],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			const parsed = JSON.parse(result.body);
+
+			// model turn should have functionCall part
+			const modelTurn = parsed.contents.find(
+				(c: { role: string; parts: Array<{ functionCall?: unknown }> }) =>
+					c.role === "model" && c.parts.some((p: { functionCall?: unknown }) => p.functionCall),
+			);
+			expect(modelTurn).toBeDefined();
+			expect(modelTurn.parts[0].functionCall.name).toBe("create_jira_issue");
+			expect(modelTurn.parts[0].functionCall.args).toEqual({ summary: "Test ticket" });
+		});
+
+		it("strips namespace prefix from model in URL", () => {
+			const body: OpenAIRequestBody = {
+				model: "moltworker/gemini-3.1-flash-lite-preview",
+				messages: [{ role: "user", content: "Hi" }],
+			};
+
+			const result = googleTransformer.transformRequest(
+				body,
+				mockEnv,
+				gatewayBase,
+				"/v1/chat/completions",
+			);
+			expect(result.url).toContain("/models/gemini-3.1-flash-lite-preview:");
+			expect(result.url).not.toContain("moltworker");
+		});
+
 		it("omits systemInstruction when no system messages", () => {
 			const body: OpenAIRequestBody = {
 				model: "gemini-3.1-flash-lite",
@@ -344,6 +571,132 @@ describe("Google (Gemini) Transformer", () => {
 			expect(result.choices[0].message.content).toBeNull();
 			expect(result.choices[0].finish_reason).toBeNull();
 			expect(result.usage?.prompt_tokens).toBe(5);
+		});
+
+		it("extracts functionCall parts as OpenAI tool_calls", () => {
+			const resp = {
+				candidates: [
+					{
+						content: {
+							parts: [
+								{
+									functionCall: {
+										name: "create_jira_issue",
+										args: { summary: "Test ticket", project: "MOL" },
+									},
+								},
+							],
+							role: "model",
+						},
+						finishReason: "STOP",
+					},
+				],
+				usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+
+			expect(result.choices[0].finish_reason).toBe("tool_calls");
+			expect(result.choices[0].message.tool_calls).toBeDefined();
+			expect(result.choices[0].message.tool_calls).toHaveLength(1);
+			const tc = result.choices[0].message.tool_calls![0];
+			expect(tc.type).toBe("function");
+			expect(tc.function.name).toBe("create_jira_issue");
+			expect(JSON.parse(tc.function.arguments)).toEqual({
+				summary: "Test ticket",
+				project: "MOL",
+			});
+			expect(tc.id).toMatch(/^call_/);
+		});
+
+		it("handles mixed text + functionCall parts", () => {
+			const resp = {
+				candidates: [
+					{
+						content: {
+							parts: [
+								{ text: "Let me create that for you." },
+								{
+									functionCall: {
+										name: "create_jira_issue",
+										args: { summary: "Test" },
+									},
+								},
+							],
+							role: "model",
+						},
+						finishReason: "STOP",
+					},
+				],
+				usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+
+			expect(result.choices[0].message.content).toBe("Let me create that for you.");
+			expect(result.choices[0].message.tool_calls).toHaveLength(1);
+			expect(result.choices[0].finish_reason).toBe("tool_calls");
+		});
+
+		it("handles multiple functionCall parts", () => {
+			const resp = {
+				candidates: [
+					{
+						content: {
+							parts: [
+								{ functionCall: { name: "tool_a", args: { x: 1 } } },
+								{ functionCall: { name: "tool_b", args: { y: 2 } } },
+							],
+							role: "model",
+						},
+						finishReason: "STOP",
+					},
+				],
+				usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5, totalTokenCount: 10 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+
+			expect(result.choices[0].message.tool_calls).toHaveLength(2);
+			expect(result.choices[0].message.tool_calls![0].function.name).toBe("tool_a");
+			expect(result.choices[0].message.tool_calls![1].function.name).toBe("tool_b");
+		});
+
+		it("text-only response has no tool_calls", () => {
+			const resp = {
+				candidates: [
+					{
+						content: { parts: [{ text: "Hello!" }], role: "model" },
+						finishReason: "STOP",
+					},
+				],
+				usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3, totalTokenCount: 8 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+
+			expect(result.choices[0].message.tool_calls).toBeUndefined();
+			expect(result.choices[0].finish_reason).toBe("stop");
+		});
+
+		it("handles functionCall with empty args", () => {
+			const resp = {
+				candidates: [
+					{
+						content: {
+							parts: [{ functionCall: { name: "get_status", args: {} } }],
+							role: "model",
+						},
+						finishReason: "STOP",
+					},
+				],
+				usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3, totalTokenCount: 8 },
+			};
+
+			const result = googleTransformer.normalizeResponse(resp);
+
+			expect(result.choices[0].message.tool_calls).toHaveLength(1);
+			expect(result.choices[0].message.tool_calls![0].function.arguments).toBe("{}");
 		});
 
 		it("handles missing candidates field gracefully", () => {

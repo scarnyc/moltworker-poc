@@ -79,8 +79,11 @@ export const MODEL_PREFIX_MAP: ReadonlyArray<Readonly<{ prefix: string; provider
  */
 export function resolveProvider(model: string): ProviderDefinition | undefined {
 	const lowerModel = model.toLowerCase();
+	// Strip namespace prefix (e.g., "moltworker/gemini-..." → "gemini-...")
+	const slashIdx = lowerModel.lastIndexOf("/");
+	const bareModel = slashIdx >= 0 ? lowerModel.slice(slashIdx + 1) : lowerModel;
 	for (const entry of MODEL_PREFIX_MAP) {
-		if (lowerModel.startsWith(entry.prefix)) {
+		if (bareModel.startsWith(entry.prefix)) {
 			return PROVIDERS[entry.provider];
 		}
 	}

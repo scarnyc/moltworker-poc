@@ -19,6 +19,7 @@ import type {
  * - System instruction is a top-level field
  * - Auth via query parameter (key=), not header
  * - Prompt caching is implicit (no code changes needed)
+ * - Tool calling uses functionDeclarations / functionCall / functionResponse
  */
 
 // --- Gemini-native types ---
@@ -29,7 +30,15 @@ interface GeminiContent {
 }
 
 interface GeminiPart {
-	text: string;
+	text?: string;
+	functionCall?: { name: string; args: Record<string, unknown> };
+	functionResponse?: { name: string; response: Record<string, unknown> };
+}
+
+interface GeminiFunctionDeclaration {
+	name: string;
+	description: string;
+	parameters?: unknown;
 }
 
 interface GeminiRequestBody {
@@ -40,11 +49,18 @@ interface GeminiRequestBody {
 		maxOutputTokens?: number;
 		thinkingConfig?: { thinkingLevel: GeminiThinkingLevel };
 	};
+	tools?: Array<{ functionDeclarations: GeminiFunctionDeclaration[] }>;
+	toolConfig?: {
+		functionCallingConfig: {
+			mode: "AUTO" | "ANY" | "NONE";
+			allowedFunctionNames?: string[];
+		};
+	};
 }
 
 interface GeminiCandidate {
 	content: {
-		parts: Array<{ text: string }>;
+		parts: GeminiPart[];
 		role: string;
 	};
 	finishReason: string;
@@ -87,8 +103,20 @@ function mapReasoningEffort(effort: string): GeminiThinkingLevel {
 }
 
 /**
+ * Safely parse JSON, returning null on failure.
+ */
+function tryParseJson(s: string): unknown {
+	try {
+		return JSON.parse(s);
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Convert OpenAI messages to Gemini contents format.
  * Extracts system messages into systemInstruction.
+ * Handles tool_calls on assistant messages and tool role messages.
  */
 function convertToGeminiContents(messages: OpenAIMessage[]): {
 	systemInstruction: { parts: GeminiPart[] } | undefined;
@@ -104,19 +132,65 @@ function convertToGeminiContents(messages: OpenAIMessage[]): {
 			continue;
 		}
 
+		// Assistant messages with tool_calls → model role with functionCall parts
+		if (msg.role === "assistant" && msg.tool_calls && msg.tool_calls.length > 0) {
+			const parts: GeminiPart[] = [];
+			const text = extractText(msg.content);
+			if (text) parts.push({ text });
+			for (const tc of msg.tool_calls) {
+				let parsedArgs: Record<string, unknown> = {};
+				try {
+					parsedArgs = JSON.parse(tc.function.arguments);
+				} catch {
+					console.warn(
+						`[google-transformer] Failed to parse tool_call arguments for ${tc.function.name}`,
+					);
+				}
+				parts.push({ functionCall: { name: tc.function.name, args: parsedArgs } });
+			}
+			if (parts.length > 0) {
+				contents.push({ role: "model", parts });
+			}
+			continue;
+		}
+
+		// Tool result messages → user role with functionResponse parts
+		if (msg.role === "tool") {
+			const text = extractText(msg.content);
+			const raw = tryParseJson(text ?? "");
+			const response: Record<string, unknown> =
+				raw !== null && typeof raw === "object" && !Array.isArray(raw)
+					? (raw as Record<string, unknown>)
+					: { result: text ?? "" };
+
+			const part: GeminiPart = {
+				functionResponse: {
+					name: msg.name ?? "unknown",
+					response,
+				},
+			};
+
+			// Merge into last user content if possible (Gemini requires role alternation)
+			const lastContent = contents[contents.length - 1];
+			if (lastContent && lastContent.role === "user") {
+				lastContent.parts.push(part);
+			} else {
+				contents.push({ role: "user", parts: [part] });
+			}
+			continue;
+		}
+
 		// Map roles: assistant → model, everything else → user
 		const role: "user" | "model" = msg.role === "assistant" ? "model" : "user";
 		const text = extractText(msg.content);
 		if (text === null) continue;
 
-		const content = msg.role === "tool" ? `[Tool result: ${msg.name ?? "unknown"}]\n${text}` : text;
-
 		// Merge consecutive same-role messages (Gemini requires alternation)
 		const lastContent = contents[contents.length - 1];
 		if (lastContent && lastContent.role === role) {
-			lastContent.parts.push({ text: content });
+			lastContent.parts.push({ text });
 		} else {
-			contents.push({ role, parts: [{ text: content }] });
+			contents.push({ role, parts: [{ text }] });
 		}
 	}
 
@@ -192,8 +266,55 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 			geminiBody.generationConfig = generationConfig;
 		}
 
+		// Map OpenAI tools to Gemini functionDeclarations
+		if (body.tools && Array.isArray(body.tools)) {
+			const functionDeclarations: GeminiFunctionDeclaration[] = (
+				body.tools as Record<string, unknown>[]
+			)
+				.filter((t) => t.type === "function" && t.function)
+				.map((t) => {
+					const fn = t.function as Record<string, unknown>;
+					return {
+						name: typeof fn.name === "string" ? fn.name : "",
+						description: typeof fn.description === "string" ? fn.description : "",
+						parameters: fn.parameters,
+					};
+				})
+				.filter((d) => d.name.length > 0);
+
+			if (functionDeclarations.length > 0) {
+				geminiBody.tools = [{ functionDeclarations }];
+			}
+		}
+
+		// Map OpenAI tool_choice to Gemini toolConfig
+		if (body.tool_choice !== undefined && geminiBody.tools) {
+			if (body.tool_choice === "auto") {
+				geminiBody.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
+			} else if (body.tool_choice === "none") {
+				geminiBody.tools = undefined;
+				geminiBody.toolConfig = undefined;
+			} else if (body.tool_choice === "required") {
+				geminiBody.toolConfig = { functionCallingConfig: { mode: "ANY" } };
+			} else if (typeof body.tool_choice === "object" && body.tool_choice !== null) {
+				const tc = body.tool_choice as Record<string, unknown>;
+				const fn = tc.function as Record<string, unknown> | undefined;
+				if (fn?.name && typeof fn.name === "string") {
+					geminiBody.toolConfig = {
+						functionCallingConfig: {
+							mode: "ANY",
+							allowedFunctionNames: [fn.name],
+						},
+					};
+				}
+			}
+		}
+
 		// Google AI Studio: auth via query param, model in URL path
-		const model = body.model;
+		// Strip namespace prefix (e.g., "moltworker/gemini-..." → "gemini-...")
+		const rawModel = body.model;
+		const slashIdx = rawModel.lastIndexOf("/");
+		const model = slashIdx >= 0 ? rawModel.slice(slashIdx + 1) : rawModel;
 		const url = `${gatewayBase}/google-ai-studio/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${env.GOOGLE_AI_KEY}`;
 
 		return {
@@ -213,10 +334,27 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 		const resp = responseBody as GeminiResponseBody;
 
 		const firstCandidate = resp.candidates?.[0];
-		const textContent = firstCandidate?.content?.parts
-			?.filter((p) => p.text)
+		const parts = firstCandidate?.content?.parts ?? [];
+
+		const textContent = parts
+			.filter((p): p is GeminiPart & { text: string } => typeof p.text === "string")
 			.map((p) => p.text)
 			.join("");
+
+		// Extract functionCall parts → OpenAI tool_calls format
+		const functionCalls = parts
+			.filter(
+				(p): p is GeminiPart & { functionCall: { name: string; args: Record<string, unknown> } } =>
+					p.functionCall !== undefined && typeof p.functionCall.name === "string",
+			)
+			.map((p) => ({
+				id: `call_${crypto.randomUUID()}`,
+				type: "function" as const,
+				function: {
+					name: p.functionCall.name,
+					arguments: JSON.stringify(p.functionCall.args ?? {}),
+				},
+			}));
 
 		const promptTokens = resp.usageMetadata?.promptTokenCount ?? 0;
 		const completionTokens = resp.usageMetadata?.candidatesTokenCount ?? 0;
@@ -233,8 +371,11 @@ export const googleTransformer: RequestTransformer & ResponseNormalizer = {
 					message: {
 						role: "assistant",
 						content: textContent || null,
+						...(functionCalls.length > 0 ? { tool_calls: functionCalls } : {}),
 					},
-					finish_reason: mapFinishReason(firstCandidate?.finishReason),
+					// Gemini uses "STOP" for both text and function calls — discriminate by presence
+					finish_reason:
+						functionCalls.length > 0 ? "tool_calls" : mapFinishReason(firstCandidate?.finishReason),
 				},
 			],
 			usage: {
