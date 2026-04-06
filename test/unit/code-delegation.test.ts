@@ -57,6 +57,7 @@ function makeEnv(overrides: Partial<Env & { R2_WORKSPACE: R2Bucket }> = {}): Env
 		R2_SESSIONS: {} as R2Bucket,
 		R2_WORKSPACE: makeR2Mock(),
 		CONTAINERS: {},
+		CODE_CONTAINERS: {},
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		OPENAI_API_KEY: "sk-test",
 		ATLASSIAN_API_TOKEN: "test-atlassian",
