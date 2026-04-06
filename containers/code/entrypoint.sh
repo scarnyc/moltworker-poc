@@ -15,6 +15,14 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# Health check server — @cloudflare/containers health-checks TCP port 33
+# after start(). Without a listener, it retries for 8s then throws
+# "there is no container instance that can be provided to this durable object".
+# ---------------------------------------------------------------------------
+node -e "require('http').createServer((q,s)=>{s.writeHead(200);s.end('ok')}).listen(33)" &
+HEALTH_PID=$!
+
+# ---------------------------------------------------------------------------
 # Required environment variables
 # ---------------------------------------------------------------------------
 required_vars=(
