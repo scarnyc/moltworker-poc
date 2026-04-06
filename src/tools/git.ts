@@ -8,21 +8,20 @@
  * Flow:
  *   1. Read patch from R2 workspace at ${sessionId}/.task/patch.diff
  *   2. Validate patch (no credentials, size cap)
- *   3. Call executeGitPush from code-delegation.ts
+ *   3. Call executeGitPush from git-push.ts
  *   4. Return result summary
  *
  * Invariants enforced:
  *   - #1: Patch scanned for credentials before forwarding
- *   - #2: Audit trail via code-delegation handler
+ *   - #2: Audit trail via git-push handler
  *   - #8: CODE_DEPLOY_KEY never enters the container
  *   - #8: validateEgressUrl called in executeGitPush before GitHub API fetch (Invariant #8)
  */
 
 import { z } from "zod";
-import { executeGitPush } from "../handlers/code-delegation";
+import { executeGitPush } from "../handlers/git-push";
 import { containsCredential, filterCredentials } from "../security/credential-filter";
 import type { Env } from "../types";
-// Note: This tool delegates fetch() to executeGitPush() in code-delegation.ts.
 // validateEgressUrl() is called there (Invariant #8), not here — see code-delegation.ts.
 
 export const GitPushSchema = z.object({

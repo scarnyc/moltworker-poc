@@ -52,89 +52,9 @@ describe("Tool Policy Engine", () => {
 				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "send_telegram_message", { text: "hello" }),
 			).toBe("allow");
 		});
-
-		it("should return 'ask' for delegate_code_task with safe commands", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "git status",
-				}),
-			).toBe("ask");
-		});
-	});
-
-	describe("conditional rules — delegate_code_task", () => {
-		it("should deny rm -rf / command", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "rm -rf /",
-				}),
-			).toBe("deny");
-		});
-
-		it("should deny mkfs commands", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "mkfs.ext4 /dev/sda1",
-				}),
-			).toBe("deny");
-		});
-
-		it("should deny dd if= commands", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "dd if=/dev/zero of=/dev/sda",
-				}),
-			).toBe("deny");
-		});
-
-		it("should deny .ssh/id_ credential file access", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "cat ~/.ssh/id_rsa",
-				}),
-			).toBe("deny");
-		});
-
-		it("should deny .aws/credentials access", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "cat ~/.aws/credentials",
-				}),
-			).toBe("deny");
-		});
-
-		it("should deny .env file access", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "cat .env",
-				}),
-			).toBe("deny");
-		});
-
-		it("should not false-positive on .environment or .envrc-like strings", () => {
-			// .env\b should match ".env" but not ".environment"
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "cat .environment",
-				}),
-			).toBe("ask");
-		});
-
-		it("should fall through to base mode when no conditional rule matches", () => {
-			expect(
-				evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {
-					command: "ls -la",
-				}),
-			).toBe("ask");
-		});
 	});
 
 	describe("conditional rule edge cases", () => {
-		it("should handle missing field gracefully", () => {
-			// delegate_code_task conditional rules check 'command' field — if absent, no match
-			expect(evaluateToolPolicy(DEFAULT_TOOL_POLICY, "delegate_code_task", {})).toBe("ask");
-		});
-
 		it("deny-always-wins: conditional allow cannot override base deny", () => {
 			const policy = {
 				dangerous_tool: {
@@ -268,7 +188,6 @@ describe("Tool Policy Engine", () => {
 				"send_email",
 				"create_calendar_event",
 				"send_telegram_message",
-				"delegate_code_task",
 				"git_push",
 				"batch_web_action",
 				"browser_navigate",

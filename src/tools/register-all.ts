@@ -23,7 +23,6 @@ import {
 import { checkConfirmationTool } from "./check-confirmation";
 import { queryLibraryDocsTool, resolveLibraryIdTool } from "./context7";
 import { getCurrentDatetimeTool } from "./datetime";
-import { delegateCodeTaskTool } from "./delegate-code-task";
 import { gitPushTool } from "./git";
 import { docsAppendTool, docsCreateTool, docsReadTool, docsUpdateTool } from "./google-docs";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
@@ -116,9 +115,6 @@ const ALL_TOOLS: ToolDefinition[] = [
 
 	// Telegram (1 tool)
 	asToolDef(sendTelegramMessageTool, "telegram"),
-
-	// Code Container (1 tool)
-	asToolDef(delegateCodeTaskTool, "code-container"),
 
 	// Git (1 tool)
 	asToolDef(gitPushTool, "git"),

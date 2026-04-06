@@ -43,7 +43,6 @@ export const DEFAULT_TOOL_BUDGETS: Readonly<Record<string, number>> = Object.fre
 	create_calendar_event: 3,
 	send_telegram_message: 10,
 	git_push: 2,
-	delegate_code_task: 3,
 	batch_web_action: 3,
 	propose_action_plan: 5,
 	schedule_task: 5,

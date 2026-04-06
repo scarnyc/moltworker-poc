@@ -98,7 +98,7 @@ interface ChatCompletionResponse {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_MAX_ITERATIONS = 15;
-const DEFAULT_MODEL = "gpt-5.4";
+const DEFAULT_MODEL = "gpt-5.4-mini";
 
 /** Rough chars-per-token ratio for estimating context usage */
 const CHARS_PER_TOKEN = 4;

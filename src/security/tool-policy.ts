@@ -57,25 +57,6 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// Telegram
 	send_telegram_message: { approvalMode: "allow", owaspCategory: "notification" },
 
-	// Code Container — conditional rules block destructive commands and credential file access
-	delegate_code_task: {
-		approvalMode: "ask",
-		owaspCategory: "code-execution",
-		conditionalRules: [
-			// Destructive command patterns (Rampart)
-			{ field: "command", pattern: "rm\\s+-rf\\s+/", action: "deny" },
-			{ field: "command", pattern: "mkfs\\.", action: "deny" },
-			{ field: "command", pattern: "dd\\s+if=", action: "deny" },
-			{ field: "command", pattern: ":\\(\\)\\{\\s*:\\|:\\s*&\\s*\\};:", action: "deny" }, // fork bomb
-			// Path traversal (Invariant #12)
-			{ field: "command", pattern: "\\.\\./", action: "deny" },
-			// Credential file access patterns (Rampart)
-			{ field: "command", pattern: "\\.ssh/id_", action: "deny" },
-			{ field: "command", pattern: "\\.aws/credentials", action: "deny" },
-			{ field: "command", pattern: "\\.env\\b", action: "deny" },
-		],
-	},
-
 	// Git — SSRF defense on repo: Zod schema rejects colons (^[a-zA-Z0-9_.\/-]+$),
 	// so https:// URLs never reach policy. If schema is broadened to accept URLs,
 	// add back: { field: "repo", pattern: "^https?://localhost", action: "deny" }

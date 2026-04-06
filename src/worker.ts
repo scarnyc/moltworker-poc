@@ -6,7 +6,6 @@ import type { Env } from "./types";
 
 // Re-export Container DO classes — Wrangler requires them from the entrypoint
 export { OpenClawContainer } from "./container/openclaw-do";
-export { CodeContainer } from "./container/code-do";
 export { SessionDO } from "./session/session-do";
 
 import { renderBoardHtml } from "./board/board-html";
@@ -40,11 +39,13 @@ import {
 	handleWebcrawlApprovalConsume,
 	handleWebcrawlApprovalRequest,
 } from "./handlers/webcrawl-approval";
+import { bodyLimit } from "hono/body-limit";
 import { auditMiddleware } from "./middleware/audit";
 import { boardAuth } from "./middleware/board-auth";
 import { jwtValidationMiddleware } from "./middleware/jwt-validation";
 import { createPolicyFreezeMiddleware } from "./middleware/policy-freeze";
 import { requestIdMiddleware } from "./middleware/request-id";
+import { securityHeaders } from "./middleware/security-headers";
 import { sandboxAuth } from "./security/sandbox-auth";
 import { registerAllTools } from "./tools/register-all";
 
@@ -74,6 +75,9 @@ app.use("*", requestIdMiddleware);
 // Policy freeze — must run before any route that reads c.get("policy") (Invariant #6)
 const { middleware: policyFreezeMiddleware } = createPolicyFreezeMiddleware();
 app.use("*", policyFreezeMiddleware);
+
+// Request body size limit — 1MB (defense-in-depth against oversized payloads)
+app.use("*", bodyLimit({ maxSize: 1024 * 1024 }));
 
 // Health check — public (returns only {"status":"ok"}, no sensitive data)
 app.get("/api/health", healthHandler);
@@ -108,6 +112,11 @@ app.use("/api/admin/*", jwtValidationMiddleware);
 app.get("/api/admin/audit/export", auditMiddleware, adminAuth(), handleAuditExport);
 app.post("/api/admin/memory/observe", adminAuth(), handleMemoryObserve);
 app.get("/api/admin/memory/search", adminAuth(), handleMemorySearch);
+
+// Security headers — browser-facing routes only (CSP, X-Frame-Options, etc.)
+app.use("/board", securityHeaders());
+app.use("/board/*", securityHeaders());
+app.use("/control/*", securityHeaders());
 
 // Board routes — Kanban UI + REST API (bearer token auth via BOARD_AUTH_TOKEN)
 app.get("/board", boardAuth(), (c) => c.html(renderBoardHtml()));
