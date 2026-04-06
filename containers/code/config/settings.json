@@ -8,7 +8,18 @@
 			"Bash(curl:*)",
 			"Bash(wget:*)",
 			"Bash(nc:*)",
-			"Bash(ncat:*)"
+			"Bash(ncat:*)",
+			"Bash(python*:*)",
+			"Bash(python3:*)",
+			"Bash(node:*)",
+			"Bash(npx:*)",
+			"Bash(pip:*)",
+			"Bash(pip3:*)",
+			"Bash(git push:*)",
+			"Bash(git remote:*)",
+			"Bash(git fetch:*)",
+			"Bash(git pull:*)",
+			"Bash(git clone:*)"
 		]
 	}
 }

@@ -64,6 +64,14 @@ r2_download() {
 
 r2_upload() {
   local key="$1" file="$2"
+  # Invariant #4: enforce per-file size cap (5 MB) to prevent unbounded R2 writes
+  local MAX_UPLOAD_BYTES=5242880
+  local file_size
+  file_size=$(stat -c%s "${file}" 2>/dev/null || echo 0)
+  if [ "${file_size}" -gt "${MAX_UPLOAD_BYTES}" ]; then
+    echo "WARN: Skipping upload of ${key} — file too large (${file_size} bytes > ${MAX_UPLOAD_BYTES})" >&2
+    return 1
+  fi
   curl -sS -f --max-time 30 \
     -X PUT "${R2_ENDPOINT}/${R2_BUCKET}/${key}" \
     -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \

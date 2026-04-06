@@ -651,7 +651,32 @@ async function handleAnthropicPassthrough(
 			}
 		}
 
-		// Return response as-is — Claude Code expects Anthropic format
+		// Invariants #1, #10: scrub credentials and PII from non-streaming responses.
+		// Streaming responses bypass filtering (matches existing TODO for SSE normalization).
+		if (response.ok && !isStreaming) {
+			try {
+				const responseBody = (await response.json()) as Record<string, unknown>;
+				// Anthropic format: { content: [{ type: "text", text: "..." }, ...] }
+				if (Array.isArray(responseBody.content)) {
+					for (const block of responseBody.content) {
+						const b = block as Record<string, unknown>;
+						if (typeof b.text === "string") {
+							b.text = scrubPii(filterCredentials(b.text));
+						}
+					}
+				}
+				return c.json(responseBody, 200);
+			} catch (normalizeErr) {
+				console.error(
+					`[${requestId}] Anthropic passthrough filtering failed, returning raw:`,
+					normalizeErr instanceof Error ? normalizeErr.message : normalizeErr,
+				);
+				// Fall through to raw response — better than blocking the call entirely
+			}
+		}
+
+		// Streaming or fallback: return response as-is
+		// TODO: implement SSE stream filtering for Anthropic (same gap as main proxy path)
 		return new Response(response.body, {
 			status: response.status,
 			headers: {
