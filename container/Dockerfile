@@ -5,7 +5,7 @@
 # ---------------------------------------------------------------------------
 FROM node:24-bookworm AS ui-builder
 RUN npm install -g pnpm
-RUN git clone --depth 1 --branch v2026.3.22 https://github.com/openclaw/openclaw.git /tmp/openclaw \
+RUN git clone --depth 1 --branch v2026.3.28 https://github.com/openclaw/openclaw.git /tmp/openclaw \
     || git clone --depth 1 https://github.com/openclaw/openclaw.git /tmp/openclaw
 WORKDIR /tmp/openclaw
 RUN pnpm install --frozen-lockfile || pnpm install
@@ -32,7 +32,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # OpenClaw (skill framework + shell environment)
 # Pin to explicit version; to upgrade, change version + echo string to bust Docker layer cache
 # TODO: Add --check-integrity or verify SHA for supply chain security
-RUN npm install -g openclaw@2026.3.22 && echo "openclaw-pin-2026-03-22"
+RUN npm install -g openclaw@2026.3.28 && echo "openclaw-pin-2026-03-28"
 
 # Copy pre-built Control UI assets from builder stage
 COPY --from=ui-builder /tmp/openclaw/dist/control-ui /usr/local/lib/node_modules/openclaw/dist/control-ui
