@@ -53,6 +53,7 @@ Read tools/board.md for details.
 - schedule_task — schedule a future follow-up or recurring check (HITL required)
 - list_scheduled_tasks — list active scheduled tasks
 - cancel_scheduled_task — cancel a scheduled task
+- set_proactive_mode — pause or resume Worker-level proactive alerts and quick-scans
 - Skill: proactive-check — lightweight follow-up checker (use with schedule_task)
 Read tools/scheduling.md for details.
 
@@ -68,4 +69,4 @@ Read ONLY what the current task needs:
 - tools/docs.md — resolve_library_id, query_library_docs
 - tools/datetime.md — get_current_datetime
 - tools/board.md — board task management (5 tools)
-- tools/scheduling.md — schedule_task, proactive-check skill (3 tools)
+- tools/scheduling.md — schedule_task, proactive-check skill (4 tools)
