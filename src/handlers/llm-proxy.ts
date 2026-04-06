@@ -46,7 +46,7 @@ export const LLM_PROXY_STREAM_TIMEOUT_MS = 300_000; // 5 minutes
  * - Google (gemini-*) — OpenAI ↔ generateContent conversion
  */
 
-/** Allowlisted OpenAI API paths — only these paths are forwarded to AI Gateway. */
+/** Allowlisted LLM API paths — only these paths are forwarded to AI Gateway. */
 export const ALLOWED_LLM_PATHS = new Set([
 	"/v1/chat/completions",
 	"/chat/completions", // OpenClaw omits /v1/ prefix
@@ -54,6 +54,7 @@ export const ALLOWED_LLM_PATHS = new Set([
 	"/responses", // OpenClaw may omit /v1/ prefix
 	"/v1/embeddings",
 	"/v1/models",
+	"/v1/messages", // Anthropic Messages API (native passthrough for Claude Code)
 ]);
 
 /**
@@ -113,6 +114,15 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			`[${requestId}] llm_proxy: blocked disallowed path="${pathSuffix}" (raw="${rawSuffix}" url="${url.pathname}")`,
 		);
 		return c.json({ error: `Disallowed LLM API path: ${pathSuffix}` }, 400);
+	}
+
+	// ---------------------------------------------------------------------------
+	// Anthropic-native passthrough — Claude Code sends Anthropic Messages API
+	// format directly. Skip the OpenAI→Anthropic transformation, inject real
+	// ANTHROPIC_API_KEY, and forward to AI Gateway's /anthropic/v1/messages.
+	// ---------------------------------------------------------------------------
+	if (pathSuffix === "/v1/messages") {
+		return handleAnthropicPassthrough(c, body, requestId, auditLogger);
 	}
 
 	// 3. Validate and resolve provider from model name in request body
@@ -532,6 +542,156 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 			// Best-effort
 		}
 
+		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Anthropic-native passthrough for Claude Code containers
+// ---------------------------------------------------------------------------
+
+/**
+ * Handle Anthropic Messages API requests (POST /v1/messages) from Claude Code.
+ *
+ * Claude Code sends requests in Anthropic format natively. Instead of converting
+ * to OpenAI format and back, we inject the real ANTHROPIC_API_KEY and forward
+ * directly to AI Gateway's /anthropic/v1/messages endpoint.
+ *
+ * Security: same as the main proxy — container never sees the real API key.
+ * Auth is pre-validated by sandboxAuth() middleware.
+ */
+async function handleAnthropicPassthrough(
+	c: Context<{ Bindings: Env }>,
+	body: Record<string, unknown>,
+	requestId: string,
+	auditLogger: AuditLogger,
+): Promise<Response> {
+	const gatewayBase = c.env.AI_GATEWAY_BASE ?? c.env.AI_GATEWAY_URL?.replace(/\/openai$/, "");
+	if (!gatewayBase) {
+		return c.json({ error: "LLM proxy misconfigured: no AI Gateway URL" }, 500);
+	}
+
+	const model = typeof body.model === "string" ? body.model : "unknown";
+	const isStreaming = !!body.stream;
+
+	console.log(
+		`[${requestId}] llm_proxy_anthropic_passthrough: model="${model}" stream=${isStreaming}`,
+	);
+
+	// Audit the request (Invariant #2)
+	try {
+		await auditLogger.logBestEffort({
+			request_id: requestId,
+			action: "llm_proxy_request",
+			actor: "sandbox",
+			details: JSON.stringify({
+				model,
+				provider: "anthropic",
+				path: "/v1/messages",
+				stream: isStreaming,
+				passthrough: true,
+			}),
+		});
+	} catch {
+		// Best-effort
+	}
+
+	const targetUrl = `${gatewayBase}/anthropic/v1/messages`;
+	const headers: Record<string, string> = {
+		"Content-Type": "application/json",
+		"anthropic-version": "2023-06-01",
+		"x-api-key": c.env.ANTHROPIC_API_KEY,
+		"cf-aig-authorization": `Bearer ${c.env.CF_AIG_TOKEN}`,
+	};
+
+	// Preserve beta headers from the original request (e.g., prompt caching)
+	const betaHeader = c.req.header("anthropic-beta");
+	if (betaHeader) {
+		headers["anthropic-beta"] = betaHeader;
+	}
+
+	const timeoutMs = isStreaming ? LLM_PROXY_STREAM_TIMEOUT_MS : LLM_PROXY_TIMEOUT_MS;
+	const controller = new AbortController();
+	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+	try {
+		const response = await withSpan(
+			"llm.proxy.anthropic_passthrough",
+			{
+				[SpanAttr.LLM_PROVIDER]: "anthropic",
+				[SpanAttr.LLM_MODEL]: model,
+				[SpanAttr.LLM_PATH]: "/v1/messages",
+				[SpanAttr.LLM_STREAM]: isStreaming,
+				[SpanAttr.REQUEST_ID]: requestId,
+			},
+			async (span) => {
+				const resp = await fetch(targetUrl, {
+					method: "POST",
+					headers,
+					body: JSON.stringify(body),
+					signal: controller.signal,
+				});
+				span.setAttribute(SpanAttr.LLM_STATUS_CODE, resp.status);
+				return resp;
+			},
+		);
+		clearTimeout(timeoutId);
+
+		// Audit success (Invariant #2)
+		if (response.ok) {
+			try {
+				await auditLogger.logBestEffort({
+					request_id: requestId,
+					action: isStreaming ? "llm_proxy_stream_success" : "llm_proxy_success",
+					actor: "sandbox",
+					details: JSON.stringify({ model, provider: "anthropic", passthrough: true }),
+				});
+			} catch {
+				// Best-effort
+			}
+		}
+
+		// Invariants #1, #10: scrub credentials and PII from non-streaming responses.
+		// Streaming responses bypass filtering (matches existing TODO for SSE normalization).
+		if (response.ok && !isStreaming) {
+			try {
+				const responseBody = (await response.json()) as Record<string, unknown>;
+				// Anthropic format: { content: [{ type: "text", text: "..." }, ...] }
+				if (Array.isArray(responseBody.content)) {
+					for (const block of responseBody.content) {
+						const b = block as Record<string, unknown>;
+						if (typeof b.text === "string") {
+							b.text = scrubPii(filterCredentials(b.text));
+						}
+					}
+				}
+				return c.json(responseBody, 200);
+			} catch (normalizeErr) {
+				console.error(
+					`[${requestId}] Anthropic passthrough filtering failed, returning raw:`,
+					normalizeErr instanceof Error ? normalizeErr.message : normalizeErr,
+				);
+				// Fall through to raw response — better than blocking the call entirely
+			}
+		}
+
+		// Streaming or fallback: return response as-is
+		// TODO: implement SSE stream filtering for Anthropic (same gap as main proxy path)
+		return new Response(response.body, {
+			status: response.status,
+			headers: {
+				"Content-Type": response.headers.get("Content-Type") ?? "application/json",
+			},
+		});
+	} catch (error) {
+		clearTimeout(timeoutId);
+
+		if (error instanceof DOMException && error.name === "AbortError") {
+			return c.json({ error: `LLM request timed out after ${timeoutMs / 1000}s` }, 504);
+		}
+
+		const message = filterCredentials(error instanceof Error ? error.message : "Unknown error");
+		console.error(`[${requestId}] llm_proxy_anthropic_passthrough_error: ${message}`);
 		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
 	}
 }

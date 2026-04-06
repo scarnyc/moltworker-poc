@@ -18,6 +18,7 @@ export type Env = {
 	R2_SESSIONS: R2Bucket;
 	R2_WORKSPACE: R2Bucket; // Code Container task workspace
 	CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (OpenClawContainer DO)
+	CODE_CONTAINERS: DurableObjectNamespace; // Cloudflare Containers binding (CodeContainer DO)
 	SESSIONS_DO: DurableObjectNamespace; // SessionDO binding — one instance per chatId
 	BROWSER: BrowserWorker; // Cloudflare Browser Rendering binding
 

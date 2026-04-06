@@ -39,9 +39,18 @@ class_name = "OpenClawContainer"
 image = "./container/Dockerfile"
 instance_type = "basic"  # 1/4 vCPU, 1 GiB memory, 4 GB disk (lite=256MiB is too small for Node+OpenClaw+Python)
 
+[[containers]]
+class_name = "CodeContainer"
+image = "./containers/code/Dockerfile"
+instance_type = "basic"
+
 [[durable_objects.bindings]]
 name = "CONTAINERS"
 class_name = "OpenClawContainer"
+
+[[durable_objects.bindings]]
+name = "CODE_CONTAINERS"
+class_name = "CodeContainer"
 
 [[durable_objects.bindings]]
 name = "SESSIONS_DO"
@@ -54,6 +63,10 @@ new_sqlite_classes = ["OpenClawContainer"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["SessionDO"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["CodeContainer"]
 
 [ai]
 binding = "AI"

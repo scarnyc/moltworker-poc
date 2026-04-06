@@ -114,11 +114,16 @@ export async function handleCodeDelegation(
 
 		// Spawn Code Container
 		const containerEnv: CodeContainerEnv = {
-			CONTAINERS: env.CONTAINERS,
+			CODE_CONTAINERS: env.CODE_CONTAINERS,
 			R2_WORKSPACE: (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			ENVIRONMENT: env.ENVIRONMENT,
 			WORKER_URL: env.WORKER_URL,
+			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
+			R2_ACCESS_KEY_ID: (env as Record<string, unknown>).R2_ACCESS_KEY_ID as string | undefined,
+			R2_SECRET_ACCESS_KEY: (env as Record<string, unknown>).R2_SECRET_ACCESS_KEY as
+				| string
+				| undefined,
 		};
 		const { sessionId } = await _spawnFn(containerEnv, request.task, request.repo);
 
