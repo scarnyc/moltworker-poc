@@ -25,7 +25,11 @@ export async function setProactiveMode(
 ): Promise<{ content: string }> {
 	const input = SetProactiveModeSchema.parse(args);
 
-	await env.KV.put(PROACTIVE_MODE_KV_KEY, input.mode);
+	await env.KV.put(
+		PROACTIVE_MODE_KV_KEY,
+		input.mode,
+		input.mode === "paused" ? { expirationTtl: 86400 } : undefined,
+	);
 
 	return {
 		content: JSON.stringify({

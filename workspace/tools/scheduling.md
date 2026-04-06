@@ -27,6 +27,7 @@ Pause or resume Worker-level proactive alerts and quick-scan container sessions.
 - Policy: allow
 - Use `"paused"` when Chief asks you to stop proactive updates
 - Use `"active"` to resume them
+- Paused mode auto-expires after 24 hours
 
 ## Proactive-Check Skill
 

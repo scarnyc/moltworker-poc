@@ -240,8 +240,15 @@ export async function checkProactiveAlerts(
 	},
 ): Promise<{ alertsSent: boolean; reason?: string }> {
 	try {
-		// KV toggle — skip when agent has paused proactive mode
-		const mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
+		// KV toggle — skip when agent has paused proactive mode (fail-open on KV error)
+		let mode: string | null = null;
+		try {
+			mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
+		} catch (kvErr) {
+			console.error(
+				`[scheduled] checkProactiveAlerts KV gate check failed (defaulting to active): ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
 		if (mode === "paused") {
 			return { alertsSent: false, reason: "paused" };
 		}
@@ -361,9 +368,19 @@ export async function handleQuickScan(env: Env, _ctx: ExecutionContext): Promise
 		const currentHour = new Date().getUTCHours();
 		if (!QUICK_SCAN_UTC_HOURS.includes(currentHour)) return;
 
-		// KV toggle — skip when agent has paused proactive mode
-		const mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
-		if (mode === "paused") return;
+		// KV toggle — skip when agent has paused proactive mode (fail-open on KV error)
+		let mode: string | null = null;
+		try {
+			mode = await env.KV.get(PROACTIVE_MODE_KV_KEY);
+		} catch (kvErr) {
+			console.error(
+				`[scheduled] handleQuickScan KV gate check failed (defaulting to active): ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`,
+			);
+		}
+		if (mode === "paused") {
+			console.log("[scheduled] handleQuickScan skipped — proactive mode paused");
+			return;
+		}
 
 		// KV dedup — prevent duplicate runs in the same hour window
 		const dedupKey = `quick-scan:${new Date().toISOString().slice(0, 13).replace("T", "-")}`;

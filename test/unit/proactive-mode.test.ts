@@ -18,22 +18,22 @@ function makeKv() {
 }
 
 describe("set_proactive_mode", () => {
-	it("sets KV to 'paused' and returns confirmation", async () => {
+	it("sets KV to 'paused' with 24h TTL and returns confirmation", async () => {
 		const kv = makeKv();
 		const result = await setProactiveMode({ mode: "paused" }, { KV: kv as unknown as KVNamespace });
 
-		expect(kv.put).toHaveBeenCalledWith(PROACTIVE_MODE_KV_KEY, "paused");
+		expect(kv.put).toHaveBeenCalledWith(PROACTIVE_MODE_KV_KEY, "paused", { expirationTtl: 86400 });
 		const parsed = JSON.parse(result.content);
 		expect(parsed.status).toBe("ok");
 		expect(parsed.mode).toBe("paused");
 		expect(parsed.message).toContain("paused");
 	});
 
-	it("sets KV to 'active' and returns confirmation", async () => {
+	it("sets KV to 'active' without TTL and returns confirmation", async () => {
 		const kv = makeKv();
 		const result = await setProactiveMode({ mode: "active" }, { KV: kv as unknown as KVNamespace });
 
-		expect(kv.put).toHaveBeenCalledWith(PROACTIVE_MODE_KV_KEY, "active");
+		expect(kv.put).toHaveBeenCalledWith(PROACTIVE_MODE_KV_KEY, "active", undefined);
 		const parsed = JSON.parse(result.content);
 		expect(parsed.status).toBe("ok");
 		expect(parsed.mode).toBe("active");
