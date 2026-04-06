@@ -57,7 +57,6 @@ function makeEnv(overrides: Partial<Env & { R2_WORKSPACE: R2Bucket }> = {}): Env
 		R2_SESSIONS: {} as R2Bucket,
 		R2_WORKSPACE: makeR2Mock(),
 		CONTAINERS: {},
-		CODE_CONTAINERS: {},
 		SANDBOX_AUTH_TOKEN: "test-sandbox-token",
 		OPENAI_API_KEY: "sk-test",
 		ATLASSIAN_API_TOKEN: "test-atlassian",
@@ -108,10 +107,37 @@ describe("handleCodeDelegation", () => {
 		spawnFn = vi.fn().mockResolvedValue({ containerId: "c-123", sessionId: "code-abc12345" });
 	});
 
-	// NOTE: HITL #1 (task approval) is handled by MCP server's ask-tier gate,
-	// not inside handleCodeDelegation. The handler spawns immediately.
+	it("requires HITL approval before spawning container", async () => {
+		const confirmFn = makeConfirmFn("denied");
+		const env = makeEnv();
 
-	it("spawns Code Container immediately (task HITL handled by MCP server)", async () => {
+		const result = await handleCodeDelegation(
+			env,
+			{ task: "Fix the bug in parser", repo: "org/repo" },
+			confirmFn,
+			spawnFn as SpawnFn,
+		);
+
+		expect(confirmFn).toHaveBeenCalledOnce();
+		expect(result.status).toBe("denied");
+		expect(result.pushed).toBe(false);
+	});
+
+	it("does not spawn container if HITL denies task", async () => {
+		const confirmFn = makeConfirmFn("denied");
+		const env = makeEnv();
+
+		await handleCodeDelegation(
+			env,
+			{ task: "Fix the bug in parser", repo: "org/repo" },
+			confirmFn,
+			spawnFn as SpawnFn,
+		);
+
+		expect(spawnFn).not.toHaveBeenCalled();
+	});
+
+	it("spawns Code Container after HITL approval", async () => {
 		const confirmFn = makeConfirmFn("approved");
 		const r2 = makeR2Mock({ statusText: "done" });
 		const env = makeEnv({ R2_WORKSPACE: r2 });
@@ -127,8 +153,23 @@ describe("handleCodeDelegation", () => {
 		expect(result.status).toBe("completed");
 	});
 
-	it("sends diff summary to Telegram for push approval", async () => {
-		const { fn: confirmFn, spy } = makeConfirmFnSequence("denied");
+	it("returns status=running when confirmation is pending", async () => {
+		const confirmFn = makeConfirmFn("pending");
+		const env = makeEnv();
+
+		const result = await handleCodeDelegation(
+			env,
+			{ task: "Refactor the auth module", repo: "org/repo" },
+			confirmFn,
+			spawnFn as SpawnFn,
+		);
+
+		expect(result.status).toBe("running");
+		expect(spawnFn).not.toHaveBeenCalled();
+	});
+
+	it("sends diff summary to Telegram for push approval (calls confirmation twice)", async () => {
+		const { fn: confirmFn, spy } = makeConfirmFnSequence("approved", "denied");
 		const diffJson = JSON.stringify({
 			hasChanges: true,
 			fileCount: 2,
@@ -146,12 +187,11 @@ describe("handleCodeDelegation", () => {
 			spawnFn as SpawnFn,
 		);
 
-		// Only one confirmation call now — push approval (task HITL handled by MCP server)
-		expect(spy).toHaveBeenCalledTimes(1);
+		expect(spy).toHaveBeenCalledTimes(2);
 	});
 
-	it("does NOT push without push HITL approval", async () => {
-		const { fn: confirmFn } = makeConfirmFnSequence("denied");
+	it("does NOT push without second HITL approval", async () => {
+		const { fn: confirmFn } = makeConfirmFnSequence("approved", "denied");
 		const diffJson = JSON.stringify({
 			hasChanges: true,
 			fileCount: 1,
@@ -240,10 +280,9 @@ describe("handleCodeDelegation", () => {
 	});
 
 	it("audit-logs delegation request", async () => {
-		const confirmFn = makeConfirmFn("approved");
+		const confirmFn = makeConfirmFn("denied");
 		const db = makeD1Mock();
-		const r2 = makeR2Mock({ statusText: "done" }); // no changes
-		const env = makeEnv({ DB: db as unknown as D1Database, R2_WORKSPACE: r2 });
+		const env = makeEnv({ DB: db as unknown as D1Database });
 
 		await handleCodeDelegation(
 			env,
@@ -260,7 +299,7 @@ describe("handleCodeDelegation", () => {
 	});
 
 	it("audit-logs result after completion", async () => {
-		const { fn: confirmFn } = makeConfirmFnSequence("denied");
+		const { fn: confirmFn } = makeConfirmFnSequence("approved", "denied");
 		const diffJson = JSON.stringify({
 			hasChanges: true,
 			fileCount: 1,
@@ -326,7 +365,7 @@ describe("handleCodeDelegation", () => {
 
 		expect(result.status).toBe("completed");
 		expect(result.pushed).toBe(false);
-		// No confirmation calls — task HITL handled by MCP server, no push needed for zero changes
-		expect(confirmFn).not.toHaveBeenCalled();
+		// Only one confirmation call (no push approval needed)
+		expect(confirmFn).toHaveBeenCalledOnce();
 	});
 });

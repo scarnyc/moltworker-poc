@@ -82,23 +82,43 @@ export async function handleCodeDelegation(
 			}),
 		});
 
-		// NOTE: HITL #1 (task approval) is handled by the MCP server's ask-tier gate
-		// before this handler runs. Adding a second requestConfirmation here created
-		// a double-gate that broke deferred execution (infinite HITL chain).
-		// Only HITL #2 (push approval) remains in this handler.
+		// HITL #1: Approve the coding task
+		const confirmation1 = await _confirmFn(env as unknown as Record<string, unknown>, {
+			toolName: "delegate_code_task",
+			args: {
+				repo: request.repo,
+				task: request.task.slice(0, 500),
+			},
+			requestId,
+			sessionId: requestId,
+		});
+
+		if (confirmation1.status === "denied") {
+			await audit.log({
+				request_id: requestId,
+				action: "code_delegation_denied",
+				actor: "user",
+				details: "{}",
+			});
+			return { status: "denied", pushed: false };
+		}
+
+		// For pending confirmations we return early — caller will retry
+		if (confirmation1.status === "pending") {
+			return {
+				status: "running",
+				pushed: false,
+				sessionId: confirmation1.confirmationId,
+			};
+		}
 
 		// Spawn Code Container
 		const containerEnv: CodeContainerEnv = {
-			CODE_CONTAINERS: env.CODE_CONTAINERS,
+			CONTAINERS: env.CONTAINERS,
 			R2_WORKSPACE: (env as unknown as { R2_WORKSPACE: R2Bucket }).R2_WORKSPACE,
 			SANDBOX_AUTH_TOKEN: env.SANDBOX_AUTH_TOKEN,
 			ENVIRONMENT: env.ENVIRONMENT,
 			WORKER_URL: env.WORKER_URL,
-			CF_ACCOUNT_ID: env.CF_ACCOUNT_ID,
-			R2_ACCESS_KEY_ID: (env as Record<string, unknown>).R2_ACCESS_KEY_ID as string | undefined,
-			R2_SECRET_ACCESS_KEY: (env as Record<string, unknown>).R2_SECRET_ACCESS_KEY as
-				| string
-				| undefined,
 		};
 		const { sessionId } = await _spawnFn(containerEnv, request.task, request.repo);
 
