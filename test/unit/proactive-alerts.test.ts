@@ -79,6 +79,96 @@ function makeKv(existing?: Record<string, string>) {
 describe("checkProactiveAlerts", () => {
 	afterEach(() => vi.restoreAllMocks());
 
+	it("returns paused when proactive-mode KV key is 'paused'", async () => {
+		const kv = makeKv({ "proactive-mode": "paused" });
+		const db = makeDb({
+			staleTasks: [
+				{
+					id: "bt-1",
+					title: "Should not send",
+					column: "critical",
+					updated_at: "2026-03-30T10:00:00Z",
+				},
+			],
+		});
+
+		const result = await checkProactiveAlerts(
+			{
+				DB: db as unknown as D1Database,
+				KV: kv as unknown as KVNamespace,
+				TELEGRAM_BOT_TOKEN: "test-token",
+				TELEGRAM_CHAT_ID: "123",
+			},
+			{ sendTelegram: vi.fn() },
+		);
+
+		expect(result).toEqual({ alertsSent: false, reason: "paused" });
+	});
+
+	it("proceeds normally when proactive-mode is explicitly 'active'", async () => {
+		const sendTelegram = vi.fn().mockResolvedValue(undefined);
+		const kv = makeKv({ "proactive-mode": "active" });
+		const db = makeDb({
+			staleTasks: [
+				{
+					id: "bt-1",
+					title: "Active mode task",
+					column: "critical",
+					updated_at: "2026-03-30T10:00:00Z",
+				},
+			],
+		});
+
+		const result = await checkProactiveAlerts(
+			{
+				DB: db as unknown as D1Database,
+				KV: kv as unknown as KVNamespace,
+				TELEGRAM_BOT_TOKEN: "test-token",
+				TELEGRAM_CHAT_ID: "123",
+			},
+			{ sendTelegram },
+		);
+
+		expect(result.alertsSent).toBe(true);
+		expect(sendTelegram).toHaveBeenCalledOnce();
+	});
+
+	it("defaults to active when KV.get throws for proactive-mode key (fail-open)", async () => {
+		const sendTelegram = vi.fn().mockResolvedValue(undefined);
+		// First KV.get (proactive-mode) rejects; subsequent calls (rate-limit key) resolve null
+		const kv = {
+			get: vi
+				.fn()
+				.mockRejectedValueOnce(new Error("KV unavailable"))
+				.mockResolvedValue(null),
+			put: vi.fn().mockResolvedValue(undefined),
+		};
+		const db = makeDb({
+			staleTasks: [
+				{
+					id: "bt-1",
+					title: "KV failure task",
+					column: "critical",
+					updated_at: "2026-03-30T10:00:00Z",
+				},
+			],
+		});
+
+		const result = await checkProactiveAlerts(
+			{
+				DB: db as unknown as D1Database,
+				KV: kv as unknown as KVNamespace,
+				TELEGRAM_BOT_TOKEN: "test-token",
+				TELEGRAM_CHAT_ID: "123",
+			},
+			{ sendTelegram },
+		);
+
+		// Fail-open: alerts should still fire despite KV gate failure
+		expect(result.alertsSent).toBe(true);
+		expect(sendTelegram).toHaveBeenCalledOnce();
+	});
+
 	it("sends Telegram message when stale board tasks exist", async () => {
 		const sendTelegram = vi.fn().mockResolvedValue(undefined);
 		const db = makeDb({
@@ -331,7 +421,7 @@ describe("checkProactiveAlerts", () => {
 describe("handleQuickScan", () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it("skips when UTC hour is not 18 or 22", async () => {
+	it("skips when UTC hour is not 18", async () => {
 		// Mock Date to return hour 10
 		vi.spyOn(Date.prototype, "getUTCHours").mockReturnValue(10);
 
@@ -347,6 +437,44 @@ describe("handleQuickScan", () => {
 
 		// KV should not have been written to (no dedup key set)
 		expect(kv.put).not.toHaveBeenCalled();
+	});
+
+	it("skips when proactive-mode KV key is 'paused'", async () => {
+		vi.spyOn(Date.prototype, "getUTCHours").mockReturnValue(18);
+
+		const kv = makeKv({ "proactive-mode": "paused" });
+		const env = {
+			DB: makeDb() as unknown as D1Database,
+			KV: kv as unknown as KVNamespace,
+		} as unknown as import("../../src/types").Env;
+
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+
+		await handleQuickScan(env, ctx);
+
+		// KV.put should not be called (paused before dedup check)
+		expect(kv.put).not.toHaveBeenCalled();
+	});
+
+	it("defaults to active when KV.get throws (fail-open)", async () => {
+		vi.spyOn(Date.prototype, "getUTCHours").mockReturnValue(18);
+
+		const kv = {
+			get: vi.fn().mockRejectedValue(new Error("KV unavailable")),
+			put: vi.fn().mockResolvedValue(undefined),
+		};
+		const env = {
+			DB: makeDb() as unknown as D1Database,
+			KV: kv as unknown as KVNamespace,
+		} as unknown as import("../../src/types").Env;
+
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+
+		// Should NOT throw — fail-open means we proceed despite KV error
+		await handleQuickScan(env, ctx);
+
+		// The function should proceed past the gate (KV.get was called at least once)
+		expect(kv.get).toHaveBeenCalled();
 	});
 
 	it("skips when dedup key exists at correct hour", async () => {
@@ -368,7 +496,7 @@ describe("handleQuickScan", () => {
 	});
 
 	it("generates sessionId with scheduled-quickscan prefix", async () => {
-		vi.spyOn(Date.prototype, "getUTCHours").mockReturnValue(22);
+		vi.spyOn(Date.prototype, "getUTCHours").mockReturnValue(18);
 
 		const kv = makeKv();
 		const r2Puts: Array<{ key: string; value: unknown }> = [];

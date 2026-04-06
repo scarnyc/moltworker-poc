@@ -63,7 +63,7 @@
 
 			"heartbeat": {
 				"every": "30m",
-				"target": "send_telegram_message",
+				"target": "none",
 				"lightContext": true,
 				"ackMaxChars": 300,
 				"prompt": "Read HEARTBEAT.md. Check pending tasks, calendar, and inbox highlights. If nothing urgent, stay silent — do NOT send a message or reply. Only alert via send_telegram_message if you find: calendar conflict within 4 hours, urgent email from VIP, deadline within 24 hours, or blocked work item with available unblock. Silence is the correct response when nothing is urgent."
@@ -239,8 +239,7 @@
 		"controlUi": {
 			"enabled": true,
 			"basePath": "/control/",
-			"allowedOrigins": ["https://moltworker.moltworkers.workers.dev"],
-			"dangerouslyDisableDeviceAuth": true
+			"allowedOrigins": ["https://moltworker.moltworkers.workers.dev"]
 		}
 	},
 

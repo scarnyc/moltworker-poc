@@ -2,6 +2,11 @@ import { filterCredentials } from "./credential-filter";
 import { scrubPii } from "./pii-filter";
 import { DEFAULT_TOOL_POLICY } from "./tool-policy";
 
+/** Escape Telegram Markdown v1 special characters in untrusted text. */
+function escapeTelegramMarkdown(text: string): string {
+	return text.replace(/[_*`\[\]]/g, "\\$&");
+}
+
 export interface ConfirmationRequest {
 	toolName: string;
 	args: Record<string, unknown>;
@@ -69,13 +74,15 @@ export async function requestConfirmation(
 		.slice(0, 5) // Limit displayed args for readability
 		.map(([k, v]) => {
 			const raw = typeof v === "string" ? v.slice(0, 100) : JSON.stringify(v).slice(0, 100);
-			const filtered = scrubPii(filterCredentials(raw));
-			return `  ${k}: ${filtered}`;
+			const filtered = escapeTelegramMarkdown(scrubPii(filterCredentials(raw)));
+			return `  ${escapeTelegramMarkdown(k)}: ${filtered}`;
 		})
 		.join("\n");
 
 	const directionIcon = isWriteOp ? "\u270F\uFE0F WRITE" : "\uD83D\uDC41\uFE0F READ";
-	const message = `\u{1F510} *Agent requests approval*\n\n*Tool:* \`${request.toolName}\`\n*Category:* ${owaspCategory}\n*Direction:* ${directionIcon}\n*Args:*\n${argsDisplay}`;
+	const safeToolName = escapeTelegramMarkdown(request.toolName);
+	const safeCategory = escapeTelegramMarkdown(owaspCategory);
+	const message = `\u{1F510} *Agent requests approval*\n\n*Tool:* \`${safeToolName}\`\n*Category:* ${safeCategory}\n*Direction:* ${directionIcon}\n*Args:*\n${argsDisplay}`;
 
 	// Send Telegram message with inline keyboard
 	const botToken = env.TELEGRAM_BOT_TOKEN as string;

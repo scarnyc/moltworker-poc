@@ -3,6 +3,13 @@ import { TOOL_REGISTRY } from "./registry";
 
 import { proposeActionPlanTool } from "./action-plan";
 import { batchWebActionTool } from "./batch-web-action";
+import {
+	completeBoardTaskTool,
+	createBoardTaskTool,
+	listBoardTasksTool,
+	moveBoardTaskTool,
+	updateBoardTaskTool,
+} from "./board";
 import { braveSearchTool } from "./brave-search";
 import {
 	browserClickTool,
@@ -14,23 +21,18 @@ import {
 	browserSnapshotTool,
 } from "./browser";
 import { checkConfirmationTool } from "./check-confirmation";
+import { queryLibraryDocsTool, resolveLibraryIdTool } from "./context7";
+import { getCurrentDatetimeTool } from "./datetime";
 import { delegateCodeTaskTool } from "./delegate-code-task";
 import { gitPushTool } from "./git";
+import { docsAppendTool, docsCreateTool, docsReadTool, docsUpdateTool } from "./google-docs";
 import { calendarEventsTool, calendarListTool, driveListTool, gmailListTool } from "./google-read";
 import { createCalendarEventTool, sendEmailTool } from "./google-write";
-import { docsReadTool, docsCreateTool, docsAppendTool, docsUpdateTool } from "./google-docs";
 import {
 	getGranolaMeetingTool,
 	listGranolaMeetingsTool,
 	queryGranolaMeetingsTool,
 } from "./granola";
-import {
-	completeBoardTaskTool,
-	createBoardTaskTool,
-	listBoardTasksTool,
-	moveBoardTaskTool,
-	updateBoardTaskTool,
-} from "./board";
 import {
 	addJiraCommentTool,
 	createJiraIssueTool,
@@ -43,12 +45,11 @@ import {
 } from "./jira";
 import { memObserveTool } from "./mem-observe";
 import { memSearchTool } from "./mem-search";
-import { getCurrentDatetimeTool } from "./datetime";
+import { setProactiveModeTool } from "./proactive-mode";
 import { getRuntimeInfoTool } from "./runtime-info";
 import { cancelScheduledTaskTool, listScheduledTasksTool, scheduleTaskTool } from "./schedule-task";
 import { sendTelegramMessageTool } from "./telegram";
 import { workspaceLsTool } from "./workspace-ls";
-import { queryLibraryDocsTool, resolveLibraryIdTool } from "./context7";
 
 /**
  * Adapts a strongly-typed tool handler to the generic ToolDefinition handler signature.
@@ -151,10 +152,11 @@ const ALL_TOOLS: ToolDefinition[] = [
 	// Action Plans (1 tool — multi-step approval bundles)
 	asToolDef(proposeActionPlanTool, "planning"),
 
-	// Scheduling (3 tools — proactive agency)
+	// Scheduling (4 tools — proactive agency)
 	asToolDef(scheduleTaskTool, "scheduling"),
 	asToolDef(cancelScheduledTaskTool, "scheduling"),
 	asToolDef(listScheduledTasksTool, "scheduling"),
+	asToolDef(setProactiveModeTool, "scheduling"),
 
 	// Context7 Documentation (2 tools — external MCP, read-only)
 	asToolDef(resolveLibraryIdTool, "external:context7"),
