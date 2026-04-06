@@ -325,11 +325,16 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 					).catch((err) => console.error(`[${requestId}] token tracking failed:`, err));
 				}
 
-				// Scrub credentials and PII from response content (Invariants #1, #10)
+				// Scrub credentials and PII from response content and tool_calls (Invariants #1, #10)
 				if (normalized.choices) {
 					for (const choice of normalized.choices) {
 						if (choice.message?.content && typeof choice.message.content === "string") {
 							choice.message.content = scrubPii(filterCredentials(choice.message.content));
+						}
+						if (choice.message?.tool_calls) {
+							for (const tc of choice.message.tool_calls) {
+								tc.function.arguments = scrubPii(filterCredentials(tc.function.arguments));
+							}
 						}
 					}
 				}
@@ -535,4 +540,3 @@ export async function handleLlmProxy(c: Context<{ Bindings: Env }>): Promise<Res
 		return c.json({ error: `AI Gateway unreachable: ${message}` }, 502);
 	}
 }
-

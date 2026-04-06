@@ -115,6 +115,31 @@ describe("Provider Config", () => {
 			expect(result?.name).toBe("openai");
 		});
 
+		it("strips namespace prefix and resolves moltworker/gemini to google", () => {
+			const result = resolveProvider("moltworker/gemini-3.1-flash-lite-preview");
+			expect(result?.name).toBe("google");
+		});
+
+		it("strips namespace prefix and resolves moltworker/claude to anthropic", () => {
+			const result = resolveProvider("moltworker/claude-haiku-4-5");
+			expect(result?.name).toBe("anthropic");
+		});
+
+		it("strips namespace prefix and resolves moltworker/gpt to openai", () => {
+			const result = resolveProvider("moltworker/gpt-5.4-mini");
+			expect(result?.name).toBe("openai");
+		});
+
+		it("handles deeply nested namespace prefixes", () => {
+			const result = resolveProvider("org/team/gemini-2.0-flash");
+			expect(result?.name).toBe("google");
+		});
+
+		it("returns undefined for namespaced unknown models", () => {
+			const result = resolveProvider("moltworker/llama-3-70b");
+			expect(result).toBeUndefined();
+		});
+
 		it("returns undefined for unknown models", () => {
 			const result = resolveProvider("llama-3-70b");
 			expect(result).toBeUndefined();
