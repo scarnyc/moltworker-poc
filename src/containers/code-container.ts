@@ -4,8 +4,9 @@
  * Security properties:
  * - enableInternet: true (npm, pip, git require internet access)
  * - NO service credentials injected (Atlassian, Granola, Google, Telegram, etc.)
- * - OPENAI_BASE_URL points to Worker LLM proxy, not directly to OpenAI
- * - SANDBOX_AUTH_TOKEN for Worker authentication only
+ * - ANTHROPIC_API_KEY = SANDBOX_AUTH_TOKEN (authenticates to Worker LLM proxy, not real Anthropic key)
+ * - ANTHROPIC_BASE_URL points to Worker LLM proxy, not directly to Anthropic
+ * - R2 credentials scoped to storage only (S3 API for task I/O, no FUSE mount)
  * - Git push is executed by the Worker (with CODE_DEPLOY_KEY), never the container
  *
  * Invariant #1: No credentials in agent-visible output
@@ -19,19 +20,21 @@
 export interface CodeContainerConfig {
 	enableInternet: boolean;
 	defaultSleepAfter: string;
-	env: {
-		OPENAI_BASE_URL: string;
+	envVars: {
+		ANTHROPIC_API_KEY: string;
+		ANTHROPIC_BASE_URL: string;
 		SANDBOX_AUTH_TOKEN: string;
+		WORKER_URL: string;
 		SESSION_ID?: string;
 	};
 }
 
 /** Minimal Env subset needed by the Code Container spawner. */
 export interface CodeContainerEnv {
-	/** Cloudflare Containers DO binding. */
-	CONTAINERS: DurableObjectNamespace;
+	/** Cloudflare Containers DO binding for CodeContainer. */
+	CODE_CONTAINERS: DurableObjectNamespace;
 
-	/** R2 bucket for workspace (task input/output). Mounted at /root/workspace. */
+	/** R2 bucket for workspace (task input/output). */
 	R2_WORKSPACE: R2Bucket;
 
 	/** Shared secret for container-to-Worker auth. */
@@ -40,8 +43,15 @@ export interface CodeContainerEnv {
 	/** Deployment environment. */
 	ENVIRONMENT: string;
 
-	/** Worker's public URL — used as LLM proxy base and MCP server base. */
+	/** Worker's public URL — used as LLM proxy base. */
 	WORKER_URL: string;
+
+	/** Cloudflare account ID for R2 S3 API access. */
+	CF_ACCOUNT_ID?: string;
+
+	/** R2 S3 API credentials for direct R2 reads/writes (no FUSE). */
+	R2_ACCESS_KEY_ID?: string;
+	R2_SECRET_ACCESS_KEY?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -58,10 +68,15 @@ export function getCodeContainerConfig(
 ): CodeContainerConfig {
 	return {
 		enableInternet: true, // npm, pip, git need internet
-		defaultSleepAfter: "10m",
-		env: {
-			OPENAI_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
+		defaultSleepAfter: "30m",
+		envVars: {
+			// Claude Code uses Anthropic API format. The Worker LLM proxy has an
+			// Anthropic passthrough path that accepts /v1/messages requests, injects
+			// the real ANTHROPIC_API_KEY, and forwards to AI Gateway.
+			ANTHROPIC_API_KEY: sandboxToken,
+			ANTHROPIC_BASE_URL: `${workerBaseUrl}/api/sandbox/llm`,
 			SANDBOX_AUTH_TOKEN: sandboxToken,
+			WORKER_URL: workerBaseUrl,
 			// NO service credentials — git push goes through Worker with HITL
 		},
 	};
@@ -79,8 +94,8 @@ export async function spawnCodeContainer(
 	task: string,
 	repo: string,
 ): Promise<{ containerId: string; sessionId: string }> {
-	if (!env.CONTAINERS) {
-		throw new Error("CONTAINERS binding not configured — check wrangler.toml");
+	if (!env.CODE_CONTAINERS) {
+		throw new Error("CODE_CONTAINERS binding not configured — check wrangler.toml");
 	}
 
 	const workerBaseUrl = env.WORKER_URL || "http://localhost:8787";
@@ -89,7 +104,7 @@ export async function spawnCodeContainer(
 	const sessionId = `code-${crypto.randomUUID().slice(0, 8)}`;
 	const config = getCodeContainerConfig(workerBaseUrl, sandboxToken);
 
-	// Write task prompt to R2 workspace (container reads this on startup)
+	// Write task prompt to R2 workspace (container reads this via S3 API on startup)
 	await env.R2_WORKSPACE.put(`${sessionId}/.task/prompt.md`, task);
 
 	// Write repo metadata for container reference
@@ -100,16 +115,31 @@ export async function spawnCodeContainer(
 
 	try {
 		// Get a new unique DO stub for this code container session
-		const id = env.CONTAINERS.newUniqueId();
-		const stub = env.CONTAINERS.get(id) as unknown as {
-			start: (opts: { env: Record<string, string>; enableInternet: boolean }) => Promise<void>;
+		const id = env.CODE_CONTAINERS.newUniqueId();
+		const stub = env.CODE_CONTAINERS.get(id) as unknown as {
+			start: (opts: {
+				envVars: Record<string, string>;
+				enableInternet: boolean;
+			}) => Promise<void>;
 		};
 
+		// CRITICAL: key is "envVars" not "env" — the @cloudflare/containers
+		// Container class ignores "env" and falls back to this.envVars (which
+		// is empty). Using the wrong key means zero env vars reach the container.
+		const envVars: Record<string, string> = {
+			...config.envVars,
+			SESSION_ID: sessionId,
+		};
+
+		// R2 S3 API credentials for direct R2 reads/writes (no FUSE mount)
+		if (env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.CF_ACCOUNT_ID) {
+			envVars.AWS_ACCESS_KEY_ID = env.R2_ACCESS_KEY_ID;
+			envVars.AWS_SECRET_ACCESS_KEY = env.R2_SECRET_ACCESS_KEY;
+			envVars.CF_ACCOUNT_ID = env.CF_ACCOUNT_ID;
+		}
+
 		await stub.start({
-			env: {
-				...config.env,
-				SESSION_ID: sessionId,
-			},
+			envVars,
 			enableInternet: config.enableInternet,
 		});
 

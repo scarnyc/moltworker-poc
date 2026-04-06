@@ -4,14 +4,14 @@ import { Hono } from "hono";
 import { AuthenticationError, EgressError, PolicyViolationError } from "./errors";
 import type { Env } from "./types";
 
-// Re-export Container DO class — Wrangler requires it from the entrypoint
+// Re-export Container DO classes — Wrangler requires them from the entrypoint
 export { OpenClawContainer } from "./container/openclaw-do";
+export { CodeContainer } from "./container/code-do";
 export { SessionDO } from "./session/session-do";
 
 import { renderBoardHtml } from "./board/board-html";
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
-import { handleChannelLink } from "./handlers/channel-link";
 import {
 	createTask,
 	deleteTask,
@@ -20,6 +20,7 @@ import {
 	seedTasks,
 	updateTask,
 } from "./handlers/board-api";
+import { handleChannelLink } from "./handlers/channel-link";
 import { handleControlProxy, handleControlRestart } from "./handlers/control-proxy";
 import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { handleGoogleAuth } from "./handlers/google-auth";
