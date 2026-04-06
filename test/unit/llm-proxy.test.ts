@@ -369,6 +369,14 @@ describe("LLM Proxy", () => {
 			expect(res.status).toBe(400);
 		});
 
+		it("blocks /v1/messages — Anthropic passthrough removed with Code Container", async () => {
+			const app = createTestApp();
+			const res = await app.request(makeRequest("/v1/messages", { model: "claude-haiku-4-5" }), undefined, testEnv);
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error: string };
+			expect(body.error).toContain("Disallowed");
+		});
+
 		it("defaults empty path suffix to /v1/chat/completions", async () => {
 			mockFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
 			const app = createTestApp();

@@ -22,13 +22,14 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | 26 | #70 | 2216 | Merged — Control UI proxy: expose OpenClaw gateway at /control, active container KV tracking |
 | 27 | #71 | 2233 | Merged — Mobile responsive board + card action menu (kebab, bottom sheet, tab UI) |
 | 28 | #76 | 2233+ | Open — Proactive agency: context enrichment, proactive alerts, quick-scan cron, scheduling tool docs (MOL-99) |
+| Final | #84 | 2300+ | Open — Model swap (Gemini primary), security audit + pen test, Code Container removal |
 
 GitHub: scarnyc/moltworker-poc
 
 ### Build / Test / Lint
 ```bash
 pnpm install          # Install dependencies
-pnpm test             # Vitest (2233 tests, @cloudflare/vitest-pool-workers)
+pnpm test             # Vitest (2300+ tests, @cloudflare/vitest-pool-workers)
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # biome check .
 pnpm format           # biome format --write .
@@ -44,9 +45,10 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` AND `.worktrees/` at repo root — clean up both (`rm -rf .claude/worktrees/ .worktrees/ && git worktree prune`) before running `pnpm test`
+- Wrangler DO migrations are one-way: once a DO class is migrated to production, its `[[containers]]`, `[[durable_objects.bindings]]`, and `[[migrations]]` entries MUST remain in `wrangler.toml` forever. Reverting commits that remove these causes deploy error code 10074.
 - **Pseudo-worktree data loss (CRITICAL)**: `.claude/worktrees/<name>/` is NOT a real git worktree — it has no source files. Edits to `src/foo.ts` from that CWD create orphaned files git never tracks. Always verify `git worktree list` shows your CWD, or use absolute paths to the main repo. Give spawned agents the main repo path, not the worktree path.
-- Tool count assertions: `TOOL_REGISTRY` size (51) checked in `owasp-assessment.test.ts`, `DEFAULT_TOOL_POLICY` size (53) checked in `browser-tools.test.ts`. Policy count > registry count because `container_openclaw_cli` and `container_web_crawl` have policy entries for Telegram HITL formatting but are container-local tools (not in Worker MCP registry). Update both when adding tools.
-- Container timeout: `onActivityExpired()` in `openclaw-do.ts` self-extends (max 2h). Logic in `activity-policy.ts`. `code-container.ts` has same `defaultSleepAfter: "10m"` — NOT fixed (separate path). Container SDK reads `sleepAfter` at `start()` time (before `onStart()`) — to override, set in constructor (where `this.env` is available), not `onStart()`.
+- Tool count assertions: `TOOL_REGISTRY` size (50) checked in `owasp-assessment.test.ts`, `DEFAULT_TOOL_POLICY` size (52) checked in `browser-tools.test.ts`. Policy count > registry count because `container_openclaw_cli` and `container_web_crawl` have policy entries for Telegram HITL formatting but are container-local tools (not in Worker MCP registry). Update both when adding tools.
+- Container timeout: `onActivityExpired()` in `openclaw-do.ts` self-extends (max 2h). Logic in `activity-policy.ts`. Container SDK reads `sleepAfter` at `start()` time (before `onStart()`) — to override, set in constructor (where `this.env` is available), not `onStart()`.
 - Container cleanup paths: briefing cron calls `container.destroy()` explicitly (sleepAfter irrelevant). Telegram + scheduled tasks are fire-and-forget (rely on `sleepAfter` + `onActivityExpired`). Consolidation cron runs LLM directly (no container). 6-hourly cron (`0 */6 * * *`) dispatches scheduled tasks + proactive alerts + quick-scan. Proactive alerts and quick-scans are gated by KV key `proactive-mode` — set to `"paused"` via `set_proactive_mode` tool to skip them.
 - Pre-session context enrichment: `src/handlers/context-enrichment.ts` queries D1 for board tasks (critical/high), scheduled tasks, and memory principles. Injected into every Telegram and scheduled session prompt as `## Situational context`. Capped at 1500 chars. Uses `Promise.allSettled` for graceful degradation.
 - Proactive alerts: `checkProactiveAlerts()` in `scheduled.ts` queries D1 for stale board tasks (3+ days) and overdue scheduled tasks (2+ hours), sends Telegram, KV rate-limited (`proactive-alert:{YYYY-MM-DD-HH}`, 2h TTL). Runs every 6-hourly cron. Gated by `proactive-mode` KV key (fail-open on KV error).
@@ -63,6 +65,9 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - Context7 tools are NOT in `HIGH_RISK_TOOLS` — documentation APIs return curated content, not attacker-controlled. Medium-confidence patterns ("run the function") in docs are flagged in audit but not quarantined.
 - MCP client mock fetch responses MUST include `headers: new Headers({ "content-type": "application/json" })` — `callRemoteTool()` calls `response.headers.get("content-type")` for SSE detection.
 - External MCP servers: `src/mcp-client/client.ts` proxies via Streamable HTTP. `EXTERNAL_MCP_SERVERS` frozen (Invariant #6). Add new external tools to `HIGH_RISK_TOOLS` (only if attacker-controlled content) and `DEFAULT_TOOL_POLICY`.
+- Model routing: primary `gemini-3.1-flash-lite-preview` (Google), fallbacks `claude-haiku-4-5` (Anthropic), `gpt-5.4-mini` (OpenAI). Compaction on `claude-haiku-4-5` (provider diversity). Agent loop `DEFAULT_MODEL = "gpt-5.4-mini"` in `loop.ts` — MUST stay `gpt-*` (hardcoded to OpenAI gateway segment). Anthropic passthrough (`/v1/messages`) removed with Code Container; standard Claude routing via `anthropicTransformer` still works.
+- Security headers: `src/middleware/security-headers.ts` adds CSP, X-Frame-Options DENY, nosniff, Referrer-Policy on `/board*` and `/control/*`. CSP uses `unsafe-inline` (board is inline app — partial mitigation). Body size limit: 1MB via `bodyLimit()` middleware.
+- Security audit: `docs/security/audit-report-2026-04-06.md` — 13 invariants verified, NIST 800-53 mapping at `docs/security/nist-mapping.md`. Known risks: streaming credential filter gap, ephemeral rate limiter, CSP unsafe-inline.
 - LLM proxy streaming bypass: `llm-proxy.ts` `!body.stream` condition skips `normalizeResponse()` for ALL streaming requests. Non-OpenAI providers (Anthropic, Google) get raw SSE passthrough which OpenClaw cannot parse. Current fix: force `stream:false` + wrap normalized response as SSE with `delta` fields. `originalStream` variable preserves caller intent. TODO: implement real SSE stream normalization via TransformStream.
 - OpenAI SSE format: streaming uses `choices[].delta`, non-streaming uses `choices[].message`. OpenClaw's streaming parser only looks for `delta` — returning JSON with `message` fields when caller requested streaming silently produces "No reply from agent."
 - R2 bucket awareness: `R2_SESSIONS` (moltworker-sessions) ≠ `R2_WORKSPACE` (moltworker-workspace). Memory files synced from productivity-hub go to `R2_WORKSPACE/workspace/memory/*`. The cron indexer, FUSE mount prefix, and sync script must all agree on the same bucket+prefix.
@@ -97,7 +102,7 @@ The Worker remains the security boundary — all real credentials live there.
 **Three layers:**
 1. **AI Gateway** — rate limiting, logging, caching, model routing
 2. **Worker** — security boundary (Hono), MCP server, LLM proxy, credential injection, audit
-3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 10 env vars (no LLM keys; R2 FUSE credentials scoped to storage only)
+3. **Container** — OpenClaw agent runtime (`enableInternet: true`), calls Worker MCP + LLM proxy, 14 env vars max (no LLM keys; R2 FUSE credentials scoped to storage only). Code Container removed in final sprint (migration v4 `deleted_classes`).
 
 Sentinel mapping and Equip pattern tables archived in `docs/claude-md-archive.md`.
 
@@ -149,10 +154,9 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - Credential patterns in `container/local-tools.js` are inlined (no import possible — separate Node.js runtime). Marked `KEEP IN SYNC` with `src/security/credential-patterns.ts`. Update both when adding patterns.
 - `container_shell` and `container_git` are local MCP tools outside the Worker policy engine — governed by `container/local-tools.js` allowlists, not `src/security/tool-policy.ts`
 - `container_git` access controlled by `GIT_ACCESS_TIER` env var (none/read/write, default: write). Git validation logic in `local-tools.js` is KEEP IN SYNC with `test/unit/local-tools.test.ts`. Network git (push/pull/fetch/clone) always blocked at container; push goes through Worker MCP `git_push` tool. `checkout -b`/`-B` blocked (branch creation prevention).
-- `git_push` Worker MCP tool: registered in `register-all.ts`, policy in `tool-policy.ts`. `executeGitPush()` in `code-delegation.ts` (GitHub Git Data API: blob→tree→commit→ref, non-force).
+- `git_push` Worker MCP tool: registered in `register-all.ts`, policy in `tool-policy.ts`. `executeGitPush()` in `git-push.ts` (GitHub Git Data API: blob→tree→commit→ref, non-force).
 - `batch_web_action` Worker MCP tool: orchestrates brave_search + browser_* in sequence, returns summary only. Sub-actions audited via optional `auditLog` DI dep. Policy: `ask` (HITL). SSRF conditional rules check stringified `actions` array. `evaluateConditionalRules` uses `JSON.stringify()` for non-string field values (not `String()` which produces `[object Object]`).
-- `parsePatchFilePaths()` returns `{ entries: PatchFileEntry[], rejectedCount: number }` — not a flat array. Destructure at call sites.
-- `computeDiffSummary()` throws on corrupt `diff.json` (not silent fallback) — missing `diff.json` returns "no changes" (legitimate), but malformed JSON propagates error to prevent silent data loss
+- `parsePatchFilePaths()` in `git-push.ts` returns `{ entries: PatchFileEntry[], rejectedCount: number }` — not a flat array. Destructure at call sites.
 - All IDs used in URL path segments need `.regex(/^[a-zA-Z0-9_-]+$/)` in Zod schema (prevents path traversal)
 - Date/time inputs: use `.regex(ISO_DATETIME_REGEX)` or `.datetime()`, never bare `z.string()`
 - Container env types split by trust level — `OpenClawContainerEnv` excludes Worker-only secrets structurally
@@ -169,7 +173,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - `_sessionId` injection: `mcp-server.ts` spreads `{ ...c.env, _sessionId: sessionId }` before `tool.handler()` — tools needing session context (e.g., `propose_action_plan`) read `env._sessionId`.
 - Pre-filter before chunking: always `scrubPii(filterCredentials(fullText))` before `splitAndSend()` — per-chunk filtering can't catch credential patterns spanning 4096-char chunk boundaries.
 - `CallbackBodySchema.workspaceDiff` Zod limit is 500K — workspace git baseline never refreshes between sessions, diff accumulates. If callback delivery breaks silently, check this limit first. Proper fix: refresh baseline each session or truncate diff to behavioral files on container side.
-- Zod validation before audit logging = silent failure zone. Any handler that returns 4xx before `auditLogger.logBestEffort()` is invisible in D1. Always add diagnostic audit entry before early returns.
+- Zod validation before audit logging = silent failure zone. Any handler that returns 4xx before `auditLogger.logBestEffort()` is invisible in D1. Always add diagnostic audit entry before early returns. (Fixed in mcp-server.ts — `mcp_validation_error` entries now logged before Zod early returns.)
 - Board auth: cookie-based, parameterized via `boardAuth({ cookieName, cookiePath })`. Defaults: `board_session`/`/board`. Control UI reuses with `control_session`/`/control`. Three auth paths: Bearer header (MCP tools) → cookie (browser) → `?token=` query param (sets cookie). `src/middleware/board-auth.ts` uses `hono/cookie` helpers. Token never touches JavaScript.
 - Control UI gateway auth: `auth.mode: "trusted-proxy"` with `userHeader: "x-forwarded-user"`. Worker injects `x-forwarded-user` (CF Access identity) + `x-openclaw-scopes` header. Do NOT use `dangerouslyDisableDeviceAuth` — it prevents scope granting. CF Access + cookie auth protect externally.
 - `x-openclaw-scopes` header: real OC feature, honored in trusted-proxy and `none` auth modes. Token mode ignores it (uses device tokens for scopes). Comma-separated values.
@@ -180,7 +184,9 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - `pnpm format` in worktrees reformats ALL files (not just changed ones) — only `git add` the files you actually modified to avoid committing unrelated formatting changes
 
 ### OpenClaw Container Config (`container/config/.openclaw/openclaw.json`)
-- MCP server config: `mcp.servers` works in OpenClaw v2026.3.22+ (NOT v2026.3.13 which rejects it as "Unrecognized key"). `mcpServers` (top-level) still crashes due to `.strict()` schema. `commands.mcp` enables the `/mcp` slash command (separate concern). `allow: ["group:fs"]`, `fs.workspaceOnly` — untested on v2026.3.22, deferred to config reconciliation. `consoleLevel: "off"` crashes — use `"error"` instead.
+- MCP server config: `mcp.servers` works in OpenClaw v2026.3.22+ (NOT v2026.3.13 which rejects it as "Unrecognized key"). `mcpServers` (top-level) still crashes due to `.strict()` schema. `commands.mcp` enables the `/mcp` slash command (separate concern). `allow: ["group:fs"]`, `fs.workspaceOnly` — untested on v2026.3.22, deferred to config reconciliation. `consoleLevel: "off"` crashes — use `"error"` instead. **Pinned version: v2026.3.22.**
+- OpenClaw v2026.4.2 causes container spawn failure ("no container instance" — health check port 33 never responds). Root cause TBD — likely v2026.3.31 fail-closed security defaults. Do NOT upgrade past v2026.3.22 until investigated. Version audit ping (`lifecycle_ping "openclaw_version"`) was prototyped but lost in rollback — re-apply when upgrading.
+- OpenClaw version upgrade: Dockerfile has 3 lockstep sites — `git clone --branch v<TAG>` (line 8), `npm install -g openclaw@<VER>` (line 35), cache-bust `echo "openclaw-pin-<VER>"` (line 35). After updating, sync R2: `npx wrangler r2 object put "moltworker-workspace/workspace/openclaw.json" --file openclaw.json --remote`. See `memory/openclaw-upgrade-strategy.md` for the full 10-point integration checklist.
 - Tool profile: `minimal` + explicit `allow: ["group:fs"]` — minimal profile does NOT include fs tools by default; must be explicitly allowed
 - Workspace-only fs: `fs.workspaceOnly: true` confines all file operations to `/root/.openclaw/workspace/`
 - Shell exec: `exec.security: "deny"` — no shell commands in container
@@ -192,7 +198,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - FUSE write atomicity: pipe directly to FUSE mount causes partial syncs — write to local `/tmp` first, then `cp` to FUSE mount
 - `consoleLevel: "error"` works but doesn't suppress `diagnostic` subsystem — use `grep -v '^{"time":'` filter in entrypoint
 - Root-level `openclaw.json` is the desired reference config; `container/config/.openclaw/openclaw.json` is the deployed config. Both are now fully in sync for the `tools` section (`allow`, `fs.workspaceOnly`, `mcp.servers`). Keep them in sync when adding new config keys.
-- Docker COPY layer caching: `docker builder prune -f` does NOT invalidate COPY layers. Echo-based cache busts (`RUN echo "bust-..."`) are insufficient — wrangler compares the final image hash and says "Image already exists remotely, skipping push". Fix: add a RUN AFTER the COPY that reads the copied file and produces content-dependent output (e.g., `RUN cat file.json | python3 -c "...validate..."`) — this makes the layer hash change when the file content changes.
+- Docker COPY layer caching: wrangler compares the final image hash with the remote registry. Echo-based cache busts (`RUN echo "bust-..."`) do NOT work (echo to /dev/null doesn't change layer content). Only reliable fix: `docker rmi -f $(docker images --filter "reference=moltworker-*" -q) && docker builder prune -af` then redeploy. The `md5sum > file` pattern in the Dockerfile helps for content-dependent layers but doesn't override build cache alone.
 - `npx wrangler deploy` uploads Worker code even without Docker running — container image build fails silently. Always ensure Docker daemon is running. First container spawn after image update may use old cached image; send a second test message to confirm.
 - Entrypoint `set -euo pipefail` kills the script when `openclaw agent` exits non-zero (via pipefail propagating through the grep pipeline). Must wrap the openclaw pipeline in `set +e` / `set -e` to capture exit code and run error handling.
 - Container lifecycle pings: entrypoint POSTs to `/api/sandbox/audit` at 4 milestones (`entrypoint_start`, `fuse_mounted`, `openclaw_starting`, `openclaw_finished`). Query with `SELECT * FROM audit_log WHERE action LIKE 'container:lifecycle%'`.

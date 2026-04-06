@@ -20,7 +20,6 @@ import type { Env, InjectionSensitivity, PolicyConfig } from "../types";
 
 /** Per-tool timeout overrides (milliseconds) */
 const TOOL_TIMEOUTS: Record<string, number> = {
-	delegate_code_task: 120_000,
 	search_jira: 15_000,
 	get_jira_issue: 15_000,
 	create_jira_issue: 15_000,
@@ -155,6 +154,20 @@ export async function handleMcpRequest(c: Context<{ Bindings: Env }>): Promise<R
 	const parsed = McpRequestSchema.safeParse(body);
 	if (!parsed.success) {
 		console.warn(`[mcp] invalid_request: ${JSON.stringify(parsed.error.issues).slice(0, 300)}`);
+		// Diagnostic audit entry — Zod validation failures are invisible in D1 without this
+		try {
+			const diagLogger = new AuditLogger(c.env.DB);
+			await diagLogger.logBestEffort({
+				request_id: c.req.header("X-Request-ID") ?? crypto.randomUUID(),
+				action: "mcp_validation_error",
+				actor: "sandbox",
+				details: JSON.stringify({ error: "invalid_mcp_request", issues: parsed.error.issues }),
+			});
+		} catch (diagErr) {
+			console.warn(
+				`[mcp] diagnostic audit write failed (non-fatal): ${diagErr instanceof Error ? diagErr.message : diagErr}`,
+			);
+		}
 		return c.json(
 			{
 				jsonrpc: "2.0",
@@ -246,6 +259,24 @@ async function handleToolCall(
 		console.warn(
 			`[mcp] invalid_args: tool="${toolName}" issues=${JSON.stringify(inputParsed.error.issues).slice(0, 300)}`,
 		);
+		// Diagnostic audit entry — Zod validation failures are invisible in D1 without this
+		try {
+			const diagLogger = new AuditLogger(c.env.DB);
+			await diagLogger.logBestEffort({
+				request_id: c.req.header("X-Request-ID") ?? crypto.randomUUID(),
+				action: "mcp_validation_error",
+				actor: "sandbox",
+				details: JSON.stringify({
+					tool: toolName,
+					error: "invalid_tool_args",
+					issues: inputParsed.error.issues,
+				}),
+			});
+		} catch (diagErr) {
+			console.warn(
+				`[mcp] diagnostic audit write failed (non-fatal): ${diagErr instanceof Error ? diagErr.message : diagErr}`,
+			);
+		}
 		return c.json(
 			{
 				jsonrpc: "2.0",

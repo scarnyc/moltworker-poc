@@ -113,13 +113,13 @@ describe("Policy Freeze", () => {
 			(sendEntry as Record<string, unknown>).approvalMode = "allow";
 		}).toThrow();
 
-		// Conditional rules array is frozen (e.g., delegate_code_task)
-		const delegateEntry = policy?.toolPolicy.delegate_code_task;
-		expect(delegateEntry?.conditionalRules).toBeDefined();
-		expect(Object.isFrozen(delegateEntry?.conditionalRules)).toBe(true);
+		// Conditional rules array is frozen (e.g., browser tools with SSRF rules)
+		const browserEntry = policy?.toolPolicy.browser_navigate;
+		expect(browserEntry?.conditionalRules).toBeDefined();
+		expect(Object.isFrozen(browserEntry?.conditionalRules)).toBe(true);
 
 		// Individual conditional rules are frozen
-		const firstRule = delegateEntry?.conditionalRules?.[0];
+		const firstRule = browserEntry?.conditionalRules?.[0];
 		expect(Object.isFrozen(firstRule)).toBe(true);
 	});
 });

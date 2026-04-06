@@ -43,7 +43,6 @@ describe("SessionDO tool budgets", () => {
 			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("create_calendar_event");
 			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("send_telegram_message");
 			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("git_push");
-			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("delegate_code_task");
 			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("batch_web_action");
 			expect(DEFAULT_TOOL_BUDGETS).toHaveProperty("propose_action_plan");
 		});

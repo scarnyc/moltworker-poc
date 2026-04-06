@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { executeGitPush, githubApi, parsePatchFilePaths } from "../../src/handlers/code-delegation";
+import { executeGitPush, githubApi, parsePatchFilePaths } from "../../src/handlers/git-push";
 import { GitPushSchema, gitPush, gitPushTool } from "../../src/tools/git";
 import type { Env } from "../../src/types";
 

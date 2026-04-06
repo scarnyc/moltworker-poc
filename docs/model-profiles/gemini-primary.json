@@ -1,0 +1,14 @@
+{
+  "_description": "Gemini 3.1 Flash Lite primary — final sprint 2026-04-06",
+  "model": {
+    "primary": "moltworker/gemini-3.1-flash-lite-preview",
+    "fallbacks": ["moltworker/claude-haiku-4-5", "moltworker/gpt-5.4-mini"]
+  },
+  "_agentLoopDefault": "gpt-5.4-mini",
+  "_compactionModel": "moltworker/claude-haiku-4-5",
+  "_modelDefinitions": {
+    "gemini-3.1-flash-lite-preview": { "maxTokens": 16384, "contextWindow": 1000000, "reasoning": true, "api": "openai-completions" },
+    "claude-haiku-4-5": { "maxTokens": 8192, "contextWindow": 200000, "reasoning": true, "api": "openai-completions" },
+    "gpt-5.4-mini": { "maxTokens": 16384, "contextWindow": 400000, "reasoning": true, "api": "openai-responses" }
+  }
+}
