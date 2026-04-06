@@ -1,6 +1,6 @@
 # Scheduling & Proactive Follow-Up Tools
 
-3 tools for scheduling future tasks + 1 skill for executing follow-up checks.
+4 tools for scheduling future tasks + 1 skill for executing follow-up checks.
 
 ## Tools
 
@@ -21,11 +21,18 @@ Cancel a pending or approved scheduled task.
 - Input: `{ task_id (string) }`
 - Policy: allow
 
+### set_proactive_mode
+Pause or resume Worker-level proactive alerts and quick-scan container sessions. Does not affect scheduled task dispatch or reconciliation.
+- Input: `{ mode ("active" | "paused") }`
+- Policy: allow
+- Use `"paused"` when Chief asks you to stop proactive updates
+- Use `"active"` to resume them
+
 ## Proactive-Check Skill
 
 When scheduling follow-ups, use `skill: "proactive-check"` to run a lightweight check:
 - The skill reads workspace files, executes the specific check from the summary, reports via Telegram only if actionable, and optionally re-schedules.
-- Tool whitelist: search_jira, get_jira_issue, get_jira_board, google_gmail_list, google_calendar_events, google_calendar_list, list_granola_meetings, brave_search, send_telegram_message, schedule_task, list_scheduled_tasks, list_board_tasks, mem_search, mem_observe
+- Tool whitelist: search_jira, get_jira_issue, get_jira_board, google_gmail_list, google_calendar_events, google_calendar_list, list_granola_meetings, brave_search, send_telegram_message, schedule_task, list_scheduled_tasks, cancel_scheduled_task, set_proactive_mode, list_board_tasks, mem_search, mem_observe
 
 ## Examples
 

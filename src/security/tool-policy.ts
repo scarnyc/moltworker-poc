@@ -230,7 +230,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	// own handler manages the confirmation flow.
 	propose_action_plan: { approvalMode: "allow", owaspCategory: "data-write" },
 
-	// Scheduling (3 tools — proactive agency)
+	// Scheduling (4 tools — proactive agency)
 	schedule_task: {
 		approvalMode: "ask",
 		owaspCategory: "data-write",
@@ -238,6 +238,7 @@ export const DEFAULT_TOOL_POLICY: ToolPolicyConfig = {
 	},
 	cancel_scheduled_task: { approvalMode: "allow", owaspCategory: "data-write" },
 	list_scheduled_tasks: { approvalMode: "allow", owaspCategory: "data-read" },
+	set_proactive_mode: { approvalMode: "allow", owaspCategory: "data-write" },
 
 	// Context7 Documentation (2 tools — external MCP, read-only)
 	resolve_library_id: { approvalMode: "allow", owaspCategory: "data-read" },

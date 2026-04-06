@@ -31,9 +31,9 @@ import { AuditLogger } from "../services/audit-logger";
 import { refreshReadOnlyToken } from "../services/google-oauth";
 import { POLL_INTERVAL_MS, POLL_TIMEOUT_MS, pollForResponse } from "../services/poll-response";
 import { loadSkillContext } from "../skills/loader";
+import { PROACTIVE_MODE_KV_KEY } from "../tools/proactive-mode";
 import { sendTelegramMessage, splitAndSend } from "../tools/telegram";
 import type { Env } from "../types";
-import { PROACTIVE_MODE_KV_KEY } from "../tools/proactive-mode";
 
 // UTC hours at which the quick-scan cron fires.
 // During EDT (Mar-Nov): maps to 2 PM ET.

@@ -11,7 +11,6 @@ export { SessionDO } from "./session/session-do";
 import { renderBoardHtml } from "./board/board-html";
 import { handleAguiEvents } from "./handlers/agui-events";
 import { adminAuth, handleAuditExport } from "./handlers/audit-export";
-import { handleChannelLink } from "./handlers/channel-link";
 import {
 	createTask,
 	deleteTask,
@@ -20,6 +19,7 @@ import {
 	seedTasks,
 	updateTask,
 } from "./handlers/board-api";
+import { handleChannelLink } from "./handlers/channel-link";
 import { handleControlProxy, handleControlRestart } from "./handlers/control-proxy";
 import { handleDelegationCallback } from "./handlers/delegation-callback";
 import { handleGoogleAuth } from "./handlers/google-auth";
@@ -177,7 +177,7 @@ const workerHandler = {
 		// Dispatch based on cron schedule:
 		//   "30 11 * * *" → daily briefing pipeline
 		//   "0 4 * * *"   → midnight memory consolidation (EDT)
-		//   "0 * * * *"   → hourly scheduled task dispatch (proactive agency)
+		//   "0 */6 * * *" → 6-hourly scheduled task dispatch (proactive agency)
 		if (event.cron === "0 4 * * *") {
 			const { handleMemoryConsolidation } = await import("./handlers/memory-consolidation");
 			const result = await handleMemoryConsolidation(env);
@@ -198,7 +198,7 @@ const workerHandler = {
 			}
 			return;
 		}
-		if (event.cron === "0 * * * *") {
+		if (event.cron === "0 */6 * * *") {
 			const { handleScheduledTasks } = await import("./handlers/scheduled");
 			await handleScheduledTasks(env, ctx);
 			return;
