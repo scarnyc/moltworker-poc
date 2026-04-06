@@ -82,11 +82,16 @@ export async function handleControlProxy(
 			enableInternet: true,
 		});
 
-		// Strip browser auth, inject gateway token for operator scopes (Invariant #1)
+		// Strip browser auth, inject trusted-proxy identity (Invariant #1)
+		// trusted-proxy mode: x-forwarded-user satisfies WebSocket + HTTP auth per OC docs
 		const sanitizedHeaders = new Headers(c.req.raw.headers);
 		sanitizedHeaders.delete("Authorization");
 		sanitizedHeaders.delete("Cookie");
-		sanitizedHeaders.set("Authorization", `Bearer ${c.env.SANDBOX_AUTH_TOKEN}`);
+		sanitizedHeaders.set("x-forwarded-user", userId);
+		sanitizedHeaders.set(
+			"x-openclaw-scopes",
+			"operator.read,operator.write,operator.admin,operator.approvals,operator.pairing",
+		);
 		const proxyReq = new Request(c.req.url, {
 			method: c.req.method,
 			headers: sanitizedHeaders,
@@ -125,10 +130,10 @@ export async function handleControlProxy(
 			resp = new Response(body, { status: 500, headers: resp.headers });
 		}
 
-		// Capture response body for diagnostics on errors
+		// Capture response body for diagnostics
 		const url = new URL(c.req.url);
 		let diagBody = "";
-		if (!resp.ok) {
+		if (!resp.ok || url.pathname.includes("control-ui-config")) {
 			const cloned = resp.clone();
 			diagBody = (await cloned.text()).slice(0, 2000);
 		}
