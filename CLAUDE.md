@@ -1,13 +1,16 @@
-# moltworker-poc — Secure OpenClaw on Cloudflare
+# moltworker-poc — Secure OpenClaw on Cloudflare (ARCHIVED)
 
 Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Informed by Sentinel (security model), CF moltworker (infra), OpenAI Equip (skill/session patterns). Archived reference: `docs/claude-md-archive.md`
 
-## Status: Deployed to Production
+## Status: Torn Down (MOL-134, 2026-04-11)
 
-Worker live at `https://moltworker.moltworkers.workers.dev`
-Container image in CF registry. Crons: `30 11 * * *` (briefing), `0 4 * * *` (consolidation), `0 */6 * * *` (scheduled tasks).
+Permanent shutdown. Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. See `docs/teardown/MOL-134-rotation-log.md` for the full audit trail.
 
-Deployed: Worker, container image, Telegram webhook, D1 (6 tables + board_tasks), R2 (×4), KV, secrets configured. Kanban board at `/board` (cookie auth). Remaining: Zero Trust Access, Openclaw onboarding, smoke test.
+Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup (643 files under the `workspace/` prefix) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`. CF Account ID `a75a8f26e59044a7759afcf4f8312837` is hard-coded in the wrangler.toml vars of this tag — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
+
+**What got destroyed (2026-04-11):** 1 Worker, 3 cron triggers, 1 D1 (7.2 MB, `moltworker-db`), 5 R2 buckets (1,889 objects total), 1 KV namespace, 1 Vectorize index (`moltworker-embeddings`), 111 container registry images (4 `moltworker-codecontainer` + 107 `moltworker-openclawcontainer`), 1 CF Access application (`/control/*` + `/auth/channel-link`), 1 AI Gateway (`moltworker`) + its `openai` provider route, 1 R2 S3 API token, Cloudflare One subscription.
+
+**Vendor keys handled (2026-04-11):** OpenAI cycled, Anthropic rotated (<redacted-project> updated), Google AI Studio rotated (<redacted-project> updated), Atlassian API token rotated (<redacted-project> updated, codex not applicable), Granola DCR client rotated (<redacted-project> updated), Brave Search revoked, Browserbase API key revoked + project deleted, Google moltworker refresh tokens revoked via myaccount.google.com/permissions (OAuth client preserved — shared with gmail-mcp/calendar-mcp/claude/<redacted-project>), Telegram bot revoked + deleted via @BotFather.
 
 Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 
