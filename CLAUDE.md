@@ -2,12 +2,13 @@
 
 Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Informed by Sentinel (security model), CF moltworker (infra), OpenAI Equip (skill/session patterns). Archived reference: `docs/claude-md-archive.md`
 
-## Status: Deployed to Production
+## Status: Torn Down (MOL-134, 2026-04-11)
 
-Worker live at `https://moltworker.moltworkers.workers.dev`
-Container image in CF registry. Crons: `30 11 * * *` (briefing), `0 4 * * *` (consolidation), `0 */6 * * *` (scheduled tasks).
+Project permanently shut down. Cloudflare subscription cancelled; Worker, container image, D1, R2, KV, Telegram webhook, secrets all destroyed. API keys rotated/revoked. No successor.
 
-Deployed: Worker, container image, Telegram webhook, D1 (6 tables + board_tasks), R2 (×4), KV, secrets configured. Kanban board at `/board` (cookie auth). Remaining: Zero Trust Access, Openclaw onboarding, smoke test.
+Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup archived to `~/Backups/moltworker-teardown-2026-04-11/`.
+
+Previous deployment (pre-teardown): Worker at `https://moltworker.moltworkers.workers.dev`, container image in CF registry, crons `30 11 * * *` (briefing), `0 4 * * *` (consolidation), `0 */6 * * *` (scheduled tasks). D1 (6 tables + board_tasks), R2 (×4), KV, Telegram, Kanban board at `/board`.
 
 Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 
