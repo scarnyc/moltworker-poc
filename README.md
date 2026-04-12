@@ -402,7 +402,7 @@ Tests use `@cloudflare/vitest-pool-workers` with `dangerouslyDisableSandbox: tru
 
 ## Project Status
 
-**Permanently archived.** 28 waves of development over 4 weeks (March 15 -- April 11, 2026). 85 PRs merged. 2300+ tests across 117 files.
+**Permanently archived.** 28 waves of development over 4 weeks (March 15 -- April 11, 2026). 73 PRs merged. 2300+ tests across 117 files.
 
 ### What Was Destroyed (April 11, 2026)
 

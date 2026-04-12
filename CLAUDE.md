@@ -6,7 +6,7 @@ Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Inf
 
 **Torn down** on 2026-04-11 (MOL-134). Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. Open-sourced as a reference implementation on 2026-04-12. See `docs/teardown/MOL-134-rotation-log.md` for the full audit trail.
 
-Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup (643 files under the `workspace/` prefix) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`. CF Account ID `a75a8f26e59044a7759afcf4f8312837` is hard-coded in the wrangler.toml vars of this tag — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
+Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup (643 files under the `workspace/` prefix) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`. The original CF Account ID is hard-coded in the wrangler.toml vars of that tag (sanitized on main) — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
 
 **What got destroyed (2026-04-11):** 1 Worker, 3 cron triggers, 1 D1 (7.2 MB, `moltworker-db`), 5 R2 buckets (1,889 objects total), 1 KV namespace, 1 Vectorize index (`moltworker-embeddings`), 111 container registry images (4 `moltworker-codecontainer` + 107 `moltworker-openclawcontainer`), 1 CF Access application (`/control/*` + `/auth/channel-link`), 1 AI Gateway (`moltworker`) + its `openai` provider route, 1 R2 S3 API token, Cloudflare One subscription.
 

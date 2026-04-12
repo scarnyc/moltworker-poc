@@ -1,6 +1,6 @@
 # Changelog
 
-*Project timeline: March 15 -- April 11, 2026 | 28 development waves | 85 pull requests | 66 to 2300+ tests*
+*Project timeline: March 15 -- April 11, 2026 | 28 development waves | 73 pull requests merged | 66 to 2300+ tests*
 
 moltworker-poc was a security-hardened AI agent runtime on Cloudflare Workers. It ran [OpenClaw](https://openclaw.dev) inside Cloudflare Containers, with the Worker acting as a security boundary -- enforcing 13 security invariants, proxying LLM calls through AI Gateway, and exposing tools via an MCP server. The agent communicated with users through Telegram and managed work via an interactive Kanban board.
 
@@ -239,9 +239,9 @@ Permanent shutdown. The project had served its purpose as a proof of concept -- 
 | Metric | Value |
 |--------|-------|
 | Development period | 28 days (March 15 -- April 11, 2026) |
-| Pull requests | 85 merged |
+| Pull requests | 73 merged |
 | Test suite | 66 to 2,300+ (Vitest + @cloudflare/vitest-pool-workers) |
-| MCP tools | 50 registered (Worker) + 2 container-local |
+| MCP tools | 50 registered (Worker) + 4 container-local |
 | Security invariants | 13, all verified in final audit |
 | LLM providers | 3 (OpenAI, Anthropic, Google) with automatic failover |
 | D1 migrations | 14 |
