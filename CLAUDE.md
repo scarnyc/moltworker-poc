@@ -12,6 +12,8 @@ Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) �
 
 **Vendor keys handled (2026-04-11):** OpenAI cycled, Anthropic rotated, Google AI Studio rotated, Atlassian API token rotated, Granola DCR client rotated, Brave Search revoked, Browserbase API key revoked + project deleted, Google moltworker refresh tokens revoked (OAuth client preserved — shared across other local tool namespaces), Telegram bot revoked + deleted via @BotFather.
 
+**PII scrub (2026-04-12):** All tracked files and full git history (448 commits) rewritten via `git-filter-repo` with 17 replacement patterns. Teardown docs (`docs/teardown/`) deleted. `workspace/USER.md` and `workspace/TASKS.md` replaced with sanitized templates. 11 stale remote branches deleted. Personal project codenames, employer details, and family references redacted. `Will Scardino` intentionally kept in LICENSE (MIT standard).
+
 Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 
 | Wave | PR | Tests | Status |
@@ -39,6 +41,9 @@ pnpm format           # biome format --write .
 pnpm dev              # wrangler dev (local)
 pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `deploy` as workspace command)
 ```
+
+### Dependency Notes
+- `vite` is an explicit devDep to force resolution past Dependabot-flagged versions (vitest peer-locks it otherwise via `@cloudflare/vitest-pool-workers`)
 
 ### Testing Gotchas
 - `vi.mock` does NOT work in `@cloudflare/vitest-pool-workers` — use dependency injection instead
@@ -236,6 +241,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - Semantic commits: `feat:`, `fix:`, `test:`, `refactor:`, `docs:`, `chore:`
 - Pre-commit: lint + typecheck + test (once code exists)
 - Force push workaround: git guardrails hook blocks all force push. After rebase, use `git push origin --delete <branch> && git push -u origin <branch>` instead. Note: this closes any open PR on that branch — create a new PR after.
+- git-filter-repo: `literal:` replacements are case-sensitive; stale remote branches survive local rewrite (delete them separately); always re-add origin after run. Installed via `brew install git-filter-repo`.
 
 ---
 
