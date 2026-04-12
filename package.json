@@ -1,6 +1,23 @@
 {
 	"name": "moltworker",
-	"private": true,
+	"version": "1.0.0",
+	"description": "Security-hardened AI agent runtime on Cloudflare Workers — defense-in-depth reference implementation",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/scarnyc/moltworker-poc.git"
+	},
+	"keywords": [
+		"cloudflare-workers",
+		"ai-agent",
+		"mcp",
+		"security",
+		"defense-in-depth",
+		"openclaw",
+		"hono",
+		"typescript",
+		"reference-architecture"
+	],
 	"scripts": {
 		"dev": "wrangler dev",
 		"deploy": "wrangler deploy",

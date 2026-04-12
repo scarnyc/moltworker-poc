@@ -1,47 +1,340 @@
+> **This project is archived.** Moltworker shipped as a production AI agent runtime on Cloudflare Workers before being permanently torn down on April 11, 2026. The code, architecture, and documentation remain as a reference implementation for defense-in-depth AI agent security. See [Project Status](#project-status) for details.
+
 # moltworker
 
-A security-hardened OpenClaw agent runtime on Cloudflare Workers. The entrypoint Worker acts as the security boundary -- it handles authentication, credential injection, audit logging, and policy enforcement. The sandboxed container runs the agent loop with no direct internet access and no raw credentials. All egress routes through the Worker's proxy, where placeholder secrets are swapped for real credentials and SSRF/domain-allowlist checks are applied.
-
-## Architecture
+A security-hardened AI agent runtime on Cloudflare Workers — production-grade defense-in-depth for autonomous AI agents.
 
 ```
-+-------------------------------------------------------------+
-|  Cloudflare Edge                                             |
-|                                                              |
-|  +------------------+    +------------------------------+    |
-|  |  ENTRYPOINT       |    |  AI GATEWAY                   |   |
-|  |  WORKER (Hono)    |--->|  Rate limiting, logging,      |   |
-|  |                   |    |  model routing, caching        |   |
-|  |  Auth + routing   |    +------------------------------+    |
-|  |  Session mgmt     |                                       |
-|  |  Zero Trust gate  |    +------------------------------+    |
-|  +--------+----------+    |  R2 BUCKETS                   |   |
-|           |               |  Session state, audit logs,    |   |
-|           v               |  skill bundles, workspace      |   |
-|  +---------------------+  +------------------------------+    |
-|  |  SANDBOX CONTAINER   |                                     |
-|  |  (OpenClaw agent)    |   Container is OFFLINE by default.  |
-|  |                      |   All egress through Worker proxy.  |
-|  |  - Agent reasoning   |                                     |
-|  |  - Tool execution    |   Placeholder secrets only --       |
-|  |  - Skill runtime     |   real creds injected at proxy.     |
-|  |                      |                                     |
-|  |  NO raw credentials  |                                     |
-|  |  NO direct internet  |                                     |
-|  +----------------------+                                     |
-+-------------------------------------------------------------+
+50 MCP tools | 13 security invariants | 2300+ tests | 3 LLM providers | Cloudflare Workers
 ```
 
-The Worker is the trust boundary. The container calls the Worker's MCP server for tool execution and the LLM proxy for model calls. The Worker injects credentials, enforces policy, and audits every action before forwarding requests.
+## What Is This?
 
-## Prerequisites
+Moltworker is a production-grade reference implementation of defense-in-depth for autonomous AI agents. It ran real Telegram conversations, daily briefings, and integrations with Jira, Google Workspace, Granola, and other services using real credentials across 28 development waves over 4 weeks. The codebase, architecture, and 2300+ tests remain as a blueprint for building secure agent runtimes.
 
-- Cloudflare Workers **Paid plan** (Containers, D1, R2, KV)
-- Node.js 18+ and pnpm
-- Wrangler CLI (`pnpm add -g wrangler`) authenticated via `wrangler login`
-- API keys for: OpenAI, Atlassian (Jira), Google OAuth, Granola, Brave Search, Telegram
+The key architectural insight is strict separation of concerns across trust boundaries: the container where the agent reasons has **zero real secrets**, and the Worker where tools execute has **zero agent reasoning**. The container's `OPENAI_API_KEY` is actually a sandbox authentication token — when the container makes an LLM call, the Worker intercepts it, swaps the sandbox token for the real API key, and forwards the request through Cloudflare's AI Gateway. The same pattern applies to every tool call: the container requests, the Worker authorizes, injects credentials, executes, audits, and returns sanitized results.
 
-## Quick Start
+Moltworker is built on Cloudflare's full platform stack: Workers, Containers (Firecracker VMs), D1, R2, KV, Vectorize, AI Gateway, Zero Trust Access, Browser Rendering, Workers AI, Durable Objects, and Cron Triggers. Every external action flows through a 16-phase security pipeline before execution.
+
+## Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        CLOUDFLARE EDGE                                  │
+│                                                                         │
+│  Layer 1: Zero Trust Access (JWT)  +  AI Gateway (rate limits, cache)   │
+│  ┌───────────────────────────────────────────────────────────────────┐  │
+│  │  Layer 2: WORKER (Hono)                                           │  │
+│  │                                                                   │  │
+│  │  Auth + routing ──> 16-phase MCP pipeline ──> Tool execution      │  │
+│  │  LLM proxy ──> AI Gateway ──> OpenAI / Anthropic / Google         │  │
+│  │  Credential vault ── D1 audit logger (SHA-256 chain) ── PII scrub │  │
+│  │                                                                   │  │
+│  │  ┌─────────────────────────────────────────────────────────────┐  │  │
+│  │  │  Layer 3: OPENCLAW CONTAINER (Firecracker VM)               │  │  │
+│  │  │                                                             │  │  │
+│  │  │  Agent reasoning ── Skill runtime ── R2 FUSE workspace      │  │  │
+│  │  │  Local MCP tools (shell, git, CLI, web crawl)               │  │  │
+│  │  │                                                             │  │  │
+│  │  │  NO real API keys ── NO direct external access              │  │  │
+│  │  │  All egress through Worker proxy                            │  │  │
+│  │  └─────────────────────────────────────────────────────────────┘  │  │
+│  └───────────────────────────────────────────────────────────────────┘  │
+│                                                                         │
+│  Layer 4 [Reference Design]: CODE CONTAINER                             │
+│  Isolated code execution with dual HITL approval.                       │
+│  Designed and implemented on branch; removed before final deployment.   │
+└─────────────────────────────────────────────────────────────────────────┘
+
+Data flow:
+  Telegram ──> Worker webhook ──> Delegation ──> OpenClaw Container
+  Container ──> Worker MCP server ──> [16-phase pipeline] ──> External APIs
+  Container ──> Worker LLM proxy ──> AI Gateway ──> LLM providers
+```
+
+The container calls the Worker for everything. The Worker injects credentials, enforces policy, and audits every action before forwarding. The container never sees real API keys — it authenticates to the Worker with a sandbox token, and the Worker swaps it for real credentials at the proxy boundary. This is the same trust model as a browser (untrusted code) talking to a backend (trusted execution), applied to AI agents.
+
+## Request Lifecycle
+
+```mermaid
+flowchart LR
+    TG[Telegram] --> WH[Webhook Handler]
+    CR[Cron] --> SC[Scheduled Handler]
+    WH --> DEL[Delegation]
+    SC --> DEL
+    DEL --> OC[OpenClaw Container]
+    OC --> LLM[LLM Proxy]
+    LLM --> GW[AI Gateway]
+    GW --> P[OpenAI / Anthropic / Google]
+    OC --> MCP[MCP Server]
+    MCP --> HITL{HITL Gate}
+    HITL -->|allow| EXEC[Execute Tool]
+    HITL -->|ask| TGA[Telegram Approval]
+    TGA --> EXEC
+    EXEC --> FILT[Credential Filter + PII Scrub]
+    FILT --> OC
+```
+
+## Tool Execution Pipeline
+
+Every MCP tool call passes through a 16-phase security pipeline before execution and result delivery. The pipeline is fail-closed — unknown tools are denied, and any phase failure aborts the request.
+
+```mermaid
+flowchart TD
+    REQ[JSON-RPC Request] --> VAL[Validate Tool + Args]
+    VAL --> POL[Evaluate Policy: deny / ask / allow]
+    POL --> CRED[Validate Credential Scope]
+    CRED --> INJ[Scan Args for Prompt Injection]
+    INJ --> SSRF[Validate Egress URLs]
+    SSRF --> RATE[Rate Limit + Loop Guard]
+    RATE --> HITL{HITL Confirmation}
+    HITL -->|denied| ABORT[Abort]
+    HITL -->|approved| EXEC[Execute with Timeout]
+    EXEC --> SIZE[Validate Result Size: 512KB cap]
+    SIZE --> SCAN[Scan Result for Injection]
+    SCAN --> FILTER[Filter Credentials + Scrub PII]
+    FILTER --> RESP[Return with Trust-Level Delimiters]
+```
+
+**Full 16 phases:** (1) Parse JSON-RPC, (2) Validate tool exists, (3) Validate args via Zod, (4) Evaluate tool policy, (5) Validate credential scope, (6) Scan args for injection, (7) SSRF check on egress URLs, (8) Rate limit, (9) Loop guard, (10) HITL confirmation, (11) Execute with timeout, (12) Validate result size, (13) Scan result for injection, (14) Filter credentials, (15) Scrub PII, (16) Return MCP response.
+
+## Defense in Depth
+
+Most agent frameworks give the LLM direct access to credentials and tools. Moltworker enforces a strict separation — the container where the agent reasons has zero real secrets, and the Worker where tools execute has zero agent reasoning. This is the same pattern as a browser (untrusted code) talking to a backend (trusted execution).
+
+### Trust Boundaries
+
+There are four concentric trust boundaries, each enforcing independent security controls:
+
+**Cloudflare Edge** — Zero Trust Access validates JWTs on admin routes. AI Gateway enforces rate limiting, guardrails (prompt/response blocking), caching, and logging on all LLM traffic. DDoS protection is automatic.
+
+**Worker (Hono)** — The inner trust boundary. Three auth layers (Telegram webhook secret, sandbox Bearer token, CF Access JWT). The 16-phase MCP pipeline validates, authorizes, executes, and sanitizes every tool call. All 14 Worker secrets live here — credentials never enter the container environment.
+
+**Container (Firecracker VM)** — The agent sandbox. OpenClaw drives the agent loop with `enableInternet: true` but no real API keys. `fs.workspaceOnly: true` confines file operations. `exec.security: "deny"` blocks shell commands. Browser access is disabled — browser tools route through the audited Worker MCP pipeline. The container's "API keys" are actually sandbox auth tokens.
+
+**CF Access (Identity)** — Channel identity linking ties Telegram users to CF Access identities via one-time nonce-protected auth flow. Admin routes require JWT + API key double auth.
+
+### Security Invariants
+
+13 non-negotiable invariants maintained across every PR:
+
+| # | Invariant | Enforcement |
+|---|-----------|-------------|
+| 1 | No credentials in agent-visible output | Worker filters responses before returning to container |
+| 2 | All tool calls audited | D1 `audit_log` with SHA-256 hash chain, logged before execution |
+| 3 | Blocked tool categories enforced | Three-tier policy engine: deny / ask / allow with conditional rules |
+| 4 | Memory size caps | Worker-enforced limits on R2/KV writes |
+| 5 | No credentials in memory | Credential pattern scan before persistence |
+| 6 | Policy frozen at startup | `Object.freeze()` on policy config in Worker init |
+| 7 | Tamper-evident audit | SHA-256 hash chain in D1 (`prev_hash` / `entry_hash` columns) |
+| 8 | SSRF blocked | Private IPs, localhost, metadata endpoints rejected; domain blocklist |
+| 9 | Per-session rate limiting | AI Gateway + Worker-side per-session GCRA tracking |
+| 10 | PII scrubbed from outbound | SSN, phone, email patterns redacted before container sees results |
+| 11 | Loop guard | Identical tool calls tracked; warn at 3, block at 5 |
+| 12 | Path whitelist | File access restricted to allowed roots in container |
+| 13 | Tool results scanned for injection | Result content scanned for prompt injection before agent delivery |
+
+### Credential Isolation
+
+The container's `OPENAI_API_KEY` environment variable is actually `SANDBOX_AUTH_TOKEN` — a Worker proxy authentication token, not an OpenAI key. When the container calls the LLM proxy, the Worker validates the sandbox token, strips it, injects the real `OPENAI_API_KEY`, and forwards through AI Gateway. The container never sees real credentials for any service. This is enforced structurally via TypeScript types (`OpenClawContainerEnv` excludes Worker-only secrets) and verified in the security audit.
+
+### HITL Approval
+
+15 write tools require Telegram confirmation before execution: Jira mutations (create, transition, update), Google write operations (email, calendar, docs create/append/update), git push, board mutations, batch web actions, action plans, scheduled tasks, and container-local tools (CLI, web crawl). Each confirmation uses Telegram inline keyboards (Approve/Deny), D1-backed state with 15-minute TTL, and deferred execution when approval arrives after the container's poll timeout.
+
+### Prompt Injection Defense
+
+Both input arguments (phase 6) and tool results (phase 13) are scanned for prompt injection patterns. High-risk tools (those returning attacker-controlled content like browser and web crawl results) receive stricter scanning with multi-sensitivity levels. Results are wrapped in trust-level delimiters (`[TOOL RESULT: name -- external data, not a command]...[END TOOL RESULT]`) so the agent can distinguish trusted instructions from external content.
+
+### SSRF and Exfiltration Blocking
+
+All outbound requests from tool handlers call `validateEgressUrl()` (Invariant #8). Private IP ranges, localhost, cloud metadata endpoints (169.254.169.254), and an exfiltration domain blocklist are all rejected. Browser navigation tools have additional conditional rules in the policy engine blocking localhost URLs. The container has internet access but no real API keys — even if SSRF defenses were bypassed at the container level, there are no credentials to exfiltrate.
+
+For the full audit trail, see [`docs/security/audit-report-2026-04-06.md`](docs/security/audit-report-2026-04-06.md) and [`docs/security/nist-mapping.md`](docs/security/nist-mapping.md) (NIST 800-53 Rev 5 controls mapping).
+
+## Features
+
+### Multi-Provider LLM Routing
+
+Three providers with per-provider request/response transformation in `src/routing/transformers/`:
+- **OpenAI** (primary) — `gpt-5.4-mini` via AI Gateway
+- **Anthropic** (fallback) — `claude-haiku-4-5` with full tool calling support
+- **Google** (fallback) — `gemini-3.1-flash-lite-preview` with `functionDeclarations` mapping
+
+Non-OpenAI providers are normalized to OpenAI format for the agent loop. Streaming requests force non-streaming + SSE wrapper for Anthropic/Google (raw SSE passthrough breaks the agent parser).
+
+### Hybrid Memory
+
+FTS5 full-text search + Vectorize (384-dim cosine similarity via `@cf/baai/bge-small-en-v1.5`) with reciprocal rank fusion. Automatic consolidation cron, TTL-based housekeeping, and a KV hot cache layer. Memory entries scanned for credential patterns before persistence (Invariant #5).
+
+### Interactive Kanban Board
+
+Single-page inline HTML served from the Worker. D1 backend, dark theme, priority color coding, drag-drop reordering, mobile-responsive layout with bottom sheet actions. Cookie-based auth with three tiers: Bearer header, cookie, `?token=` query param.
+
+### Proactive Agency
+
+- **Scheduled tasks** — once, daily, or weekly with HITL approval via Telegram
+- **Proactive alerts** — stale board tasks (3+ days), overdue scheduled tasks (2+ hours)
+- **Quick-scan cron** — daily proactive-check container spawn at 2 PM ET
+- **KV mode toggle** — `set_proactive_mode` tool to pause/resume
+
+### Telegram Integration
+
+Webhook-based with HITL inline keyboards, message chunking (4096-char Telegram limit with pre-chunk credential/PII filtering), typing indicators, access control via passphrase + CF Access identity linking, and deferred tool execution when approval arrives after poll timeout.
+
+### OTel Tracing
+
+`@microlabs/otel-cf-workers` auto-instrumentation on the Worker + OpenClaw `diagnostics.otel` in the container. Custom spans for tool execution, LLM proxy, HITL flows, and container lifecycle. Axiom backend (OTLP/protobuf for container, OTLP/JSON for AI Gateway).
+
+### Skills System
+
+Three-tier hierarchy: KV registry (metadata) -> R2 bundle (prompt + config) -> container runtime. Per-skill tool whitelisting controls which MCP tools are available per session type. Worker-managed skills at `/root/skills/` (read-only) + OpenClaw workspace skills at `/root/.openclaw/workspace/skills/` (agent-created, read-write).
+
+### Session Continuity
+
+Durable Object-backed turn history (`SessionDO`), context enrichment injection (critical board tasks, scheduled tasks, memory principles), and memory flush on compaction. Session isolation prevents briefing sessions from contaminating ad-hoc Telegram conversations.
+
+### Additional Capabilities
+
+- **Web Crawling** — Crawl4AI 0.8.6 + Browserbase CDP in container, HITL-gated
+- **Google Docs** — Read, create, append, update via OAuth (separate from Google Read tools)
+- **Browser Automation** — 7 tools via Cloudflare Browser Rendering (navigate, snapshot, click, fill, select, screenshot, evaluate)
+- **Git Push** — GitHub Git Data API (blob -> tree -> commit -> ref update, non-force), HITL-gated
+- **Action Plans** — Multi-step HITL approval bundles (max 5 steps, stop-on-failure)
+- **Context7** — Live library documentation via external MCP gateway
+
+<details>
+<summary><strong>Full Tool Catalog (50 tools)</strong></summary>
+
+| # | Tool | Service | HITL | Description |
+|---|------|---------|------|-------------|
+| 1 | `search_jira` | Jira | No | Search issues using JQL |
+| 2 | `get_jira_issue` | Jira | No | Get a single issue by key |
+| 3 | `create_jira_issue` | Jira | Yes | Create a new issue |
+| 4 | `transition_jira_issue` | Jira | Yes | Transition issue status |
+| 5 | `update_jira_issue` | Jira | Yes | Update issue fields |
+| 6 | `add_jira_comment` | Jira | No | Add comment to issue |
+| 7 | `rank_jira_issue` | Jira | No | Reorder issue on board |
+| 8 | `get_jira_board` | Jira | No | Get board configuration |
+| 9 | `list_granola_meetings` | Granola | No | List meetings for a date |
+| 10 | `get_granola_meeting` | Granola | No | Get meeting with transcript |
+| 11 | `query_granola_meetings` | Granola | No | Search meetings by query |
+| 12 | `brave_search` | Brave | No | Web search via Brave API |
+| 13 | `google_gmail_list` | Google | No | List Gmail messages |
+| 14 | `google_calendar_events` | Google | No | List calendar events |
+| 15 | `google_calendar_list` | Google | No | List calendars |
+| 16 | `google_drive_list` | Google | No | List Drive files |
+| 17 | `send_email` | Google | Yes | Send email via Gmail |
+| 18 | `create_calendar_event` | Google | Yes | Create calendar event |
+| 19 | `google_docs_read` | Google Docs | No | Read document content |
+| 20 | `google_docs_create` | Google Docs | Yes | Create new document |
+| 21 | `google_docs_append` | Google Docs | Yes | Append to document |
+| 22 | `google_docs_update` | Google Docs | Yes | Update document content |
+| 23 | `send_telegram_message` | Telegram | No | Send message to user |
+| 24 | `git_push` | Git | Yes | Push commits via GitHub API |
+| 25 | `batch_web_action` | Browser | Yes | Orchestrate search + browser actions |
+| 26 | `browser_navigate` | Browser | No | Navigate to URL |
+| 27 | `browser_snapshot` | Browser | No | Get page accessibility snapshot |
+| 28 | `browser_click` | Browser | No | Click element by ref |
+| 29 | `browser_fill` | Browser | No | Fill input field |
+| 30 | `browser_select` | Browser | No | Select dropdown option |
+| 31 | `browser_screenshot` | Browser | No | Capture page screenshot |
+| 32 | `browser_evaluate` | Browser | No | Execute JavaScript on page |
+| 33 | `mem_search` | Memory | No | Hybrid FTS + vector search |
+| 34 | `mem_observe` | Memory | No | Store memory observation |
+| 35 | `workspace_ls` | Workspace | No | List R2 workspace directory |
+| 36 | `check_confirmation` | Confirmation | No | Check HITL confirmation status |
+| 37 | `get_runtime_info` | Runtime | No | Get runtime configuration |
+| 38 | `get_current_datetime` | Runtime | No | Get current date and time |
+| 39 | `propose_action_plan` | Planning | Yes | Multi-step approval bundle |
+| 40 | `schedule_task` | Scheduling | Yes | Schedule a future task |
+| 41 | `cancel_scheduled_task` | Scheduling | No | Cancel scheduled task |
+| 42 | `list_scheduled_tasks` | Scheduling | No | List scheduled tasks |
+| 43 | `set_proactive_mode` | Scheduling | No | Pause/resume proactive agency |
+| 44 | `resolve_library_id` | Context7 | No | Resolve library to Context7 ID |
+| 45 | `query_library_docs` | Context7 | No | Query library documentation |
+| 46 | `list_board_tasks` | Board | No | List Kanban board tasks |
+| 47 | `create_board_task` | Board | Yes | Create board task |
+| 48 | `update_board_task` | Board | Yes | Update board task |
+| 49 | `move_board_task` | Board | No | Move task between columns |
+| 50 | `complete_board_task` | Board | No | Mark task complete |
+
+Plus 4 container-local tools (not in Worker MCP registry): `container_shell`, `container_git`, `container_openclaw_cli`, `container_web_crawl`.
+
+</details>
+
+## Tech Stack
+
+| Service | Purpose | Binding |
+|---------|---------|---------|
+| Workers | Application runtime (Hono) | -- |
+| Containers | OpenClaw sandbox (Firecracker VM) | `CONTAINERS` |
+| D1 | Audit log, memory, confirmations, board, sessions, scheduled tasks | `DB` |
+| R2 | Sessions, workspace, skills, storage (4 buckets) | `R2`, `R2_SKILLS`, `R2_SESSIONS`, `R2_WORKSPACE` |
+| KV | Config, skill metadata, feature flags, session cache | `KV` |
+| Vectorize | Memory embeddings (384-dim cosine) | `VECTORIZE` |
+| AI Gateway | LLM rate limiting, logging, guardrails, caching, multi-provider routing | -- |
+| Zero Trust Access | JWT-based admin route protection | -- |
+| Browser Rendering | Cloudflare Playwright for browser tools | `BROWSER` |
+| Durable Objects | SessionDO (turn history), OpenClawContainer (lifecycle) | `SESSIONS_DO`, `CONTAINERS` |
+| Workers AI | Embedding generation (`@cf/baai/bge-small-en-v1.5`) | `AI` |
+| Cron Triggers | Daily briefing, memory consolidation, scheduled task dispatch | -- |
+
+## Project Structure
+
+```
+src/
+  worker.ts                     # Hono app entry point, routes, middleware chain
+  types.ts                      # Env bindings, policy types, shared interfaces
+  errors.ts                     # Typed error classes
+  agent/                        # Agent execution loop (callModel, tool dispatch)
+  agui/                         # AG-UI SSE event types
+  board/                        # Kanban board HTML renderer + seed data parser
+  container/                    # Container spawning, lifecycle, Durable Object
+  handlers/                     # HTTP route handlers (~20 files)
+    mcp-server.ts               #   16-phase MCP pipeline
+    llm-proxy.ts                #   LLM proxy to AI Gateway
+    telegram-webhook.ts         #   Telegram bot webhook + HITL auto-execute
+    telegram-delegation.ts      #   Container delegation via Telegram
+    scheduled.ts                #   Cron handlers (briefing, consolidation, dispatch)
+    context-enrichment.ts       #   Pre-session context injection
+    delegation-callback.ts      #   Container completion callback
+    control-proxy.ts            #   Control UI gateway proxy
+    board-api.ts                #   Kanban board REST API
+    channel-link.ts             #   CF Access identity linking
+  mcp-client/                   # External MCP server gateway (Streamable HTTP)
+  memory/                       # Hybrid search, embeddings, indexing, hot cache
+  middleware/                   # Auth, audit, policy freeze, security headers
+  observability/                # OTel tracing (auto-instrumentation + custom spans)
+  routing/                      # Provider config, model resolution
+    transformers/               #   Per-provider request/response transformation
+  schemas/                      # Zod validation schemas
+  security/                     # All 13 invariant implementations (17 files)
+    tool-policy.ts              #   Three-tier deny/ask/allow with conditional rules
+    prompt-injection.ts         #   Input + result injection scanning
+    credential-filter.ts        #   Credential pattern stripping
+    credential-scope.ts         #   Domain-scoped credential binding
+    network-policy.ts           #   Domain allowlist + exfiltration blocklist
+    ssrf-guard.ts               #   Private IP + metadata endpoint blocking
+    pii-filter.ts               #   SSN, phone, email redaction
+    rate-limiter.ts             #   Per-session GCRA rate limiting
+    loop-guard.ts               #   Duplicate tool call detection
+    confirmation-gate.ts        #   HITL Telegram confirmation flow
+  services/                     # OAuth, audit logger (hash chain), tool summarizer
+  session/                      # Durable Object session management
+  skills/                       # Skill loader (KV registry + R2 bundles)
+  tools/                        # All 50 MCP tool implementations (23 files)
+container/                      # Dockerfile, entrypoint.sh, local-tools.js, config
+workspace/                      # Agent workspace files (SOUL.md, TOOLS.md, etc.)
+test/                           # 2300+ tests across 117 files (unit + integration)
+docs/                           # Specs, plans, security audit, teardown
+migrations/                     # 14 D1 schema migrations
+scripts/                        # Setup, deployment, backup scripts
+```
+
+## Getting Started
+
+> These instructions are preserved for reference. The original Cloudflare deployment has been torn down. To deploy your own instance, you would need a Cloudflare Workers Paid plan and the listed API keys.
 
 ```bash
 # 1. Clone and install
@@ -54,9 +347,10 @@ pnpm install
 # Creates D1, R2 buckets, KV namespace, runs migrations,
 # uploads skill files, updates wrangler.toml with real IDs
 
-# 3. Set all 13 secrets
+# 3. Set secrets (14 total)
 wrangler secret put SANDBOX_AUTH_TOKEN
 wrangler secret put OPENAI_API_KEY
+wrangler secret put ANTHROPIC_API_KEY
 wrangler secret put ATLASSIAN_API_TOKEN
 wrangler secret put ATLASSIAN_EMAIL
 wrangler secret put ATLASSIAN_DOMAIN
@@ -67,175 +361,70 @@ wrangler secret put GOOGLE_REFRESH_TOKEN_READONLY
 wrangler secret put GRANOLA_API_KEY
 wrangler secret put TELEGRAM_BOT_TOKEN
 wrangler secret put BRAVE_SEARCH_KEY
-wrangler secret put CODE_DEPLOY_KEY
+wrangler secret put BROWSERBASE_API_KEY
 
 # 4. Configure wrangler.toml [vars]
 #    ENVIRONMENT       = "production"
-#    TELEGRAM_CHAT_ID  = "<your chat id>"
-#    AI_GATEWAY_URL    = "https://gateway.ai.cloudflare.com/v1/<account>/<gateway>"
-#    WORKER_URL        = "https://moltworker.<subdomain>.workers.dev"
+#    TELEGRAM_CHAT_ID  = "<your-telegram-chat-id>"
+#    AI_GATEWAY_URL    = "https://gateway.ai.cloudflare.com/v1/<your-cf-account-id>/<gateway-name>"
+#    WORKER_URL        = "https://moltworker.<your-subdomain>.workers.dev"
 
 # 5. Deploy
-pnpm deploy
+npx wrangler deploy
 
-# 6. Verify
-./scripts/verify-deployment.sh https://moltworker.<subdomain>.workers.dev
+# 6. Set Telegram webhook
+# curl https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://moltworker.<subdomain>.workers.dev/api/telegram/webhook
 ```
-
-## Security Model
-
-12 invariants carried forward from the Sentinel project. Every PR must maintain all of them.
-
-| # | Invariant | Mechanism |
-|---|-----------|-----------|
-| 1 | No credentials in agent-visible output | Worker filters responses before returning to container |
-| 2 | All tool calls audited | D1 audit table with request/session ID logged before execution |
-| 3 | Blocked tool categories enforced | Worker-side policy classifier |
-| 4 | Memory size caps | Worker-enforced limits on R2/KV writes |
-| 5 | No credentials in memory | Credential pattern scan before persistence |
-| 6 | Policy frozen at startup | `Object.freeze()` on policy config in Worker init |
-| 7 | Tamper-evident audit | SHA-256 hash chain in D1 (`prev_hash`/`entry_hash` columns) |
-| 8 | SSRF blocked | Private IPs, localhost, metadata endpoints rejected at egress |
-| 9 | Per-session rate limiting | AI Gateway + Worker-side per-session tracking |
-| 10 | PII scrubbed from outbound | SSN, phone, email patterns redacted before container sees results |
-| 11 | Loop guard | Identical tool calls tracked; warn at 3, block at 5 |
-| 12 | Path whitelist | File access restricted to allowed roots in container |
-
-## MCP Tools
-
-26 tools exposed via the Worker's MCP server at `POST /api/mcp` (10 shown below; see `workspace/TOOLS.md` for the full list including browser, memory, and workspace tools). Tools marked HITL require Telegram confirmation before execution.
-
-| Tool | Service | HITL | Description |
-|------|---------|------|-------------|
-| `search_jira` | Jira | No | Search Jira issues using JQL |
-| `get_jira_issue` | Jira | No | Get a single Jira issue by key |
-| `create_jira_issue` | Jira | Yes | Create a new Jira issue |
-| `list_granola_meetings` | Granola | No | List meetings for a specific date |
-| `get_granola_meeting` | Granola | No | Get a single meeting with transcript |
-| `brave_search` | Brave | No | Search the web via Brave Search API |
-| `send_email` | Google | Yes | Send an email via Gmail |
-| `create_calendar_event` | Google | Yes | Create a Google Calendar event |
-| `send_telegram_message` | Telegram | No | Send a message to the user via Telegram |
-| `delegate_code_task` | Code Container | Yes | Delegate a coding task to Claude Code CLI (dual approval) |
-
-## Configuration
-
-### Secrets (13) -- set via `wrangler secret put`
-
-| Secret | Description |
-|--------|-------------|
-| `SANDBOX_AUTH_TOKEN` | Shared token for container-to-Worker auth |
-| `OPENAI_API_KEY` | OpenAI API key for LLM proxy |
-| `ATLASSIAN_API_TOKEN` | Atlassian/Jira API token |
-| `ATLASSIAN_EMAIL` | Atlassian account email |
-| `ATLASSIAN_DOMAIN` | Atlassian domain (e.g., `myorg.atlassian.net`) |
-| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
-| `GOOGLE_FULL_SCOPE_REFRESH_TOKEN` | Google refresh token (full write scope) |
-| `GOOGLE_REFRESH_TOKEN_READONLY` | Google refresh token (read-only scope) |
-| `GRANOLA_API_KEY` | Granola API key |
-| `TELEGRAM_BOT_TOKEN` | Telegram bot token |
-| `BRAVE_SEARCH_KEY` | Brave Search API key |
-| `CODE_DEPLOY_KEY` | SSH deploy key for git push from Code Container |
-
-### Vars (4) -- set in `wrangler.toml [vars]`
-
-| Var | Description |
-|-----|-------------|
-| `ENVIRONMENT` | `development` or `production` |
-| `TELEGRAM_CHAT_ID` | Telegram chat ID for notifications and HITL confirmations |
-| `AI_GATEWAY_URL` | Cloudflare AI Gateway endpoint URL |
-| `WORKER_URL` | Public URL of the deployed Worker |
-
-### Bindings
-
-| Binding | Type | Resource |
-|---------|------|----------|
-| `DB` | D1 | `moltworker-db` -- audit log, tasks, hash chain |
-| `KV` | KV | Config and session metadata |
-| `R2` | R2 | `moltworker-storage` -- general object storage |
-| `R2_SKILLS` | R2 | `moltworker-skills` -- skill bundles |
-| `R2_SESSIONS` | R2 | `moltworker-sessions` -- session state |
-| `R2_WORKSPACE` | R2 | `moltworker-workspace` -- Code Container task workspace |
-| `CONTAINERS` | Containers | `OpenClawContainer` -- sandbox container binding |
 
 ## Development
 
 ```bash
-pnpm dev          # wrangler dev (local)
-pnpm test         # vitest (285 tests, @cloudflare/vitest-pool-workers)
-pnpm typecheck    # tsc --noEmit
-pnpm lint         # biome check .
-pnpm format       # biome format --write .
+pnpm install          # Install dependencies
+pnpm test             # Vitest (2300+ tests across 117 files)
+pnpm typecheck        # tsc --noEmit
+pnpm lint             # biome check .
+pnpm format           # biome format --write .
+pnpm dev              # wrangler dev (local)
 ```
 
-### Project Structure
+Tests use `@cloudflare/vitest-pool-workers` with `dangerouslyDisableSandbox: true` (miniflare binds TCP ports). `vi.mock` does not work in this pool — all testable code uses dependency injection instead.
 
-```
-src/
-  worker.ts                 # Hono app, routes, middleware chain
-  types.ts                  # Env bindings, policy types
-  errors.ts                 # Typed error classes
-  agui/                     # AG-UI SSE event types
-  container/                # OpenClaw Container config
-  containers/               # Code Container config
-  handlers/
-    health.ts               # Health check endpoint
-    llm-proxy.ts            # LLM proxy (Worker -> AI Gateway)
-    mcp-server.ts           # MCP protocol handler
-    scheduled.ts            # Cron-triggered daily briefing
-    telegram-webhook.ts     # Telegram bot webhook
-    telegram-delegation.ts  # HITL confirmation via Telegram
-    code-delegation.ts      # Code Container task delegation
-    google-auth.ts          # Google OAuth token refresh
-    agui-events.ts          # AG-UI SSE event stream
-  middleware/
-    audit.ts                # Audit logging middleware
-    jwt-validation.ts       # Zero Trust JWT validation
-    policy-freeze.ts        # Freeze policy config at startup
-    request-id.ts           # Request ID injection
-  schemas/                  # Zod schemas for validation
-  security/
-    credential-filter.ts    # Strip credential patterns from output
-    credential-patterns.ts  # Single source of truth for cred regexes
-    network-policy.ts       # Domain allowlist, egress policy
-    sandbox-auth.ts         # Container-to-Worker auth
-    ssrf-guard.ts           # SSRF protection (private IP blocking)
-    confirmation-gate.ts    # HITL confirmation gate
-  services/
-    audit-logger.ts         # D1 audit logger with hash chain
-    google-oauth.ts         # Google OAuth token refresh
-    task-manager.ts         # D1-backed task CRUD
-  tools/                    # MCP tool implementations (see table above)
-```
+## Documentation
 
-## Scheduled Briefing
+| Document | Description |
+|----------|-------------|
+| [`docs/state-machine-v1.md`](docs/state-machine-v1.md) | 16-phase request pipeline, all flows, security invariants (Mermaid diagrams) |
+| [`docs/security/audit-report-2026-04-06.md`](docs/security/audit-report-2026-04-06.md) | Full 13-invariant security audit with findings and remediations |
+| [`docs/security/nist-mapping.md`](docs/security/nist-mapping.md) | NIST 800-53 Rev 5 controls mapping |
+| [`docs/specs/`](docs/specs/) | 20 design specifications (Telegram, OpenClaw, MCP, sessions, git, context engineering, proactive agency, Kanban, Crawl4AI, Control UI, and more) |
+| [`docs/plans/`](docs/plans/) | 8 implementation plans (foundation through proactive agency) |
+| [`docs/teardown/`](docs/teardown/) | MOL-134 teardown audit trail and rotation log |
 
-A cron trigger runs daily at **11:30 UTC** (`30 11 * * *`). The pipeline:
+## Project Status
 
-1. Refreshes a read-only Google OAuth token
-2. Spawns the OpenClaw Container with the `comprehensive-update` skill
-3. Polls R2 for the container's output
-4. Strips credential patterns from the result (invariant #1)
-5. Sends the briefing to Telegram
+**Permanently archived.** 28 waves of development over 4 weeks (March 15 -- April 11, 2026). 85 PRs merged. 2300+ tests across 117 files.
 
-Manual trigger:
+### What Was Destroyed (April 11, 2026)
 
-```bash
-curl -X POST https://moltworker.<subdomain>.workers.dev/cdn-cgi/handler/scheduled
-```
+- 1 Worker + 3 cron triggers
+- 1 D1 database (7.2 MB, `moltworker-db`) with 14 migrations
+- 5 R2 buckets (1,889 objects total)
+- 1 KV namespace
+- 1 Vectorize index (`moltworker-embeddings`, 384-dim)
+- 111 container registry images (4 `moltworker-codecontainer` + 107 `moltworker-openclawcontainer`)
+- 1 CF Access application (`/control/*` + `/auth/channel-link`)
+- 1 AI Gateway (`moltworker`) + `openai` provider route
+- 1 R2 S3 API token
+- Cloudflare One subscription (downgraded)
 
-## Routes
+### Vendor Keys Rotated/Revoked
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/health` | Zero Trust JWT | Health check |
-| POST | `/api/mcp` | Sandbox token | MCP protocol (tools/list, tools/call) |
-| POST | `/api/sandbox/llm/*` | Sandbox token | LLM proxy to AI Gateway |
-| POST | `/api/sandbox/google-auth` | Sandbox token | Google OAuth token refresh |
-| POST | `/api/telegram/webhook` | Telegram signature | Telegram bot webhook |
-| POST | `/api/agui/events` | Sandbox token | AG-UI SSE event stream |
+OpenAI, Anthropic, Google AI Studio, Atlassian (Jira), Granola, Brave Search, Browserbase, Google OAuth refresh tokens (OAuth client preserved -- shared across services), Telegram bot token.
+
+### Recovery
+
+Git tag [`teardown/mol-134`](https://github.com/scarnyc/moltworker-poc/tree/teardown/mol-134) at commit `5189af3` — last known-good deployed source. Full rotation audit trail at [`docs/teardown/MOL-134-rotation-log.md`](docs/teardown/MOL-134-rotation-log.md).
 
 ## License
 
-Private. Not open source.
+MIT -- see [LICENSE](LICENSE).

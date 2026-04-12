@@ -56,7 +56,7 @@ Admin API ────────────> Worker directly                �
 │  ┌──────────────────────────────────────────────────────────────────────────┐   │
 │  │                    AI GATEWAY (LLM Traffic Control)                      │   │
 │  │                                                                          │   │
-│  │  Gateway: moltworker (account a75a8f26...)                              │   │
+│  │  Gateway: moltworker (account <your-cf-account-id>)                     │   │
 │  │  Base URL: gateway.ai.cloudflare.com/v1/{account}/moltworker            │   │
 │  │                                                                          │   │
 │  │  ┌─────────────────────────────────────────────────────────────────┐    │   │

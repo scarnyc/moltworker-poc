@@ -9,7 +9,7 @@ crons = ["30 11 * * *", "0 4 * * *", "0 */6 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "moltworker-db"
-database_id = "da95a4d9-e504-4e34-8f65-174fb236fa94"
+database_id = "<your-d1-database-id>"
 
 [[r2_buckets]]
 binding = "R2"
@@ -29,7 +29,7 @@ bucket_name = "moltworker-workspace"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "dc9af6bee7c84fda826552fe37c75235"
+id = "<your-kv-namespace-id>"
 
 [browser]
 binding = "BROWSER"
@@ -72,11 +72,11 @@ index_name = "moltworker-embeddings"
 
 [vars]
 ENVIRONMENT = "production"
-TELEGRAM_CHAT_ID = "8614787647"
-AI_GATEWAY_URL = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker/openai"
-AI_GATEWAY_BASE = "https://gateway.ai.cloudflare.com/v1/a75a8f26e59044a7759afcf4f8312837/moltworker"
-WORKER_URL = "https://moltworker.moltworkers.workers.dev"
-CF_ACCOUNT_ID = "a75a8f26e59044a7759afcf4f8312837"
+TELEGRAM_CHAT_ID = "<your-telegram-chat-id>"
+AI_GATEWAY_URL = "https://gateway.ai.cloudflare.com/v1/<your-cf-account-id>/<gateway-name>/openai"
+AI_GATEWAY_BASE = "https://gateway.ai.cloudflare.com/v1/<your-cf-account-id>/<gateway-name>"
+WORKER_URL = "https://<worker-name>.<subdomain>.workers.dev"
+CF_ACCOUNT_ID = "<your-cf-account-id>"
 
 # ---------------------------------------------------------------------------
 # Observability — auto-instruments all Worker I/O (D1, R2, KV, DO, fetch).

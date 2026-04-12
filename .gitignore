@@ -2,6 +2,9 @@ node_modules/
 .pnpm-store/
 .wrangler/
 dist/
+.env
+.env.*
+.env.local
 .dev.vars
 .DS_Store
 .worktrees/

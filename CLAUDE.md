@@ -2,9 +2,9 @@
 
 Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Informed by Sentinel (security model), CF moltworker (infra), OpenAI Equip (skill/session patterns). Archived reference: `docs/claude-md-archive.md`
 
-## Status: Torn Down (MOL-134, 2026-04-11)
+## Status: Archived — Open Source (MIT License)
 
-Permanent shutdown. Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. See `docs/teardown/MOL-134-rotation-log.md` for the full audit trail.
+**Torn down** on 2026-04-11 (MOL-134). Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. Open-sourced as a reference implementation on 2026-04-12. See `docs/teardown/MOL-134-rotation-log.md` for the full audit trail.
 
 Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup (643 files under the `workspace/` prefix) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`. CF Account ID `a75a8f26e59044a7759afcf4f8312837` is hard-coded in the wrangler.toml vars of this tag — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
 
@@ -24,8 +24,8 @@ Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 | 25 | #68 | 2195 | Merged — Google Docs MCP tools: read, create, append, update + code review fixes |
 | 26 | #70 | 2216 | Merged — Control UI proxy: expose OpenClaw gateway at /control, active container KV tracking |
 | 27 | #71 | 2233 | Merged — Mobile responsive board + card action menu (kebab, bottom sheet, tab UI) |
-| 28 | #76 | 2233+ | Open — Proactive agency: context enrichment, proactive alerts, quick-scan cron, scheduling tool docs (MOL-99) |
-| Final | #84 | 2300+ | Open — Model swap (Gemini primary), security audit + pen test, Code Container removal |
+| 28 | #76 | 2233+ | Merged — Proactive agency: context enrichment, proactive alerts, quick-scan cron, scheduling tool docs (MOL-99) |
+| Final | #84 | 2300+ | Merged — Model swap (Gemini primary), security audit + pen test, Code Container removal |
 
 GitHub: scarnyc/moltworker-poc
 
