@@ -400,7 +400,7 @@ The existing `daily_briefing.md` prompt (126 lines, 7 steps) is ported with thes
 | Read `TASKS.md` | Worker reads D1 `tasks` table, returns as structured data |
 | Read `data/ai_news.json` | Worker passes pre-fetched HN news from Phase 1 |
 | Read `data/comprehensive_update.json` | Worker passes Phase 2 output |
-| Read `data/job_status.json` | Skipped for MVP (<redacted-project> is local) |
+| Read `data/<external-data>.json` | Skipped for MVP (<external-project> is local) |
 | `gcal_list_events` (today) | Egress proxy → Calendar API |
 | `gmail_search_messages` (newsletters) | Egress proxy → Gmail API |
 
@@ -1403,7 +1403,7 @@ vitest.config.ts
 | **Cron timezone** | Single cron at 11:30 UTC | 11:30 UTC = 7:30 AM EDT / 6:30 AM EST. During EST (winter), briefing arrives at 6:30 AM — acceptable for MVP. DST-aware adjustment is fast-follow (see Pending below). |
 | **Equip 5-phase pattern** | Adopted for pipeline structure | Maps naturally to Worker (orchestrator) + Sandbox (agent) boundary. Not a rigid framework — phases are just logical stages. |
 | **Slack writes** | Worker-only | Sandbox reads via proxy, Worker writes with real token. Enforces Invariant #1 (agent never sees real Slack token). |
-| **Job pipeline data** | Skip for MVP | `<redacted-project>` DB is local SQLite; porting requires its own project. Briefing omits Job Pipeline section. |
+| **Job pipeline data** | Skip for MVP | `<external-project>` DB is local SQLite; porting requires its own project. Briefing omits Job Pipeline section. |
 | **Memory/people files** | Skip for MVP | Local filesystem context. Agent will lack people/company context — acceptable for MVP. |
 | **Newsletter sources** | Skip for MVP | `newsletter_sources.json` is local. Gmail newsletter section uses label query only; no fallback query. |
 
@@ -1441,7 +1441,7 @@ The prompt reads pre-fetched data and produces a formatted Slack message:
 2. **Step 2 (Tasks)**: Read TASKS.md Active section. Adaptation: Worker provides from D1.
 3. **Step 3 (HN News)**: Read ai_news.json. Adaptation: Worker provides from Phase 1 pre-fetch.
 4. **Step 4 (Newsletters)**: Gmail search for newsletters. Adaptation: Egress proxy to Gmail API.
-5. **Step 5 (Job Pipeline)**: Read job_status.json. Skipped for MVP.
+5. **Step 5 (Job Pipeline)**: Read external data. Skipped for MVP.
 6. **Step 6 (Comprehensive Update)**: Read comprehensive_update.json. Adaptation: Worker provides Phase 2 output.
 7. **Step 7 (Format)**: Produce Slack mrkdwn. No adaptation needed.
 

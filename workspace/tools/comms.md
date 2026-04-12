@@ -2,9 +2,9 @@
 
 ## Jira
 
-**Project:** MOL (Moltworkers) on <redacted-instance>.atlassian.net
-**Board:** https://<redacted-instance>.atlassian.net/jira/software/projects/MOL/board
-**Other project:** DA1 (Backlog - Deep Agent One)
+**Project:** MOL (Moltworkers) on `<your-jira-instance>.atlassian.net`
+**Board:** `https://<your-jira-instance>.atlassian.net/jira/software/projects/MOL/board`
+**Other project:** `<OTHER_PROJECT>` (Backlog)
 
 ### search_jira
 Search Jira issues using JQL.

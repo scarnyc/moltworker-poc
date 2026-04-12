@@ -84,7 +84,7 @@ function createJwtTestApp() {
 }
 
 const prodEnv = {
-	CF_ACCESS_TEAM_DOMAIN: "<redacted-domain>.cloudflareaccess.com",
+	CF_ACCESS_TEAM_DOMAIN: "test-team.cloudflareaccess.com",
 	CF_ACCESS_AUD: "test-aud-tag",
 	ENVIRONMENT: "production",
 } as unknown as Env;
@@ -387,7 +387,7 @@ describe("JWT Attack Vectors", () => {
 					email: "user@example.com",
 					exp: Math.floor(Date.now() / 1000) + 3600,
 					aud: "test-aud-tag",
-					iss: "https://<redacted-domain>.cloudflareaccess.com",
+					iss: "https://test-team.cloudflareaccess.com",
 				},
 				validPrivateKey,
 			);
@@ -413,7 +413,7 @@ describe("JWT Attack Vectors", () => {
 					email: "user@example.com",
 					exp: Math.floor(Date.now() / 1000) + 3600,
 					aud: ["other-app", "test-aud-tag"],
-					iss: "https://<redacted-domain>.cloudflareaccess.com",
+					iss: "https://test-team.cloudflareaccess.com",
 				},
 				validPrivateKey,
 			);

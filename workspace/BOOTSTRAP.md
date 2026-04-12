@@ -21,7 +21,7 @@ Read `MEMORY.md` — your session-to-session persistent memory, updated by the W
 
 Also check:
 - `memory/` — people, projects, context, glossary (synced from productivity hub)
-- `data/` — structured data files (ai_news.json, newsletter_sources.json, notes.json, job_status.json)
+- `data/` — structured data files (ai_news.json, newsletter_sources.json, notes.json)
 - Any files you've written during compaction flushes
 
 If you wrote something down last session, it was important. Read it.

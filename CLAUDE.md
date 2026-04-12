@@ -4,13 +4,13 @@ Security-hardened OpenClaw agent runtime on Cloudflare (moltworker pattern). Inf
 
 ## Status: Archived — Open Source (MIT License)
 
-**Torn down** on 2026-04-11 (MOL-134). Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. Open-sourced as a reference implementation on 2026-04-12. See `docs/teardown/MOL-134-rotation-log.md` for the full audit trail.
+**Torn down** on 2026-04-11 (MOL-134). Cloudflare resources destroyed, subscription downgraded, API keys rotated/revoked. No successor project planned. Open-sourced as a reference implementation on 2026-04-12. Teardown audit trail removed during open-source prep.
 
-Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. R2 workspace backup (643 files under the `workspace/` prefix) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`. The original CF Account ID is hard-coded in the wrangler.toml vars of that tag (sanitized on main) — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
+Recoverable snapshot: git tag `teardown/mol-134` on origin (commit `5189af3`) — last known-good deployed source. The original CF Account ID is hard-coded in the wrangler.toml vars of that tag (sanitized on main) — do not redeploy against a fresh account expecting the AI Gateway, CF Access app, or any other account-level state to still exist.
 
 **What got destroyed (2026-04-11):** 1 Worker, 3 cron triggers, 1 D1 (7.2 MB, `moltworker-db`), 5 R2 buckets (1,889 objects total), 1 KV namespace, 1 Vectorize index (`moltworker-embeddings`), 111 container registry images (4 `moltworker-codecontainer` + 107 `moltworker-openclawcontainer`), 1 CF Access application (`/control/*` + `/auth/channel-link`), 1 AI Gateway (`moltworker`) + its `openai` provider route, 1 R2 S3 API token, Cloudflare One subscription.
 
-**Vendor keys handled (2026-04-11):** OpenAI cycled, Anthropic rotated (<redacted-project> updated), Google AI Studio rotated (<redacted-project> updated), Atlassian API token rotated (<redacted-project> updated, codex not applicable), Granola DCR client rotated (<redacted-project> updated), Brave Search revoked, Browserbase API key revoked + project deleted, Google moltworker refresh tokens revoked via myaccount.google.com/permissions (OAuth client preserved — shared with gmail-mcp/calendar-mcp/claude/<redacted-project>), Telegram bot revoked + deleted via @BotFather.
+**Vendor keys handled (2026-04-11):** OpenAI cycled, Anthropic rotated, Google AI Studio rotated, Atlassian API token rotated, Granola DCR client rotated, Brave Search revoked, Browserbase API key revoked + project deleted, Google moltworker refresh tokens revoked (OAuth client preserved — shared across other local tool namespaces), Telegram bot revoked + deleted via @BotFather.
 
 Waves 1–19 merged (see `docs/claude-md-archive.md`). Current:
 
@@ -182,7 +182,7 @@ Security components in `src/security/` (tool-policy, prompt-injection, network-p
 - Board auth: cookie-based, parameterized via `boardAuth({ cookieName, cookiePath })`. Defaults: `board_session`/`/board`. Control UI reuses with `control_session`/`/control`. Three auth paths: Bearer header (MCP tools) → cookie (browser) → `?token=` query param (sets cookie). `src/middleware/board-auth.ts` uses `hono/cookie` helpers. Token never touches JavaScript.
 - Control UI gateway auth: `auth.mode: "trusted-proxy"` with `userHeader: "x-forwarded-user"`. Worker injects `x-forwarded-user` (CF Access identity) + `x-openclaw-scopes` header. Do NOT use `dangerouslyDisableDeviceAuth` — it prevents scope granting. CF Access + cookie auth protect externally.
 - `x-openclaw-scopes` header: real OC feature, honored in trusted-proxy and `none` auth modes. Token mode ignores it (uses device tokens for scopes). Comma-separated values.
-- CF Access configured: team domain `<redacted-domain>.cloudflareaccess.com`. JWT middleware on `/control/*`, `/auth/channel-link`, `/api/admin/*`. Secrets: `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`.
+- CF Access configured: team domain `<your-team>.cloudflareaccess.com`. JWT middleware on `/control/*`, `/auth/channel-link`, `/api/admin/*`. Secrets: `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`.
 - Channel identity linking: D1 `channel_identities` table (migration 014). `lookupChannelIdentity()` in `telegram-access.ts`. One-time auth via `/auth/channel-link` (nonce-protected, 10min TTL). Telegram passphrase gate preserved as migration fallback.
 - `MoveTaskSchema` uses `.refine()` for `afterId`/`position` mutual exclusion — it's a `ZodEffects` type. Not used by MCP tools (separate `MoveBoardTaskSchema` in `board.ts`), but if ever registered, needs `zodToJsonSchema` unwrapping.
 - Board HTML ephemeral listeners: `_docClickCleanup` / `_sheetEscCleanup` module-level vars track event listeners for menus/sheets. `closeActionsMenu()` calls both cleanup functions. Any new ephemeral DOM (modals, popovers) should follow this pattern to avoid listener leaks.
@@ -274,4 +274,4 @@ Pre-approved commands (no confirmation prompt):
 ### Backlog
 
 See `docs/BACKLOG.md` for full backlog. Each task has a `MOL-XX` JIRA key inline.
-JIRA board: MOL on <redacted-instance>.atlassian.net (details in `memory/jira-mol-board-reference.md`).
+JIRA board: MOL on `<your-jira-instance>.atlassian.net`.

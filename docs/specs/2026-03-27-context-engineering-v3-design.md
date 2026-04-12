@@ -10,7 +10,7 @@
 
 Complex multi-step tasks exhaust OC's 200K token context window before completion.
 
-**Forensic evidence:** "Sign me up for newsletters" session (2026-03-26, session `tg-1234567890-1774528864600`):
+**Forensic evidence:** "Sign me up for newsletters" session (2026-03-26, session `tg-<redacted>-<timestamp>`):
 - 6 container spawns over 68 minutes
 - 180 tool calls total (16 brave_search, 50+ browser_evaluate, 10+ browser_navigate, etc.)
 - Only the final conservative spawn (#6, 15 tools) produced a useful 4,294-char report

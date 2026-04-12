@@ -224,13 +224,12 @@ Permanent shutdown. The project had served its purpose as a proof of concept -- 
 
 - **Rotated** (5): OpenAI, Anthropic, Google AI Studio, Atlassian API token, Granola DCR client
 - **Revoked** (4): Brave Search, Browserbase API key + project, Telegram bot (deleted via @BotFather)
-- **Scoped revocation** (1): Google OAuth refresh tokens revoked via myaccount.google.com/permissions (OAuth client preserved -- shared across gmail-mcp, calendar-mcp, claude, <redacted-project>)
+- **Scoped revocation** (1): Google OAuth refresh tokens revoked via myaccount.google.com/permissions (OAuth client preserved -- shared across other local tool namespaces)
 
 ### Recovery Artifacts
 
 - Git tag [`teardown/mol-134`](https://github.com/scarnyc/moltworker-poc/releases/tag/teardown/mol-134) -- last known-good deployed source (commit `5189af3`)
-- R2 workspace backup (643 files) at `~/Backups/moltworker-teardown-2026-04-11/workspace/`
-- Full rotation audit trail at [`docs/teardown/MOL-134-rotation-log.md`](docs/teardown/MOL-134-rotation-log.md)
+- Teardown audit trail removed during open-source prep
 
 ---
 
