@@ -12,7 +12,7 @@
 CLOUDFLARE_API_TOKEN=your-cloudflare-api-token
 
 # Cloudflare Account ID — some wrangler subcommands need this as env var
-CF_ACCOUNT_ID=a75a8f26e59044a7759afcf4f8312837
+CF_ACCOUNT_ID=your-cloudflare-account-id
 
 # GitHub personal access token — used by gh CLI for PRs, issues, reviews
 # Create at: https://github.com/settings/tokens
