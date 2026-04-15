@@ -41,9 +41,8 @@ Moltworker is built on Cloudflare's full platform stack: Workers, Containers (Fi
 │  │  └─────────────────────────────────────────────────────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────┘  │
 │                                                                         │
-│  Layer 4 [Reference Design]: CODE CONTAINER                             │
+│  Layer 4: CODE CONTAINER                                                │
 │  Isolated code execution with dual HITL approval.                       │
-│  Designed and implemented on branch; removed before final deployment.   │
 └─────────────────────────────────────────────────────────────────────────┘
 
 Data flow:
