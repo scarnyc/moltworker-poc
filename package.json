@@ -2,6 +2,7 @@
 	"name": "moltworker",
 	"version": "1.0.0",
 	"description": "Security-hardened AI agent runtime on Cloudflare Workers — defense-in-depth reference implementation",
+	"author": "Will Scardino",
 	"license": "MIT",
 	"repository": {
 		"type": "git",

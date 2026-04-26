@@ -543,7 +543,7 @@ interface Turn {
 Only the configured user can interact with the bot (carried from `slack_responder.py`):
 
 ```typescript
-const AUTHORIZED_USER_ID = env.SLACK_AUTHORIZED_USER; // "U0A3JSUHUPP"
+const AUTHORIZED_USER_ID = env.SLACK_AUTHORIZED_USER; // "<your-slack-authorized-user-id>"
 
 function shouldHandleMessage(event: SlackMessageEvent): boolean {
   if (event.channel_type !== "im") return false;
@@ -974,7 +974,7 @@ binding = "AI_GATEWAY"
 [vars]
 ENVIRONMENT = "production"
 SLACK_BRIEFING_CHANNEL = ""          # DM channel ID for briefing delivery
-SLACK_AUTHORIZED_USER = "U0A3JSUHUPP"
+SLACK_AUTHORIZED_USER = "<your-slack-authorized-user-id>"
 ```
 
 ### Slack App Configuration

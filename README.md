@@ -1,5 +1,3 @@
-> **This project is archived.** Moltworker shipped as a production AI agent runtime on Cloudflare Workers before being permanently torn down on April 11, 2026. The code, architecture, and documentation remain as a reference implementation for defense-in-depth AI agent security. See [Project Status](#project-status) for details.
-
 # moltworker
 
 A security-hardened AI agent runtime on Cloudflare Workers — production-grade defense-in-depth for autonomous AI agents.
@@ -7,6 +5,8 @@ A security-hardened AI agent runtime on Cloudflare Workers — production-grade 
 ```
 50 MCP tools | 13 security invariants | 2300+ tests | 3 LLM providers | Cloudflare Workers
 ```
+
+> **This project is archived.** Moltworker shipped as a production AI agent runtime on Cloudflare Workers before being permanently torn down on April 11, 2026. The code, architecture, and documentation remain as a reference implementation for defense-in-depth AI agent security. See [Project Status](#project-status) for details.
 
 ## What Is This?
 
@@ -80,22 +80,25 @@ Every MCP tool call passes through a 16-phase security pipeline before execution
 
 ```mermaid
 flowchart TD
-    REQ[JSON-RPC Request] --> VAL[Validate Tool + Args]
-    VAL --> POL[Evaluate Policy: deny / ask / allow]
-    POL --> CRED[Validate Credential Scope]
-    CRED --> INJ[Scan Args for Prompt Injection]
-    INJ --> SSRF[Validate Egress URLs]
-    SSRF --> RATE[Rate Limit + Loop Guard]
-    RATE --> HITL{HITL Confirmation}
+    REQ[JSON-RPC Request] --> REG[Tool Registry Lookup]
+    REG --> INJA[Scan Args for Prompt Injection]
+    INJA --> AUD[Audit Log: fail-closed]
+    AUD --> RATE[Rate Limit]
+    RATE --> LOOP[Loop Guard]
+    LOOP --> POL[Policy Gate: deny / ask / allow]
+    POL --> HITL{HITL Confirmation}
     HITL -->|denied| ABORT[Abort]
-    HITL -->|approved| EXEC[Execute with Timeout]
-    EXEC --> SIZE[Validate Result Size: 512KB cap]
-    SIZE --> SCAN[Scan Result for Injection]
+    HITL -->|approved| CRED[Validate Credential Scope]
+    CRED --> BUD[Budget Check]
+    BUD --> EXEC[Execute with Credential Injection]
+    EXEC --> RCPT[Receipt Audit]
+    RCPT --> SCAN[Scan Result for Injection]
     SCAN --> FILTER[Filter Credentials + Scrub PII]
-    FILTER --> RESP[Return with Trust-Level Delimiters]
+    FILTER --> SUM[Result Summarization]
+    SUM --> RESP[Output Cap + Trust-Level Delimiters]
 ```
 
-**Full 16 phases:** (1) Parse JSON-RPC, (2) Validate tool exists, (3) Validate args via Zod, (4) Evaluate tool policy, (5) Validate credential scope, (6) Scan args for injection, (7) SSRF check on egress URLs, (8) Rate limit, (9) Loop guard, (10) HITL confirmation, (11) Execute with timeout, (12) Validate result size, (13) Scan result for injection, (14) Filter credentials, (15) Scrub PII, (16) Return MCP response.
+**Full 16 phases:** (1) Parse JSON-RPC, (2) Tool registry lookup, (3) Scan args for prompt injection, (4) Audit log (fail-closed), (5) Rate limit, (6) Loop guard, (7) Policy gate (deny/ask/allow), (8) HITL confirmation, (9) Credential scope validation, (10) Budget check, (11) Execute with credential injection, (12) Receipt audit, (13) Scan result for injection, (14) Credential filter + PII scrub, (15) Result summarization, (16) Output cap + trust-level delimiters.
 
 ## Defense in Depth
 
@@ -128,7 +131,7 @@ There are four concentric trust boundaries, each enforcing independent security 
 | 7 | Tamper-evident audit | SHA-256 hash chain in D1 (`prev_hash` / `entry_hash` columns) |
 | 8 | SSRF blocked | Private IPs, localhost, metadata endpoints rejected; domain blocklist |
 | 9 | Per-session rate limiting | AI Gateway + Worker-side per-session GCRA tracking |
-| 10 | PII scrubbed from outbound | SSN, phone, email patterns redacted before container sees results |
+| 10 | PII scrubbed from outbound | SSN, phone, IBAN, DOB patterns redacted before container sees results (email excluded — required for Gmail/Calendar tool results) |
 | 11 | Loop guard | Identical tool calls tracked; warn at 3, block at 5 |
 | 12 | Path whitelist | File access restricted to allowed roots in container |
 | 13 | Tool results scanned for injection | Result content scanned for prompt injection before agent delivery |
@@ -401,7 +404,7 @@ Tests use `@cloudflare/vitest-pool-workers` with `dangerouslyDisableSandbox: tru
 
 ## Project Status
 
-**Permanently archived.** 28 waves of development over 4 weeks (March 15 -- April 11, 2026). 73 PRs merged. 2300+ tests across 117 files.
+**Permanently archived.** 28 waves of development over 4 weeks (March 15 -- April 11, 2026). 74 PRs merged. 2300+ tests across 117 files.
 
 ### What Was Destroyed (April 11, 2026)
 
