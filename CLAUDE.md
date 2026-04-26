@@ -44,12 +44,14 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 
 ### Dependency Notes
 - `vite` is an explicit devDep to force resolution past Dependabot-flagged versions (vitest peer-locks it otherwise via `@cloudflare/vitest-pool-workers`)
+- `pnpm.overrides`: use `^X.Y.Z` not `>=X.Y.Z` — `>=` lets pnpm pick a newer MAJOR. Example: `protobufjs >=7.5.5` resolved to 8.0.1 (transitive via `@opentelemetry/sdk-trace-base`); pinned to `^7.5.5` to keep OTel wire format intact.
 
 ### Testing Gotchas
 - `vi.mock` does NOT work in `@cloudflare/vitest-pool-workers` — use dependency injection instead
 - DI boundary defense-in-depth: keep `.catch()` on `deps.*` calls even if the default implementation never throws — mocks and future implementations may reject
 - Hono `app.request(input, requestInit, env, executionCtx)` — env is 3rd arg, not 2nd
 - Tests need `dangerouslyDisableSandbox: true` (miniflare binds TCP ports)
+- **`pnpm test` cannot run post-teardown** — wrangler tries to spin a remote-proxy preview against the destroyed CF account (`api code 971` on `/accounts/.../workers/subdomain/edge-preview`). The CF account ID lives only in the user's local `~/.wrangler/state/` (verified clean from tracked files). Use `pnpm typecheck` for behavioral verification of dep bumps, type changes, and doc edits. Real test runs require checking out `teardown/mol-134` against an old wrangler login.
 - `cloudflare:test` is a virtual module — exclude `test/` from tsconfig `include`
 - R2 mount path mapping: R2 key = relative path from mount point inside container (e.g., key `current/prompt.md` + mount `/root/.sessions` = `/root/.sessions/current/prompt.md`)
 - Worktree test pollution: vitest scans `.claude/worktrees/` AND `.worktrees/` at repo root — clean up both (`rm -rf .claude/worktrees/ .worktrees/ && git worktree prune`) before running `pnpm test`
@@ -81,6 +83,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - R2 bucket awareness: `R2_SESSIONS` (moltworker-sessions) ≠ `R2_WORKSPACE` (moltworker-workspace). Memory files synced from productivity-hub go to `R2_WORKSPACE/workspace/memory/*`. The cron indexer, FUSE mount prefix, and sync script must all agree on the same bucket+prefix.
 - Workers AI type narrowing: `Ai<AiModels>` doesn't narrow to custom `AiBinding` interface. Cast at call sites: `(env as Record<string, unknown>).AI as AiBinding | undefined` (same pattern used in `handleMemorySearch`, `handleMemoryObserve`, `handleScheduled`)
 - Graceful degradation can mask bugs: `hybridSearch()` silently falls back to FTS-only when Vectorize is empty. Always verify Vectorize has embeddings (check `upsertEmbeddings` calls) — FTS-only results look valid but lack semantic matching.
+- Memory consolidation pattern detection is LLM-driven, not SQL: "3+ times across 7+ days → principle" promotion runs via the LLM reading the consolidation prompt at `src/handlers/memory-consolidation.ts:72-73`. The separate `detectSchedulingPatterns()` SQL query (line 299-321) is deterministic frequency detection for scheduling candidates (tool-call frequency), not principles. Two-track architecture — don't conflate.
 - FUSE readdir cache race: prompt.md written via R2 API may not be visible to FUSE mount immediately — entrypoint uses 30s retry loop. Any new file-existence checks on FUSE must retry, not single-check.
 - git operations on FUSE mounts need `timeout` command — `git add -A` hangs when workspace has many files (each stat = HTTP round-trip through tigrisfs)
 - D1 audit log correlation: `sessionId` is NOT stored in `mcp_tool_call` or `llm_proxy_request` details columns. Use time-window queries (`datetime('now', '-15 minutes')`) not `details LIKE '%sessionId%'`. Pattern established in `generateFallbackDiary`.
@@ -96,6 +99,7 @@ pnpm deploy           # ⚠ Use `npx wrangler deploy` instead (pnpm treats `depl
 - D1 migration 011: `pending_confirmations.status` CHECK constraint now includes `'consumed'` (used by `container_openclaw_cli` after execution). Table was recreated (SQLite can't ALTER CHECK).
 - When adding container-local tools that need HITL: add to local-tools.js + Worker approval endpoints + tool-policy.ts (for Telegram formatting) + workspace docs (TOOLS.md, tools/code.md, red-lines.md, SOUL.md). Don't add to register-all.ts or TOOL_REGISTRY.
 - When adding tools to skill whitelists in `loader.ts`: also update `workspace/TOOLS.md` (add section + per-category ref), the relevant `workspace/tools/*.md` doc, and `workspace/AGENTS.md` if behavior changes. Without workspace doc updates, the agent has the tools but doesn't know about them during ad-hoc sessions.
+- `README.md` line 132 claims email is PII-redacted. `src/security/pii-filter.ts:7-9` explicitly excludes email (required for Gmail/Calendar tool results). Blog diagrams 2 and 5 correctly list "SSN · phone · IBAN · DOB" with no email — fix README before readers click through to source.
 
 ---
 
@@ -281,3 +285,29 @@ Pre-approved commands (no confirmation prompt):
 
 See `docs/BACKLOG.md` for full backlog. Each task has a `MOL-XX` JIRA key inline.
 JIRA board: MOL on `<your-jira-instance>.atlassian.net`.
+
+---
+
+## Blog Artifacts (`docs/blog/`)
+
+Substack + LinkedIn posts and 6 dark-themed architecture diagrams promoting the open-source release. All fact-checker verified against source code (2026-04-19).
+
+| File | Size | Status |
+|------|------|--------|
+| `substack-did-architecture.md` | ~3900 words | fact-checker verified |
+| `linkedin-did-architecture.md` | ~1000 words | LinkedIn viral format, first-comment URL |
+| `diagrams/diagram-1-three-layer-architecture.{svg,png}` | — | fact-checker verified |
+| `diagrams/diagram-2-sixteen-phase-pipeline.{svg,png}` | — | fact-checker verified |
+| `diagrams/diagram-3-hitl-confirmation-flow.{svg,png}` | — | fact-checker verified |
+| `diagrams/diagram-4-request-lifecycle.{svg,png}` | — | fact-checker verified |
+| `diagrams/diagram-5-invariants-mapping.{svg,png}` | — | NIST 800-53 + OWASP LLM 10 (2025), skeptic-corrected |
+| `diagrams/diagram-6-memory-layer.{svg,png}` | — | fact-checker verified |
+| `diagrams/design-philosophy.md` | — | visual language reference |
+
+**Render pipeline:** SVG + `rsvg-convert` (from `librsvg`). Python/PIL is broken on this machine (Python 3.14 `pyexpat` symbol issue) and Rampart blocks Python heredocs. Render command: `rsvg-convert -w {2x-viewbox-width} -h {2x-viewbox-height} input.svg -o output.png`.
+
+**SVG gotchas:** (1) Unescaped `&` crashes rsvg-convert — use "AND" or `&amp;`. (2) CSS class `text-anchor: middle` overrides inline `text-anchor="start"` attribute — use inline style attributes instead of classes when overriding is needed. (3) Leave 5+ px between text baseline and box border for descender clearance.
+
+**Voice conventions:** em-dash budget ≤3 per post (50 em-dashes in original Substack draft was an AI-writing tell). LinkedIn posts 200-400 words with hook in first 3 lines (before "see more" cutoff). Post URL goes in first comment, not body (algo penalizes outbound links in body). Full voice rules in project memory at `memory/blog-voice-preferences.md`. SVG pipeline details in `memory/svg-diagram-pipeline.md`. Reusable adversarial fact-checker at user-level `~/.claude/agents/fact-checker.md` — see `memory/fact-checker-agent-pattern.md`.
+
+**Edit workflow:** After modifying any diagram SVG, re-render with the `rsvg-convert` command above, then re-dispatch the fact-checker agent against the updated SVG + source-of-truth files. Do not ship edits without re-verification — the original fact-checker runs are dated 2026-04-19.
